@@ -1,0 +1,32 @@
+export type MotionSocketMap = { punch: readonly [number, number]; special: readonly [number, number]; windup: readonly [number, number] };
+
+export function motionTextureKey(fighter: string): string {
+  return 'fighter-motion:' + fighter;
+}
+
+export function isFighterMotionTexture(key: string): boolean {
+  return key.startsWith(motionTextureKey(''));
+}
+
+type ClipFrame = readonly [frame: string, duration: number];
+type MotionClip = { frames: readonly ClipFrame[]; repeat?: number; yoyo?: boolean };
+
+function strip(action: string, durations: readonly number[], start = 0): ClipFrame[] {
+  return durations.map((duration, index) => [action + '-' + (start + index), duration]);
+}
+
+const punch = strip('punch', [24, 28, 29, 44, 39, 35]);
+const kick = strip('kick', [25, 35, 25, 45, 41, 33]);
+
+export const FIGHTER_MOTION_CLIPS: Record<string, MotionClip> = {
+  idle: { frames: [['punch-0', 320], ['punch-5', 340]], repeat: -1 },
+  walk: { frames: strip('walk', [75, 65, 65, 75, 65, 65]), repeat: -1 },
+  punch: { frames: punch },
+  kick: { frames: kick },
+  attack: { frames: kick },
+  charge: { frames: strip('charge', [86, 76, 84, 100, 76, 92]), repeat: -1, yoyo: true },
+  special: { frames: strip('special', [16, 16, 16, 140]) },
+  castwindup: { frames: strip('special', [90, 160, 180]) },
+  castrelease: { frames: strip('special', [140], 3) },
+  castrecovery: { frames: strip('special', [52, 58], 4) },
+};

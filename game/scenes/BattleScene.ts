@@ -1,4 +1,5 @@
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
+import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
 import { transitionTo } from "../utils/sceneTransition";
 import { BattleCamera } from "../battle/BattleCamera";
 import { BattleReward } from "../battle/BattleReward";
@@ -489,10 +490,16 @@ export default class BattleScene extends Phaser.Scene {
 
           const opponentData = this.localPlayerIndex === 1 ? this.enemyData : this.playerData;
           const animSuffix = animIdToSuffix(s_anim_id);
-          const fullAnimKey = `${opponentData.key}_${animSuffix}`;
+          const castPhase = animSuffix === "castwindup" ? "windup"
+            : animSuffix === "castrelease" ? "release"
+            : animSuffix === "castrecovery" ? "recovery" : undefined;
+          const fullAnimKey = castPhase
+            ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
+            : this.getAnimKey(opponentData.key, s_transformLevel, animSuffix);
 
           if (
             target.anims &&
+            this.anims.exists(fullAnimKey) &&
             target.anims.currentAnim?.key !== fullAnimKey
           ) {
             target.play(fullAnimKey, true);
@@ -824,9 +831,7 @@ export default class BattleScene extends Phaser.Scene {
           if (this.player.anims.currentAnim?.key !== walkAnim) {
             this.player.play(walkAnim, true);
           }
-          // Dynamic walk effect: slight tilt forward and bobbing
-          this.player.setRotation(this.player.flipX ? -0.1 : 0.1);
-          this.player.y = this.p1StartPos.y + Math.sin(time * 0.02) * 8;
+          this.updateWalkPose(this.player, this.p1StartPos.y, time);
 
           // Continuous dust clouds from feet
           if (Math.random() > 0.82) {
@@ -845,7 +850,7 @@ export default class BattleScene extends Phaser.Scene {
             this.playerTransformLevel,
             "idle",
           );
-          if (this.player.anims.currentAnim?.key !== idleAnim) {
+          if (this.player.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.player)) {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
@@ -947,8 +952,7 @@ export default class BattleScene extends Phaser.Scene {
           if (this.enemy.anims.currentAnim?.key !== walkAnim) {
             this.enemy.play(walkAnim, true);
           }
-          this.enemy.setRotation(this.enemy.flipX ? -0.1 : 0.1);
-          this.enemy.y = this.p2StartPos.y + Math.sin(time * 0.02) * 8;
+          this.updateWalkPose(this.enemy, this.p2StartPos.y, time);
 
           // Continuous dust clouds from feet
           if (Math.random() > 0.82) {
@@ -967,7 +971,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1043,8 +1047,7 @@ export default class BattleScene extends Phaser.Scene {
           if (this.enemy.anims.currentAnim?.key !== walkAnim) {
             this.enemy.play(walkAnim, true);
           }
-          this.enemy.setRotation(this.enemy.flipX ? -0.1 : 0.1);
-          this.enemy.y = this.p2StartPos.y + Math.sin(time * 0.02) * 8;
+          this.updateWalkPose(this.enemy, this.p2StartPos.y, time);
 
           // Continuous dust clouds from feet
           if (Math.random() > 0.82) {
@@ -1063,7 +1066,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -2120,6 +2123,48 @@ export default class BattleScene extends Phaser.Scene {
       return animKey;
     }
     return `${baseKey}_${animType}`;
+  }
+
+  private isRecoveringCast(sprite: Phaser.GameObjects.Sprite): boolean {
+    return sprite.anims.isPlaying && !!sprite.anims.currentAnim?.key.endsWith("_castrecovery");
+  }
+
+  private updateWalkPose(sprite: Phaser.GameObjects.Sprite, floor: number, time: number) {
+    const planted = isFighterMotionTexture(sprite.texture.key);
+    sprite.setRotation(planted ? 0 : sprite.flipX ? -0.1 : 0.1);
+    sprite.y = floor + (planted ? 0 : Math.sin(time * 0.02) * 8);
+  }
+
+  getSpriteAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, action: string): string {
+    const data = attacker === this.player ? this.playerData : this.enemyData;
+    return this.getAnimKey(data.key, level, action);
+  }
+
+  getSpriteCastAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, phase: "windup" | "release" | "recovery") {
+    const special = this.getSpriteAnimKey(attacker, level, "special");
+    const key = special.replace(/_special$/, "_cast" + phase);
+    return this.anims.exists(key) ? key : undefined;
+  }
+
+  playFighterAnimation(attacker: Phaser.GameObjects.Sprite, level: number, action: string) {
+    const key = this.getSpriteAnimKey(attacker, level, action);
+    if ((action === "special" || action === "genki") && attacker.anims.currentAnim?.key === key) {
+      return;
+    }
+    attacker.play(key);
+  }
+
+  playMeleeAnimation(
+    attacker: Phaser.GameObjects.Sprite, level: number, combo: number,
+    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false,
+  ) {
+    const kick = this.getSpriteAnimKey(attacker, level, "kick");
+    const texture = this.anims.get(kick)?.frames[0]?.textureKey;
+    const newArt = texture && isFighterMotionTexture(texture);
+    const action = (finisher || combo % 2 === 0) ? "kick" : original;
+    const key = this.getSpriteAnimKey(attacker, level, action);
+    const startFrame = alreadyAtImpact ? (newArt ? 3 : 2) : 0;
+    attacker.play({ key, startFrame });
   }
 
   performWhiffMelee(isPlayer: boolean) {
@@ -3410,7 +3455,6 @@ export default class BattleScene extends Phaser.Scene {
     isPlayer: boolean,
     tintColor: number,
     animKeySpecial: string,
-    animKeyIdle: string,
     onFireCallback: () => void,
   ) {
     attacker.play(animKeySpecial);
@@ -3497,15 +3541,18 @@ export default class BattleScene extends Phaser.Scene {
     const transLevel = isPlayer
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
-    const superBase=data.key==='custom_999'?(data.customData?.sp2_id||data.baseKey):data.key;
-    const animKeySpecial = this.getAnimKey(data.key, transLevel, isSuper&&superBase==='goku'?'genki':'special');
-    const animKeyIdle = this.getAnimKey(data.key, transLevel, "idle");
+    const abilityBase = data.key === "custom_999"
+      ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
+      : data.key;
+    const windup = !isSuper && abilityBase === "goku"
+      ? this.getSpriteCastAnimKey(sprite, transLevel, "windup") : undefined;
+    const pose = isSuper && abilityBase === "goku" ? "genki" : "special";
+    const animKeySpecial = windup ?? this.getAnimKey(data.key, transLevel, pose);
     this.animateCastSequence(
       sprite,
       isPlayer,
       data.specialColor,
       animKeySpecial,
-      animKeyIdle,
       () => {
         let specialBaseKey = data.key;
         if (data.key === "custom_999") {
@@ -4119,7 +4166,13 @@ export default class BattleScene extends Phaser.Scene {
 
     if (this.scene.isActive()) {
       if (attacker && attacker.active) {
-        attacker.play(animKeyIdle);
+        const current = attacker.anims.currentAnim?.key;
+        const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery");
+        if (recovery && (current?.endsWith("_special") || current?.endsWith("_castrelease"))) {
+          attacker.play(recovery);
+        } else {
+          attacker.play(animKeyIdle);
+        }
         attacker.setAlpha(1);
         attacker.setVisible(true);
       }

@@ -27,7 +27,7 @@ export class ItachiFighter extends Fighter {
 
     if (attackType === "melee") {
       // Itachi Melee: Totsuka slash (Susanoo) or Kunai slash (Base)
-      attacker.play(bs.getAnimKey("itachi", transformLevel, "attack"));
+      bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "attack");
 
       // Dash forward
       bs.tweens.add({
@@ -69,7 +69,7 @@ export class ItachiFighter extends Fighter {
               duration: 150,
               ease: "Power2",
               onComplete: () => {
-                attacker.play(bs.getAnimKey("itachi", transformLevel, "idle"));
+                bs.playFighterAnimation(attacker, transformLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -78,7 +78,7 @@ export class ItachiFighter extends Fighter {
       });
     } else {
       // Itachi Ki: Fireball (Katon)
-      attacker.play(bs.getAnimKey("itachi", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
 
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
@@ -131,7 +131,7 @@ export class ItachiFighter extends Fighter {
 
         bs.time.delayedCall(400, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("itachi", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -145,13 +145,13 @@ export class ItachiFighter extends Fighter {
     const bs = scene as any;
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
     bs.log("AMATERASU!");
-    attacker.play(bs.getAnimKey("itachi", transformLevel, "special"));
+    bs.playFighterAnimation(attacker, transformLevel, "special");
     if (bs.soundManager) bs.soundManager.playBeamFire();
     bs.effects.specials.play("amaterasu", target, 0x8b2454, attacker.flipX ? -1 : 1);
     // Visual preparation/release only; original damage and completion times remain.
     bs.time.delayedCall(250, () => {
       if (bs.scene.isActive() && attacker.active)
-        attacker.play(bs.getAnimKey("itachi", transformLevel, "attack"));
+        bs.playFighterAnimation(attacker, transformLevel, "attack");
     });
     bs.time.delayedCall(1000, () => {
       if (!bs.scene.isActive()) return;
@@ -170,14 +170,14 @@ export class ItachiFighter extends Fighter {
     const bs = scene as any;
     const dmg = Math.floor(100 * bs.getDamageMultiplier(transformLevel));
     bs.log("TSUKUYOMI!");
-    attacker.play(bs.getAnimKey("itachi", transformLevel, "special"));
+    bs.playFighterAnimation(attacker, transformLevel, "special");
     if (bs.soundManager) bs.soundManager.playBeamFire();
     bs.effects.specials.play("tsukuyomi", target, 0xc32448, attacker.flipX ? -1 : 1);
     // The previous nested tween chain hit at 250 + 400 + 900 + 650 = 2200ms.
     // Keep combat on the scene clock, independent of visual quality and tweens.
     bs.time.delayedCall(1550, () => {
       if (!bs.scene.isActive()) return;
-      if (attacker.active) attacker.play(bs.getAnimKey("itachi", transformLevel, "attack"));
+      if (attacker.active) bs.playFighterAnimation(attacker, transformLevel, "attack");
       if (bs.soundManager) bs.soundManager.playExplosion(true);
     });
     bs.time.delayedCall(2200, () => {

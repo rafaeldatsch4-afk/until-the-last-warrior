@@ -27,7 +27,7 @@ export class JotaroFighter extends Fighter {
 
     if (attackType === "melee") {
       // Jotaro Melee: ORA punches
-      attacker.play(bs.getAnimKey("jotaro", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
       // Dash forward
       bs.tweens.add({
@@ -95,7 +95,7 @@ export class JotaroFighter extends Fighter {
               ease: "Power2",
               onComplete: () => {
                 if (bs.scene.isActive()) {
-                  attacker.play(bs.getAnimKey("jotaro", transLevel, "idle"));
+                  bs.playFighterAnimation(attacker, transLevel, "idle");
                   bs.setActionState(isPlayer, false);
                 }
               },
@@ -105,7 +105,7 @@ export class JotaroFighter extends Fighter {
       });
     } else {
       // Jotaro Ki: Star Finger (or throwing something)
-      attacker.play(bs.getAnimKey("jotaro", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       if (bs.cache.audio.exists("sfx_ki"))
         bs.sound.play("sfx_ki", { volume: 0.8 });
 
@@ -135,7 +135,7 @@ export class JotaroFighter extends Fighter {
 
           bs.time.delayedCall(200, () => {
             if (bs.scene.isActive()) {
-              attacker.play(bs.getAnimKey("jotaro", transLevel, "idle"));
+              bs.playFighterAnimation(attacker, transLevel, "idle");
               bs.setActionState(isPlayer, false);
             }
           });
@@ -161,7 +161,7 @@ export class JotaroFighter extends Fighter {
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
     bs.log("STAR FINGER!");
-    attacker.play(bs.getAnimKey("jotaro", transLevel, "punch"));
+    bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Stand aura
@@ -271,7 +271,7 @@ export class JotaroFighter extends Fighter {
     const dmg = Math.floor(110 * bs.getDamageMultiplier(transLevel));
 
     bs.log("ORA ORA ORA ORA ORA!");
-    attacker.play(bs.getAnimKey("jotaro", transLevel, "punch"));
+    bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Stand aura
@@ -437,7 +437,7 @@ export class JotaroFighter extends Fighter {
                   ease: "Power2",
                   onComplete: () => {
                     aura.destroy();
-                    attacker.play(bs.getAnimKey("jotaro", transLevel, "idle"));
+                    bs.playFighterAnimation(attacker, transLevel, "idle");
                     bs.onSpecialComplete(isPlayer);
                   },
                 });

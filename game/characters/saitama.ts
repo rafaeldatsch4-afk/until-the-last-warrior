@@ -26,7 +26,7 @@ export class SaitamaFighter extends Fighter {
 
     if (attackType === "melee") {
       // Saitama Melee: Fast strikes that create shockwaves
-      attacker.play(bs.getAnimKey("saitama", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
       // Dash effect
       const dashGlow = bs.add
@@ -101,7 +101,7 @@ export class SaitamaFighter extends Fighter {
               duration: 100,
               ease: "Expo.easeOut",
               onComplete: () => {
-                attacker.play(bs.getAnimKey("saitama", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -110,7 +110,7 @@ export class SaitamaFighter extends Fighter {
       });
     } else {
       // Saitama Ki: He doesn't have "ki", so he just does a "Normal Punch" that creates a wind pressure blast
-      attacker.play(bs.getAnimKey("saitama", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
 
       // Small dash forward
       bs.tweens.add({
@@ -195,7 +195,7 @@ export class SaitamaFighter extends Fighter {
 
         bs.time.delayedCall(200 + blastsCount * 80, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("saitama", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -223,7 +223,7 @@ export class SaitamaFighter extends Fighter {
     bs.log("SERIOUS PUNCH!");
 
     // Slow dramatic walk
-    attacker.play(bs.getAnimKey("saitama", transLevel, "idle"));
+    bs.playFighterAnimation(attacker, transLevel, "idle");
 
     // Manga-style speed lines in the background
     const speedLines = bs.add.graphics();
@@ -259,7 +259,7 @@ export class SaitamaFighter extends Fighter {
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
 
-          attacker.play(bs.getAnimKey("saitama", transLevel, "punch"));
+          bs.playFighterAnimation(attacker, transLevel, "punch");
 
           bs.time.delayedCall(100, () => {
             if (!bs.scene.isActive()) return;

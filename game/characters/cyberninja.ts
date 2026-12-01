@@ -26,7 +26,7 @@ export class CyberNinjaFighter extends Fighter {
 
     if (attackType === "melee") {
       // CyberNinja Melee: Katana dash
-      attacker.play(bs.getAnimKey("cyberninja", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
       // Dash line
       const dashLine = bs.add.graphics().setDepth(5);
@@ -77,7 +77,7 @@ export class CyberNinjaFighter extends Fighter {
               duration: 150,
               onComplete: () => {
                 attacker.setFlipX(isPlayer ? false : true); // Reset flip
-                attacker.play(bs.getAnimKey("cyberninja", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -86,7 +86,7 @@ export class CyberNinjaFighter extends Fighter {
       });
     } else {
       // CyberNinja Ki: Shuriken throw
-      attacker.play(bs.getAnimKey("cyberninja", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -125,7 +125,7 @@ export class CyberNinjaFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("cyberninja", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

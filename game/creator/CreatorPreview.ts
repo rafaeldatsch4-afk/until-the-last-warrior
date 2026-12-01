@@ -53,7 +53,7 @@ export class CreatorPreview {
     const sprite = this.previewSprite;
     if (!sprite) return;
     const key = sprite.texture.key + '_' + CreatorPreview.poses[this.pose][0];
-    if (this.scene.anims.exists(key)) sprite.play({key, repeat: -1});
+    if (this.scene.anims.exists(key)) sprite.play(key);
   }
 
   constructor(scene: Phaser.Scene, x: number = 750, y: number = 240, availableH?: number) {

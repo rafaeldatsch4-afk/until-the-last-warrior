@@ -27,7 +27,7 @@ export class SpidermanFighter extends Fighter {
 
     if (attackType === "melee") {
       // Swift kick/punch combo
-      attacker.play(bs.getAnimKey("spiderman", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
       bs.tweens.add({
         targets: attacker,
@@ -60,7 +60,7 @@ export class SpidermanFighter extends Fighter {
               x: startX,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("spiderman", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -69,7 +69,7 @@ export class SpidermanFighter extends Fighter {
       });
     } else {
       // Ki Blast: Web Ball
-      attacker.play(bs.getAnimKey("spiderman", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(50, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -109,7 +109,7 @@ export class SpidermanFighter extends Fighter {
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("spiderman", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -133,7 +133,7 @@ export class SpidermanFighter extends Fighter {
     const webColor = isIron ? 0xcc2222 : 0xdddddd;
 
     // Select the firing pose before sampling its wrist socket.
-    attacker.play(bs.getAnimKey("spiderman", transLevel, "special"));
+    bs.playFighterAnimation(attacker, transLevel, "special");
     const hand = bs.getHandPosition(isPlayer);
     const webLine = bs.add
       .rectangle(hand.x, hand.y, 0, 4, webColor)
@@ -158,7 +158,7 @@ export class SpidermanFighter extends Fighter {
           onComplete: () => {
             webLine.destroy();
             // BAM! Uppercut or heavy punch
-            attacker.play(bs.getAnimKey("spiderman", transLevel, "punch"));
+            bs.playFighterAnimation(attacker, transLevel, "punch");
             bs.cameras.main.shake(200, 0.03);
             if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
@@ -185,7 +185,7 @@ export class SpidermanFighter extends Fighter {
 
             bs.time.delayedCall(400, () => {
               if (!bs.scene.isActive()) return;
-              attacker.play(bs.getAnimKey("spiderman", transLevel, "idle"));
+              bs.playFighterAnimation(attacker, transLevel, "idle");
               bs.onSpecialComplete(isPlayer);
             });
           },
@@ -214,7 +214,7 @@ export class SpidermanFighter extends Fighter {
     bs.cameras.main.flash(500, 255, 255, 255);
 
     // Dash through screen multiple times! INSTANT KILL MODE
-    attacker.play(bs.getAnimKey("spiderman", transLevel, "punch"));
+    bs.playFighterAnimation(attacker, transLevel, "punch");
 
     let strikes = 0;
     const maxStrikes = isIron ? 8 : 5;
@@ -229,7 +229,7 @@ export class SpidermanFighter extends Fighter {
         bs.time.delayedCall(150, () => {
           if (!bs.scene.isActive()) return;
           attacker.setAlpha(1);
-          attacker.play(bs.getAnimKey("spiderman", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.onSpecialComplete(isPlayer);
         });
         return;

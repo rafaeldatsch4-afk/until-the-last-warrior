@@ -1,4 +1,5 @@
 import poses from "./combat-poses.json";
+import type { MotionSocketMap } from "./FighterMotionClips";
 /** Reviewed pixel coordinates in the 192 × 128, untrimmed runtime frames.
  * These sockets belong to the art, not the physics body's empty upper half.
  * 8 = extended hand/weapon, 11 = casting or aura pose, depending on the sheet.
@@ -7,7 +8,7 @@ type Point = readonly [number, number];
 interface CombatPose { special: number; charge: number; hand: Point; cast: Point; animations?: Partial<Record<"transform" | "charge" | "defend" | "dash", readonly [number, number]>> }
 export const COMBAT_POSES = poses as unknown as Record<string, CombatPose>;
 
-interface TextureLike { key: string; customWardrobeArt?: boolean; customSockets?: { hand: Point; cast: Point }; customRosterKey?: string; source?: { isCanvas?: boolean; isRenderTexture?: boolean }[] }
+interface TextureLike { key: string; motionSockets?: MotionSocketMap; customWardrobeArt?: boolean; customSockets?: { hand: Point; cast: Point }; customRosterKey?: string; source?: { isCanvas?: boolean; isRenderTexture?: boolean }[] }
 /** Generated Canvas/WebGL fallbacks have different artwork; never apply PNG sockets to them. */
 export function getCombatPose(texture: TextureLike): CombatPose | undefined {
   if (texture.customRosterKey) return COMBAT_POSES[texture.customRosterKey];
@@ -27,11 +28,16 @@ export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } 
   const profile = getCombatPose(sprite.texture);
   const frame = Number(sprite.frame.name);
   // Legacy procedural hands use the drawing grid (32px x shift, 32px y shift, scale 2).
-  const point: Point = profile
+  const motions = sprite.texture.motionSockets;
+  const [action, index] = String(sprite.frame.name).split("-");
+  const motionPoint = action === "special"
+    ? (Number(index) < 3 ? motions?.windup : motions?.special)
+    : motions?.punch;
+  const point: Point = motionPoint ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]
     : sprite.texture.key.startsWith("batman") ? [134, 90]
-    : [132, 94];
+    : [132, 94]);
   // Phaser mirrors around the frame centre before applying its display origin.
   const px = sprite.flipX ? sprite.width - point[0] : point[0];
   const py = sprite.flipY ? sprite.height - point[1] : point[1];

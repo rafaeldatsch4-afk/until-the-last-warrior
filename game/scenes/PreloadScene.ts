@@ -1,4 +1,5 @@
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
+import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
 import { preloadArenaArt } from "../battle/ArenaAtlases";
 import { preloadRosterAtlases } from "../sprites/RosterAtlases";
@@ -46,6 +47,7 @@ export default class PreloadScene extends Phaser.Scene {
     preloadArenaArt(this);
     preloadItachiAtlases(this);
     preloadRosterAtlases(this);
+    preloadFighterMotionAtlases(this);
     preloadCustomArt(this);
     const width = this.cameras.main.width;
     const height = this.cameras.main.height;
@@ -215,6 +217,7 @@ export default class PreloadScene extends Phaser.Scene {
 
   finishPreload() {
     registerPowerPoses(this);
+    registerFighterMotionSockets(this);
     const currentState = window.UTLW?.state;
     const chars = currentState?.characters ?? INITIAL_CHARACTERS;
 

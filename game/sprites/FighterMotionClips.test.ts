@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import sharp from 'sharp';
+import { getAttackSocket } from './CombatPoses';
+import { FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
+import { registerFighterAnimations } from './FighterAnimations';
+
+const assetDir = new URL('../assets/fighter-motion/', import.meta.url);
+const atlasFiles = readdirSync(assetDir).filter(file => file.endsWith('.json'));
+const allFrames = [...new Set(Object.values(FIGHTER_MOTION_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame)))];
+
+test('every new atlas contains all configured frames on the same logical 192 by 128 canvas', async () => {
+  assert.ok(atlasFiles.length > 0);
+  await Promise.all(atlasFiles.map(async file => {
+    const atlas = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    const png = new URL(atlas.meta.image, assetDir);
+    const { width, height, hasAlpha } = await sharp(readFileSync(png)).metadata();
+    assert.ok(hasAlpha);
+    for (const key of allFrames) {
+      const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
+      assert.deepEqual(sourceSize, { w: 192, h: 128 });
+      assert.equal(frame.w, spriteSourceSize.w);
+      assert.equal(frame.h, spriteSourceSize.h);
+      assert.ok(frame.x >= 0 && frame.x + frame.w <= width! && frame.y >= 0 && frame.y + frame.h <= height!);
+    }
+  }));
+});
+
+test('remastered attacks are finite and movement and sustained charge repeat', () => {
+  const atlas = JSON.parse(readFileSync(new URL('cyberninja.json', assetDir), 'utf8'));
+  const textures = new Map([
+    ['cyberninja', { key: 'cyberninja', has: (frame: string) => /^\d+$/.test(frame) }],
+    ['fighter-motion:cyberninja', { key: 'fighter-motion:cyberninja', has: (frame: string) => frame in atlas.frames }],
+  ]);
+  const animations = new Map<string, Phaser.Types.Animations.Animation>();
+  registerFighterAnimations({
+    textures: { exists: (key: string) => textures.has(key), get: (key: string) => textures.get(key) },
+    anims: {
+      exists: (key: string) => animations.has(key),
+      remove: (key: string) => animations.delete(key),
+      create: (animation: Phaser.Types.Animations.Animation) => animations.set(animation.key!, animation),
+    },
+  } as unknown as Parameters<typeof registerFighterAnimations>[0], 'cyberninja');
+  for (const action of ['walk', 'punch', 'kick', 'charge']) {
+    const animation = animations.get('cyberninja_' + action)!;
+    assert.equal(animation.frames?.length, 6);
+    assert.equal(animation.repeat, action === 'walk' || action === 'charge' ? -1 : 0);
+  }
+  assert.equal(animations.get('cyberninja_special')!.repeat, 0);
+  assert.equal(animations.get('cyberninja_castrecovery')!.frames?.length, 2);
+});
+
+test('the special socket moves from the windup to the release and mirrors with the fighter', () => {
+  const texture = { key: 'fighter-motion:cyberninja', motionSockets: {
+    punch: [119, 81], windup: [91, 93], special: [122, 84],
+  } } as const;
+  const sprite = {
+    x: 100, y: 100, width: 192, height: 128, originX: 0.5, originY: 0.5,
+    scaleX: 2, scaleY: 2, flipX: false, flipY: false, rotation: 0, texture,
+  };
+  assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-1' } }), { x: 90, y: 158 });
+  assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-3' } }), { x: 152, y: 140 });
+  assert.deepEqual(getAttackSocket({ ...sprite, flipX: true, frame: { name: 'special-3' } }), { x: 48, y: 140 });
+});

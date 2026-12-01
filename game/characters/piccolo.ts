@@ -25,7 +25,7 @@ export class PiccoloFighter extends Fighter {
 
     if (attackType === "melee") {
       // Piccolo Melee: Stretchy arm
-      attacker.play(bs.getAnimKey("piccolo", transformLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch");
 
       const hand = bs.getHandPosition(isPlayer);
       const arm = bs.add
@@ -56,7 +56,7 @@ export class PiccoloFighter extends Fighter {
             delay: 50,
             onComplete: () => {
               arm.destroy();
-              attacker.play(bs.getAnimKey("piccolo", transformLevel, "idle"));
+              bs.playFighterAnimation(attacker, transformLevel, "idle");
               bs.setActionState(isPlayer, false);
             },
           });
@@ -64,7 +64,7 @@ export class PiccoloFighter extends Fighter {
       });
     } else {
       // Piccolo Ki: Eye laser
-      attacker.play(bs.getAnimKey("piccolo", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(50, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -111,7 +111,7 @@ export class PiccoloFighter extends Fighter {
 
         bs.time.delayedCall(100, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("piccolo", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

@@ -1,0 +1,34 @@
+/// <reference types="vite/client" />
+import type Phaser from 'phaser';
+import { motionTextureKey, type MotionSocketMap } from './FighterMotionClips';
+
+const images = import.meta.glob<string>('../assets/fighter-motion/*.png', {
+  eager: true, query: '?url', import: 'default',
+});
+const atlases = import.meta.glob<MotionAtlas>('../assets/fighter-motion/*.json', {
+  eager: true, import: 'default',
+});
+
+type MotionAtlas = { motions: MotionSocketMap };
+const atlasRoot = '../assets/fighter-motion/';
+
+export function preloadFighterMotionAtlases(scene: Pick<Phaser.Scene, 'textures' | 'load'>) {
+  for (const [path, url] of Object.entries(images)) {
+    const fighter = path.slice(atlasRoot.length, -4);
+    const key = motionTextureKey(fighter);
+    const atlas = atlases[atlasRoot + fighter + '.json'];
+    if (atlas && !scene.textures.exists(key)) {
+      scene.load.atlas(key, url, atlas);
+    }
+  }
+}
+
+export function registerFighterMotionSockets(scene: Pick<Phaser.Scene, 'textures'>) {
+  for (const [path, atlas] of Object.entries(atlases)) {
+    const fighter = path.slice(atlasRoot.length, -5);
+    const key = motionTextureKey(fighter);
+    if (scene.textures.exists(key)) {
+      Object.assign(scene.textures.get(key), { motionSockets: atlas.motions });
+    }
+  }
+}

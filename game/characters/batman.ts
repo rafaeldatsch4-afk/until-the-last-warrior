@@ -27,7 +27,7 @@ export class BatmanFighter extends Fighter {
 
     if (attackType === "melee") {
       // Batman melee: lunging punch
-      attacker.play(bs.getAnimKey("batman", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
       bs.tweens.add({
         targets: attacker,
         x: target.x + (attacker.x < target.x ? -40 : 40),
@@ -61,7 +61,7 @@ export class BatmanFighter extends Fighter {
               rotation: 0,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("batman", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -70,7 +70,7 @@ export class BatmanFighter extends Fighter {
       });
     } else {
       // Batman Ki: Batarang throw
-      attacker.play(bs.getAnimKey("batman", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -114,7 +114,7 @@ export class BatmanFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("batman", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -140,7 +140,7 @@ export class BatmanFighter extends Fighter {
     bs.log("BATARANG!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    attacker.play(bs.getAnimKey("batman", transLevel, "special"));
+    bs.playFighterAnimation(attacker, transLevel, "special");
 
     // Throw 5 batarangs
     for (let i = 0; i < 5; i++) {

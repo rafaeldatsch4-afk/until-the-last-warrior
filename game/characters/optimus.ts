@@ -34,7 +34,7 @@ export class OptimusFighter extends Fighter {
         ease: "Power2",
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("optimus", transLevel, "punch"));
+          bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
 
           if (bs.soundManager) bs.soundManager.playPunchImpact(true);
           bs.createImpactEffect(target.x, target.y + 120, 0xffaa00);
@@ -53,7 +53,7 @@ export class OptimusFighter extends Fighter {
               x: startX,
               duration: 200,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("optimus", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -62,7 +62,7 @@ export class OptimusFighter extends Fighter {
       });
     } else {
       // Optimus Ki: Ion Blaster
-      attacker.play(bs.getAnimKey("optimus", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -92,7 +92,7 @@ export class OptimusFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("optimus", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

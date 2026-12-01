@@ -27,7 +27,7 @@ export class FrierenFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      attacker.play(bs.getAnimKey("frieren", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
       bs.tweens.add({
         targets: attacker,
         x: target.x + (attacker.x < target.x ? -40 : 40),
@@ -50,7 +50,7 @@ export class FrierenFighter extends Fighter {
               x: startX,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("frieren", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -58,7 +58,7 @@ export class FrierenFighter extends Fighter {
         },
       });
     } else {
-      attacker.play(bs.getAnimKey("frieren", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -91,7 +91,7 @@ export class FrierenFighter extends Fighter {
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("frieren", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

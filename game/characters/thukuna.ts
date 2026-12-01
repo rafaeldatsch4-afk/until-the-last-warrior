@@ -25,7 +25,7 @@ export class ThukunaFighter extends Fighter {
 
     if (attackType === "melee") {
       // Thukuna Melee: Cleave (invisible slashes)
-      attacker.play(bs.getAnimKey("thukuna", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
 
       const slashCount = isComboFinisher ? 5 : 2;
       for (let i = 0; i < slashCount; i++) {
@@ -56,12 +56,12 @@ export class ThukunaFighter extends Fighter {
 
       bs.time.delayedCall(slashCount * 100 + 200, () => {
         if (!bs.scene.isActive()) return;
-        attacker.play(bs.getAnimKey("thukuna", transLevel, "idle"));
+        bs.playFighterAnimation(attacker, transLevel, "idle");
         bs.setActionState(isPlayer, false);
       });
     } else {
       // Thukuna Ki: Fire Arrow
-      attacker.play(bs.getAnimKey("thukuna", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(150, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -102,7 +102,7 @@ export class ThukunaFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("thukuna", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

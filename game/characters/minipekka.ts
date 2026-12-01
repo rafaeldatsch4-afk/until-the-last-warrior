@@ -32,7 +32,7 @@ export class MiniPekkaFighter extends Fighter {
         duration: 150,
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("minipekka", transLevel, "punch"));
+          bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
           if (bs.soundManager) bs.soundManager.playSwordSlash(true);
 
@@ -59,7 +59,7 @@ export class MiniPekkaFighter extends Fighter {
               x: startX,
               duration: 200,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("minipekka", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -68,7 +68,7 @@ export class MiniPekkaFighter extends Fighter {
       });
     } else {
       // MiniPekka Ki: Pancake throw
-      attacker.play(bs.getAnimKey("minipekka", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -98,7 +98,7 @@ export class MiniPekkaFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("minipekka", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -128,9 +128,8 @@ export class MiniPekkaFighter extends Fighter {
     bs.log("PANCAKES!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    const animKeySpecial = bs.getAnimKey("minipekka", transLevel, "special");
-    const animKeyIdle = bs.getAnimKey("minipekka", transLevel, "idle");
-    attacker.play(animKeySpecial);
+    const animKeyIdle = bs.getSpriteAnimKey(attacker, transLevel, "idle");
+    bs.playFighterAnimation(attacker, transLevel, "special");
 
     // Charge squash
     bs.tweens.add({
@@ -263,9 +262,8 @@ export class MiniPekkaFighter extends Fighter {
     bs.log("MEGA PANCAKE!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    const animKeySpecial = bs.getAnimKey("minipekka", transLevel, "special");
-    const animKeyIdle = bs.getAnimKey("minipekka", transLevel, "idle");
-    attacker.play(animKeySpecial);
+    const animKeyIdle = bs.getSpriteAnimKey(attacker, transLevel, "idle");
+    bs.playFighterAnimation(attacker, transLevel, "special");
 
     // Charge squash
     bs.tweens.add({

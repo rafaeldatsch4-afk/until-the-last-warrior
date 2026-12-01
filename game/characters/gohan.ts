@@ -33,7 +33,7 @@ export class GohanFighter extends Fighter {
         ease: "Sine.easeOut",
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("gohan", transformLevel, "punch"));
+          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
 
           if (bs.soundManager) bs.soundManager.playPunchImpact(true);
           bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
@@ -54,7 +54,7 @@ export class GohanFighter extends Fighter {
               duration: 200,
               ease: "Sine.easeIn",
               onComplete: () => {
-                attacker.play(bs.getAnimKey("gohan", transformLevel, "idle"));
+                bs.playFighterAnimation(attacker, transformLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -63,7 +63,7 @@ export class GohanFighter extends Fighter {
       });
     } else {
       // Gohan Ki: Quick Masenko blast
-      attacker.play(bs.getAnimKey("gohan", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -93,7 +93,7 @@ export class GohanFighter extends Fighter {
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("gohan", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

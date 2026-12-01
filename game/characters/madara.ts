@@ -29,7 +29,7 @@ export class MadaraFighter extends Fighter {
         duration: 100,
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("madara", transformLevel, "punch"));
+          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
           const hits = isComboFinisher ? 4 : 2;
           for (let i = 0; i < hits; i++) {
             bs.time.delayedCall(i * 100, () => {
@@ -59,7 +59,7 @@ export class MadaraFighter extends Fighter {
               duration: 200,
               ease: "Power2",
               onComplete: () => {
-                attacker.play(bs.getAnimKey("madara", transformLevel, "idle"));
+                bs.playFighterAnimation(attacker, transformLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -67,7 +67,7 @@ export class MadaraFighter extends Fighter {
         },
       });
     } else {
-      attacker.play(bs.getAnimKey("madara", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -90,7 +90,7 @@ export class MadaraFighter extends Fighter {
               !isPlayer,
               Math.floor(12 * bs.getDamageMultiplier(transformLevel)),
             );
-            attacker.play(bs.getAnimKey("madara", transformLevel, "idle"));
+            bs.playFighterAnimation(attacker, transformLevel, "idle");
             bs.setActionState(isPlayer, false);
           },
         });
