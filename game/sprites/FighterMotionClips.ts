@@ -30,3 +30,8 @@ export const FIGHTER_MOTION_CLIPS: Record<string, MotionClip> = {
   castrelease: { frames: strip('special', [140], 3) },
   castrecovery: { frames: strip('special', [52, 58], 4) },
 };
+
+export const FIGHTER_GENKI_CLIPS: Record<string, MotionClip> = {
+  genki: { frames: strip('genki', [65, 80, 100, 120]) },
+  genkirelease: { frames: strip('genki', [155, 75], 4) },
+};

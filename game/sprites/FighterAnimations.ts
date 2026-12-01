@@ -1,6 +1,6 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_MOTION_CLIPS, motionTextureKey } from "./FighterMotionClips";
+import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, motionTextureKey } from "./FighterMotionClips";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
@@ -64,7 +64,8 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
     const motionKey = motionTextureKey(texKey);
     if (!scene.textures.exists(motionKey)) return;
     const atlas = scene.textures.get(motionKey);
-    for (const [action, clip] of Object.entries(FIGHTER_MOTION_CLIPS)) {
+    const clips = key === "goku" ? { ...FIGHTER_MOTION_CLIPS, ...FIGHTER_GENKI_CLIPS } : FIGHTER_MOTION_CLIPS;
+    for (const [action, clip] of Object.entries(clips)) {
       if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);
     }

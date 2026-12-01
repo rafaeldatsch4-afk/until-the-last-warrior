@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { getAttackSocket } from './CombatPoses';
-import { FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
+import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
 
 const assetDir = new URL('../assets/fighter-motion/', import.meta.url);
@@ -17,7 +17,10 @@ test('every new atlas contains all configured frames on the same logical 192 by 
     const png = new URL(atlas.meta.image, assetDir);
     const { width, height, hasAlpha } = await sharp(readFileSync(png)).metadata();
     assert.ok(hasAlpha);
-    for (const key of allFrames) {
+    const extra = file === 'goku.json'
+      ? Object.values(FIGHTER_GENKI_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame))
+      : [];
+    for (const key of [...allFrames, ...extra]) {
       const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
       assert.deepEqual(sourceSize, { w: 192, h: 128 });
       assert.equal(frame.w, spriteSourceSize.w);

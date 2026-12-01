@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import { motionTextureKey, type MotionSocketMap } from './FighterMotionClips';
 
 const images = import.meta.glob<string>('../assets/fighter-motion/*.png', {
@@ -28,7 +28,9 @@ export function registerFighterMotionSockets(scene: Pick<Phaser.Scene, 'textures
     const fighter = path.slice(atlasRoot.length, -5);
     const key = motionTextureKey(fighter);
     if (scene.textures.exists(key)) {
-      Object.assign(scene.textures.get(key), { motionSockets: atlas.motions });
+      const texture = scene.textures.get(key);
+      texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      Object.assign(texture, { motionSockets: atlas.motions });
     }
   }
 }

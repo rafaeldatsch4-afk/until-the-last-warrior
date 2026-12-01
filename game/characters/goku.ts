@@ -215,6 +215,7 @@ export class GokuFighter extends Fighter {
 
     // Spirit Bomb gathers energy overhead; Ki recovery keeps both fists down.
     bs.playFighterAnimation(attacker, transformLevel, "genki");
+    const release = bs.getSpriteAnimKey(attacker, transformLevel, "genki").replace(/_genki$/, "_genkirelease");
 
     // Create giant spirit bomb
     const bomb = bs.add
@@ -262,7 +263,8 @@ export class GokuFighter extends Fighter {
       ease: "Sine.easeInOut",
       onComplete: () => {
         if (!bs.scene.isActive()) return;
-        bs.playFighterAnimation(attacker, transformLevel, "punch"); // Throw forward
+        if (bs.anims.exists(release)) attacker.play(release);
+        else bs.playFighterAnimation(attacker, transformLevel, "punch");
 
         bs.cameras.main.shake(300, 0.02);
 
