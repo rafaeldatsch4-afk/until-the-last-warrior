@@ -1,0 +1,209 @@
+import type Phaser from "phaser";
+import { getCombatPose } from "./CombatPoses";
+import { motionTextureKey } from "./FighterMotionClips";
+import custom from "./motion-guides/custom.json";
+import batman from "./motion-guides/batman.json";
+import batmanSsj from "./motion-guides/batman_ssj.json";
+import spiderman from "./motion-guides/spiderman.json";
+import spidermanSsj from "./motion-guides/spiderman_ssj.json";
+
+const width = 192;
+const height = 128;
+const columns = 6;
+const gridWidth = 33;
+const gridHeight = 28;
+
+type SourceTexture = Phaser.Textures.Texture & {
+  customArtResolution?: number;
+  customPosedWardrobe?: boolean;
+  customMotionSword?: boolean;
+};
+type Pose = {
+  frame: number;
+  toward?: number;
+  progress?: number;
+  stretch?: number;
+  lean?: number;
+  stride?: number;
+};
+type Guide = Readonly<Record<string, string>>;
+const guides: Record<string, Guide> = {
+  custom, batman, batman_ssj: batmanSsj, spiderman, spiderman_ssj: spidermanSsj,
+};
+
+const fields = new Map<string, Int8Array>();
+
+function displacement(guide: Guide | undefined, from: number, to: number) {
+  const encoded = guide?.[from + ":" + to];
+  if (!encoded) return;
+  const existing = fields.get(encoded);
+  if (existing) return existing;
+  const bytes = atob(encoded);
+  const field = new Int8Array(gridWidth * gridHeight * 2);
+  let input = 0;
+  let output = 0;
+  while (input < bytes.length) {
+    const run = bytes.charCodeAt(input++);
+    const count = (run & 127) + 1;
+    if (run & 128) {
+      field.fill(bytes.charCodeAt(input++), output, output + count);
+      output += count;
+    } else {
+      for (let i = 0; i < count; i++) field[output++] = bytes.charCodeAt(input++);
+    }
+  }
+  if (output !== field.length) return;
+  fields.set(encoded, field);
+  return field;
+}
+
+function pixelOffset(x: number, y: number) {
+  const a = Math.round(x);
+  const b = Math.round(y);
+  return a >= 0 && a < width && b >= 0 && b < height ? (b * width + a) * 4 : -4;
+}
+
+function sampleFlow(field: Int8Array, gx: number, gy: number, channel: number) {
+  const x = Math.floor(gx);
+  const y = Math.floor(gy);
+  const x2 = Math.min(x + 1, gridWidth - 1);
+  const y2 = Math.min(y + 1, gridHeight - 1);
+  const dx = gx - x;
+  const dy = gy - y;
+  const get = (a: number, b: number) => field[(b * gridWidth + a) * 2 + channel];
+  const a = get(x, y) + (get(x2, y) - get(x, y)) * dx;
+  const b = get(x, y2) + (get(x2, y2) - get(x, y2)) * dx;
+  return a + (b - a) * dy;
+}
+
+function renderPose(
+  output: Uint8ClampedArray, first: Uint8ClampedArray, last: Uint8ClampedArray,
+  pose: Pose, forward?: Int8Array, backward?: Int8Array,
+) {
+  const progress = pose.progress ?? 0;
+  const latter = progress >= .5;
+  const artwork = latter ? last : first;
+  const field = latter ? backward : forward;
+  const t = (latter ? 1 - progress : progress) / 4;
+  if ((!field || !t) && !pose.lean && !pose.stride && pose.stretch === undefined) {
+    output.set(artwork);
+    return;
+  }
+  for (let y = 0; y < height; y++) {
+    const sy = height - 1 + (y - height + 1) / (pose.stretch ?? 1);
+    const lean = (pose.lean ?? 0) * (height - y) / 64;
+    const leg = Math.max(0, y - 82) / 46;
+    const gy = Math.max(0, Math.min(gridHeight - 1, (sy - 16) / 4));
+    for (let x = 0; x < width; x++) {
+      const side = Math.max(-1, Math.min(1, (x - 98) / 6));
+      const stride = (pose.stride ?? 0) * leg;
+      const sx = x - lean - stride * side;
+      const heel = Math.max(0, stride * side) * .66;
+      const gx = Math.max(0, Math.min(gridWidth - 1, (sx - 32) / 4));
+      const origin = pixelOffset(sx - (field ? sampleFlow(field, gx, gy, 0) * t : 0),
+        sy + heel - (field ? sampleFlow(field, gx, gy, 1) * t : 0));
+      if (!artwork[origin + 3]) continue;
+      const pixel = (y * width + x) * 4;
+      for (let channel = 0; channel < 4; channel++) output[pixel + channel] = artwork[origin + channel];
+    }
+  }
+}
+
+const still = (frame: number): Pose => ({ frame });
+const between = (frame: number, toward: number, progress: number, lean = 0): Pose => ({ frame, toward, progress, lean });
+
+function posePlan(texture: SourceTexture, special: number, charge: number): Record<string, Pose[]> {
+  const extended = texture.has("27");
+  const custom = !!texture.customArtResolution;
+  const guard = extended ? 21 : 10;
+  const strike = (impact: number, lean: number) => [
+    still(0), between(0, 10, .45, -lean), between(10, impact, .6, -lean / 2),
+    still(impact), between(impact, 0, .55), still(0),
+  ];
+  const plan: Record<string, Pose[]> = {
+    walk: custom
+      ? [still(4), {frame: 5, stride: -4, lean: 1}, {frame: 5, stride: -2, lean: 2},
+        still(6), {frame: 7, stride: 4, lean: 1}, {frame: 7, stride: 2, lean: 2}]
+      : [still(4), between(4, 5, .5), still(5), still(6), between(6, 7, .5), still(7)],
+    punch: strike(8, 4),
+    kick: strike(9, 2),
+    charge: extended
+      ? [still(16), between(16, 17, .5), still(17), between(17, 18, .65), still(18), still(19)]
+      : [1, .97, .93, .94, .97, .98].map((stretch, i) => ({ frame: charge, stretch, lean: i > 0 && i < 5 ? 1 : 0 })),
+    special: [still(0), between(0, 10, .65, -3), between(10, special, .55), still(special), between(special, 0, .6), still(0)],
+    defend: [still(guard), { frame: guard, stretch: .99 }, { frame: guard, stretch: .97 }, still(guard)],
+    dash: extended
+      ? [still(24), still(25), still(26), still(27)]
+      : custom && texture.has("15")
+        ? [still(13), between(13, 14, .52), still(14), still(15)]
+        : [{ frame: 4, lean: 7 }, { frame: 5, lean: 9 }, { frame: 6, lean: 8 }, { frame: 7, lean: 4 }],
+  };
+  if (custom && texture.has("12")) {
+    plan.genki = [still(0), between(0, 12, .42), between(0, 12, .74), still(12), between(12, 8, .84), still(0)];
+  }
+  return plan;
+}
+
+/** Interpolate the fully composed fighter so equipment and color layers stay together. */
+export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, source: SourceTexture) {
+  if (typeof document === "undefined" || !source.has("11")) return;
+  const profile = getCombatPose(source);
+  const oldSpecial = profile?.special ?? 8;
+  const special = source.has(String(oldSpecial)) ? oldSpecial : 8;
+  const originalCharge = source.customArtResolution ? 11 : profile?.charge ?? 11;
+  const charge = originalCharge === 0 && special !== 11 ? 11 : originalCharge;
+  const plan = posePlan(source, special, charge);
+  const guideKey = source.customPosedWardrobe ? "custom" : source.key;
+  // A drawn sword and its sheathed counterpart must never share an inbetween.
+  const guide = source.customMotionSword ? undefined : guides[guideKey];
+  const canvas = document.createElement("canvas");
+  canvas.width = width * columns;
+  canvas.height = height * Object.keys(plan).length;
+  const context = canvas.getContext("2d");
+  const sample = document.createElement("canvas");
+  sample.width = width;
+  sample.height = height;
+  const sampleContext = sample.getContext("2d", { willReadFrequently: true });
+  if (!context || !sampleContext) return;
+
+  const sourceImage = source.getSourceImage();
+  if (!(sourceImage instanceof HTMLImageElement || sourceImage instanceof HTMLCanvasElement)) return;
+  const drawable = sourceImage;
+  const resolution = source.customArtResolution ?? 1;
+  const frames = new Map<number, Uint8ClampedArray>();
+  const readFrame = (index: number) => {
+    const cached = frames.get(index);
+    if (cached) return cached;
+    const frame = source.get(String(index));
+    sampleContext.clearRect(0, 0, width, height);
+    sampleContext.drawImage(drawable, frame.cutX, frame.cutY,
+      width * resolution, height * resolution, 0, 0, width, height);
+    const pixels = sampleContext.getImageData(0, 0, width, height).data;
+    frames.set(index, pixels);
+    return pixels;
+  };
+
+  const names: { key: string; x: number; y: number }[] = [];
+  for (const [row, [action, poses]] of Object.entries(plan).entries()) {
+    for (const [column, pose] of poses.entries()) {
+      const x = column * width;
+      const y = row * height;
+      const next = pose.toward ?? pose.frame;
+      const forward = displacement(guide, pose.frame, next);
+      const backward = displacement(guide, next, pose.frame);
+      const t = pose.progress ?? 0;
+      const adjusted = forward && backward ? pose : { ...pose, progress: t >= .5 ? 1 : 0 };
+      const image = context.createImageData(width, height);
+      renderPose(image.data, readFrame(pose.frame), readFrame(next), adjusted, forward, backward);
+      context.putImageData(image, x, y);
+      names.push({ key: action + "-" + column, x, y });
+    }
+  }
+  const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
+  if (!atlas) return;
+  for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, width, height);
+  const hand = profile?.hand ?? [128, 84];
+  const cast = profile?.cast ?? [110, 92];
+  Object.assign(atlas, { motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast } });
+  return atlas;
+}

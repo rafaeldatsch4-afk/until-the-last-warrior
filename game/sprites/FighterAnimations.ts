@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, motionTextureKey } from "./FighterMotionClips";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, motionTextureKey } from "./FighterMotionClips";
+import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
@@ -61,10 +62,19 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
       createAnim(`${baseKey}_genki`,genkiTexture,genkiFrame,genkiFrame,10,0);
     }
 
-    const motionKey = motionTextureKey(texKey);
-    if (!scene.textures.exists(motionKey)) return;
-    const atlas = scene.textures.get(motionKey);
-    const clips = key === "goku" ? { ...FIGHTER_MOTION_CLIPS, ...FIGHTER_GENKI_CLIPS } : FIGHTER_MOTION_CLIPS;
+    const sharedArt = texKey === "itachi_ui" ? "itachi_ssj" : texKey;
+    const motionKey = motionTextureKey(sharedArt);
+    const rasterKey = motionTextureKey(texKey);
+    const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
+      : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
+        : createRasterMotionAtlas(scene, tex);
+    if (!atlas) return;
+
+    const clips = {
+      ...FIGHTER_MOTION_CLIPS,
+      ...FIGHTER_AUXILIARY_CLIPS,
+      ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
+    };
     for (const [action, clip] of Object.entries(clips)) {
       if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);

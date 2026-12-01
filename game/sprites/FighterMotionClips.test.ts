@@ -17,7 +17,7 @@ test('every new atlas contains all configured frames on the same logical 192 by 
     const png = new URL(atlas.meta.image, assetDir);
     const { width, height, hasAlpha } = await sharp(readFileSync(png)).metadata();
     assert.ok(hasAlpha);
-    const extra = file === 'goku.json'
+    const extra = /^goku(?:_ssj|_ui)?\.json$/.test(file)
       ? Object.values(FIGHTER_GENKI_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame))
       : [];
     for (const key of [...allFrames, ...extra]) {

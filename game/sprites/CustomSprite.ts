@@ -2,6 +2,7 @@ import { ColorPalette } from "../utils/ColorPalette";
 import Phaser from "phaser";
 import { CharacterData } from "../types";
 import { composeCustomArt, hasCustomArt } from "./CustomArt";
+import { motionTextureKey } from "./FighterMotionClips";
 import { CUSTOM_FRAME, customFrameRegion } from "./CustomArtLayout";
 
 function collectSpritesUsingTexture(scene: Phaser.Scene, textureKey: string): Phaser.GameObjects.Sprite[] {
@@ -28,10 +29,19 @@ export function generateCustomSprite(
   // then point them at the regenerated texture.
   const stale = ['', '_ssj', '_ui'].flatMap((suffix) => {
     const textureName = charData.key + suffix;
-    return collectSpritesUsingTexture(scene, textureName).map((sprite) => ({ sprite, textureName }));
+    return [textureName, motionTextureKey(textureName)].flatMap(source =>
+      collectSpritesUsingTexture(scene, source).map((sprite) => ({ sprite, textureName })),
+    );
   });
   const playing = stale.map(({ sprite }) => (sprite.anims?.isPlaying ? sprite.anims.currentAnim?.key : undefined));
-  stale.forEach(({ sprite }) => sprite.anims?.stop());
+  stale.forEach(({ sprite, textureName }) => {
+    sprite.anims?.stop();
+    if (scene.textures.exists(textureName)) sprite.setTexture(textureName, 0);
+  });
+  for (const suffix of ['', '_ssj', '_ui']) {
+    const motionKey = motionTextureKey(charData.key + suffix);
+    if (scene.textures.exists(motionKey)) scene.textures.remove(motionKey);
+  }
   const result = buildCustomSprite(scene, charData);
   stale.forEach(({ sprite, textureName }, i) => {
     if (!sprite.active || !scene.textures.exists(textureName)) return;
@@ -63,7 +73,10 @@ function buildCustomSprite(
       const textureName=key+suffix;
       composeCustomArt(scene,textureName,colors);
       const tex=scene.textures.get(textureName);
-      Object.assign(tex,{customAppearanceSignature:JSON.stringify(charData.customData)});
+      Object.assign(tex, {
+        customAppearanceSignature: JSON.stringify(charData.customData),
+        customMotionSword: colors.part_accessory === 'sword',
+      });
       const resolution=(tex as Phaser.Textures.Texture & {customArtResolution:number}).customArtResolution;
       tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       for(let i=0;i<CUSTOM_FRAME.count;i++) {

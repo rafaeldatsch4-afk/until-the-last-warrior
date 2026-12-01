@@ -35,3 +35,8 @@ export const FIGHTER_GENKI_CLIPS: Record<string, MotionClip> = {
   genki: { frames: strip('genki', [65, 80, 100, 120]) },
   genkirelease: { frames: strip('genki', [155, 75], 4) },
 };
+
+export const FIGHTER_AUXILIARY_CLIPS: Record<string, MotionClip> = {
+  defend: { frames: strip('defend', [120, 118, 122], 1), repeat: -1, yoyo: true },
+  dash: { frames: strip('dash', [53, 47, 53, 63]) },
+};
