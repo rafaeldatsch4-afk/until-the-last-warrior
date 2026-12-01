@@ -1,3 +1,5 @@
+import { WALK_FRAME_COUNT } from './WalkCycle';
+
 export type MotionSocketMap = { punch: readonly [number, number]; special: readonly [number, number]; windup: readonly [number, number] };
 
 export function motionTextureKey(fighter: string): string {
@@ -20,7 +22,7 @@ const kick = strip('kick', [25, 35, 25, 45, 41, 33]);
 
 export const FIGHTER_MOTION_CLIPS: Record<string, MotionClip> = {
   idle: { frames: [['punch-0', 320], ['punch-5', 340]], repeat: -1 },
-  walk: { frames: strip('walk', [75, 65, 65, 75, 65, 65]), repeat: -1 },
+  walk: { frames: strip('walk', Array<number>(WALK_FRAME_COUNT).fill(24)), repeat: -1 },
   punch: { frames: punch },
   kick: { frames: kick },
   attack: { frames: kick },

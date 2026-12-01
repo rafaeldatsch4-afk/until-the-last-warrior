@@ -1,5 +1,6 @@
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
+import { advanceWalkCycle, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { transitionTo } from "../utils/sceneTransition";
 import { BattleCamera } from "../battle/BattleCamera";
 import { BattleReward } from "../battle/BattleReward";
@@ -51,6 +52,12 @@ export default class BattleScene extends Phaser.Scene {
   private isMatchPaused: boolean = false;
   private lastSentState: string = "";
   private lastSentTime: number = 0;
+  private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
+    animation: Phaser.Animations.Animation;
+    flipX: boolean;
+    position: number;
+    shadowX: number;
+  }>();
   private remoteTargetX: number = 0;
   private remoteTargetY: number = 0;
   private hasInitialRemotePosition: boolean = false;
@@ -717,6 +724,9 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
 
+    const prevPlayerX = this.player.x;
+    const prevEnemyX = this.enemy.x;
+
     // Network state stream sync
     if (isOnlineMode(this.gameState.gameMode)) {
       // Interpolate remote player with Snapshot Linear Interpolation (Lerp)
@@ -774,6 +784,8 @@ export default class BattleScene extends Phaser.Scene {
     const bounds = { minX: 50, maxX: 1950, minY: 100, maxY: 440 };
 
     if (this.player && this.player.active && this.enemy && this.enemy.active) {
+      let playerWalk: string | undefined;
+      let enemyWalk: string | undefined;
       // --- PLAYER 1 (LEFT FIGHTER) MOVEMENT CONTROL ---
       const isP1Local =
         !isOnlineMode(this.gameState.gameMode) || this.localPlayerIndex === 1;
@@ -828,22 +840,7 @@ export default class BattleScene extends Phaser.Scene {
             this.playerTransformLevel,
             "walk",
           );
-          if (this.player.anims.currentAnim?.key !== walkAnim) {
-            this.player.play(walkAnim, true);
-          }
-          this.updateWalkPose(this.player, this.p1StartPos.y, time);
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.player.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.player.x,
-              this.p1StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          playerWalk = walkAnim;
         } else if (!this.p1ActionActive && !this.playerDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", true))) {
           const idleAnim = this.getAnimKey(
             this.playerData.key,
@@ -949,22 +946,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "walk",
           );
-          if (this.enemy.anims.currentAnim?.key !== walkAnim) {
-            this.enemy.play(walkAnim, true);
-          }
-          this.updateWalkPose(this.enemy, this.p2StartPos.y, time);
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.enemy.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.enemy.x,
-              this.p2StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          enemyWalk = walkAnim;
         } else if (!this.p2ActionActive && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
           const idleAnim = this.getAnimKey(
             this.enemyData.key,
@@ -1044,22 +1026,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "walk",
           );
-          if (this.enemy.anims.currentAnim?.key !== walkAnim) {
-            this.enemy.play(walkAnim, true);
-          }
-          this.updateWalkPose(this.enemy, this.p2StartPos.y, time);
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.enemy.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.enemy.x,
-              this.p2StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          enemyWalk = walkAnim;
         } else if (!this.p2ActionActive && !this.enemyDefending) {
           const idleAnim = this.getAnimKey(
             this.enemyData.key,
@@ -1099,6 +1066,11 @@ export default class BattleScene extends Phaser.Scene {
           bounds.maxY,
         );
       }
+
+      this.renderWalk(this.player, this.player.x - prevPlayerX, this.p1StartPos.y,
+        isP1Local, playerWalk, this.p1ActionActive || this.isP1Jumping || this.playerDefending, this.playerTransformLevel);
+      this.renderWalk(this.enemy, this.enemy.x - prevEnemyX, this.p2StartPos.y,
+        isP2Local || isAIScene, enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
 
       const midX = (this.player.x + this.enemy.x) / 2;
       const dist = Math.abs(this.player.x - this.enemy.x);
@@ -1191,7 +1163,7 @@ export default class BattleScene extends Phaser.Scene {
         if (this.player.depth !== 1) this.player.setDepth(1);
       }
 
-      this.p1Shadow.setX(this.player.x);
+      this.p1Shadow.setX(this.walkPlayback.get(this.player)?.shadowX ?? this.player.x);
       // Optional: fade slightly if they go high above the start pos
       const yDist = Math.max(0, this.p1StartPos.y - this.player.y);
       this.p1Shadow.setAlpha(Math.max(0.1, 0.5 - yDist / 200));
@@ -1242,7 +1214,7 @@ export default class BattleScene extends Phaser.Scene {
         if (this.enemy.depth !== 1) this.enemy.setDepth(1);
       }
 
-      this.p2Shadow.setX(this.enemy.x);
+      this.p2Shadow.setX(this.walkPlayback.get(this.enemy)?.shadowX ?? this.enemy.x);
       const yDist = Math.max(0, this.p2StartPos.y - this.enemy.y);
       this.p2Shadow.setAlpha(Math.max(0.1, 0.5 - yDist / 200));
       this.p2Shadow.setScale(Math.max(0.2, 1 - yDist / 200));
@@ -1946,6 +1918,9 @@ export default class BattleScene extends Phaser.Scene {
       };
     }
 
+    this.player.on(Phaser.Animations.Events.ANIMATION_START, (animation: Phaser.Animations.Animation) => {
+      if (!animation.key.endsWith("_walk")) this.clearWalk(this.player);
+    });
     this.player.play(`${this.playerData.key}_idle`, true);
 
     // Add cool graphical effects to the sprite
@@ -1953,13 +1928,13 @@ export default class BattleScene extends Phaser.Scene {
       // Shadow FX removed due to pipeline flickering on animation frames
     }
 
-    // Shadows (offset +180 relative to sprite center Y to land at Y=460)
+    // Contact shadows share the same ground line as the normalized walking soles.
     this.p1Shadow = this.add
       .ellipse(
         this.p1StartPos.x,
-        this.p1StartPos.y + 180,
-        100,
-        30,
+        this.p1StartPos.y + (WALK_GROUND_Y - 64) * 3,
+        104,
+        22,
         0x000000,
         0.5,
       )
@@ -2012,6 +1987,9 @@ export default class BattleScene extends Phaser.Scene {
       };
     }
 
+    this.enemy.on(Phaser.Animations.Events.ANIMATION_START, (animation: Phaser.Animations.Animation) => {
+      if (!animation.key.endsWith("_walk")) this.clearWalk(this.enemy);
+    });
     this.enemy.play(`${this.enemyData.key}_idle`, true);
 
     // Add cool graphical effects to the sprite
@@ -2022,9 +2000,9 @@ export default class BattleScene extends Phaser.Scene {
     this.p2Shadow = this.add
       .ellipse(
         this.p2StartPos.x,
-        this.p2StartPos.y + 180,
-        100,
-        30,
+        this.p2StartPos.y + (WALK_GROUND_Y - 64) * 3,
+        104,
+        22,
         0x000000,
         0.5,
       )
@@ -2129,10 +2107,49 @@ export default class BattleScene extends Phaser.Scene {
     return sprite.anims.isPlaying && !!sprite.anims.currentAnim?.key.endsWith("_castrecovery");
   }
 
-  private updateWalkPose(sprite: Phaser.GameObjects.Sprite, floor: number, time: number) {
-    const planted = isFighterMotionTexture(sprite.texture.key);
-    sprite.setRotation(planted ? 0 : sprite.flipX ? -0.1 : 0.1);
-    sprite.y = floor + (planted ? 0 : Math.sin(time * 0.02) * 8);
+  private clearWalk(sprite: Phaser.GameObjects.Sprite) {
+    if (this.walkPlayback.delete(sprite)) sprite.setOrigin(.5, .5);
+  }
+
+  private renderWalk(
+    sprite: Phaser.GameObjects.Sprite, displacement: number, floor: number,
+    local: boolean, desiredWalk: string | undefined, busy: boolean, level: number,
+  ) {
+    if (busy) {
+      this.clearWalk(sprite);
+      return;
+    }
+
+    const playback = sprite.anims;
+    const direction = sprite.flipX ? -1 : 1;
+    const moved = Math.max(0, displacement * direction);
+    if (local && desiredWalk && moved >= .001 && playback.currentAnim?.key !== desiredWalk) {
+      sprite.play(desiredWalk, true);
+    }
+    const animation = playback.currentAnim;
+    if (!animation?.key.endsWith("_walk")) return;
+    if (local && desiredWalk && moved < .001) {
+      sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
+      return;
+    }
+
+    sprite.setRotation(0);
+    sprite.y = floor;
+    const texture = animation.frames[0].frame.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle };
+    const cycle = texture.walkCycle;
+    if (!cycle || cycle.contacts.length !== animation.frames.length) return;
+    const previous = this.walkPlayback.get(sprite);
+    const position = previous?.animation === animation && previous.flipX === sprite.flipX ? previous.position : 0;
+    const sample = advanceWalkCycle(cycle, position, moved / Math.abs(sprite.scaleX || 1));
+    const frame = animation.frames[sample.index];
+    if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
+
+    const [back, front] = cycle.contacts[sample.index];
+    const originX = sprite.width / 2 - direction * sample.correction;
+    sprite.setDisplayOrigin(originX, sprite.height / 2 + sample.ground - WALK_GROUND_Y);
+    const footprint = sprite.width / 2 + direction * ((back + front) / 2 - sprite.width / 2);
+    const shadowX = sprite.x + (footprint - originX) * sprite.scaleX;
+    this.walkPlayback.set(sprite, { animation, flipX: sprite.flipX, position: sample.position, shadowX });
   }
 
   getSpriteAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, action: string): string {

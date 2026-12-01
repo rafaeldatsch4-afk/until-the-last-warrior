@@ -1,3 +1,4 @@
+import { WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { motionTextureKey } from "../sprites/FighterMotionClips";
 import Phaser from "phaser";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
@@ -362,6 +363,18 @@ export class CreatorPreview {
       .setOrigin(0.5, 0.70)
       .setScale(scale)
       .setDepth(10);
+
+    const alignWalkToPedestal = (animation: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      const sprite = this.previewSprite;
+      if (!sprite) return;
+      const texture = sprite.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle };
+      const feet = animation.key.endsWith("_walk")
+        ? texture.walkCycle?.contacts[animation.frames.indexOf(frame)]
+        : undefined;
+      sprite.setOrigin(.5, .70 + (feet ? (feet[2] - WALK_GROUND_Y) / sprite.height : 0));
+    };
+    this.previewSprite.on(Phaser.Animations.Events.ANIMATION_START, alignWalkToPedestal);
+    this.previewSprite.on(Phaser.Animations.Events.ANIMATION_UPDATE, alignWalkToPedestal);
 
     if (this.scene.textures.exists(texName)) {
       this.playPose();

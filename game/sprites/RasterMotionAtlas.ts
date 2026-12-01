@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
 import { motionTextureKey } from "./FighterMotionClips";
+import { createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from "./WalkCycle";
 import custom from "./motion-guides/custom.json";
 import batman from "./motion-guides/batman.json";
 import batmanSsj from "./motion-guides/batman_ssj.json";
@@ -121,10 +122,20 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
     still(impact), between(impact, 0, .55), still(0),
   ];
   const plan: Record<string, Pose[]> = {
-    walk: custom
-      ? [still(4), {frame: 5, stride: -4, lean: 1}, {frame: 5, stride: -2, lean: 2},
-        still(6), {frame: 7, stride: 4, lean: 1}, {frame: 7, stride: 2, lean: 2}]
-      : [still(4), between(4, 5, .5), still(5), still(6), between(6, 7, .5), still(7)],
+    walk: Array.from({ length: WALK_FRAME_COUNT }, (_, index) => {
+      const phase = index / WALK_FRAME_COUNT;
+      const frame = 4 + Math.floor(phase * 4);
+      const next = frame === 7 ? 4 : frame + 1;
+      const t = phase * 4 % 1;
+      if (!custom) return between(frame, next, t);
+      // The wardrobe's feet and accessories travel with its composed poses.
+      // Opposite passing phases raise opposite heels without moving the torso off the ground.
+      return {
+        frame: t < .5 ? frame : next,
+        stride: Math.sin(phase * Math.PI * 2) * 6,
+        lean: .8 + .8 * Math.sin(phase * Math.PI * 4),
+      };
+    }),
     punch: strike(8, 4),
     kick: strike(9, 2),
     charge: extended
@@ -158,7 +169,8 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   const guide = source.customMotionSword ? undefined : guides[guideKey];
   const canvas = document.createElement("canvas");
   canvas.width = width * columns;
-  canvas.height = height * Object.keys(plan).length;
+  canvas.height = height * Object.values(plan).reduce((rows, poses) =>
+    rows + Math.ceil(poses.length / columns), 0);
   const context = canvas.getContext("2d");
   const sample = document.createElement("canvas");
   sample.width = width;
@@ -184,10 +196,12 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   };
 
   const names: { key: string; x: number; y: number }[] = [];
-  for (const [row, [action, poses]] of Object.entries(plan).entries()) {
+  const contacts: FootContact[] = [];
+  let row = 0;
+  for (const [action, poses] of Object.entries(plan)) {
     for (const [column, pose] of poses.entries()) {
-      const x = column * width;
-      const y = row * height;
+      const x = column % columns * width;
+      const y = (row + Math.floor(column / columns)) * height;
       const next = pose.toward ?? pose.frame;
       const forward = displacement(guide, pose.frame, next);
       const backward = displacement(guide, next, pose.frame);
@@ -196,14 +210,19 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
       const image = context.createImageData(width, height);
       renderPose(image.data, readFrame(pose.frame), readFrame(next), adjusted, forward, backward);
       context.putImageData(image, x, y);
+      if (action === "walk") contacts.push(measureFootContact(image.data, width, height));
       names.push({ key: action + "-" + column, x, y });
     }
+    row += Math.ceil(poses.length / columns);
   }
   const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
   if (!atlas) return;
   for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, width, height);
   const hand = profile?.hand ?? [128, 84];
   const cast = profile?.cast ?? [110, 92];
-  Object.assign(atlas, { motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast } });
+  Object.assign(atlas, {
+    walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj"),
+    motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast },
+  });
   return atlas;
 }

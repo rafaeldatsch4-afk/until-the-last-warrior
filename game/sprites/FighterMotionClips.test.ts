@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
+import { WALK_FRAME_COUNT } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
 import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
@@ -17,6 +18,9 @@ test('every new atlas contains all configured frames on the same logical 192 by 
     const png = new URL(atlas.meta.image, assetDir);
     const { width, height, hasAlpha } = await sharp(readFileSync(png)).metadata();
     assert.ok(hasAlpha);
+    assert.equal(atlas.walk.length, WALK_FRAME_COUNT);
+    assert.ok(atlas.walk.every(([back, front, ground]: number[]) =>
+      back > 0 && back <= front && front < 192 && ground >= 100 && ground < 128));
     const extra = /^goku(?:_ssj|_ui)?\.json$/.test(file)
       ? Object.values(FIGHTER_GENKI_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame))
       : [];
@@ -47,7 +51,7 @@ test('remastered attacks are finite and movement and sustained charge repeat', (
   } as unknown as Parameters<typeof registerFighterAnimations>[0], 'cyberninja');
   for (const action of ['walk', 'punch', 'kick', 'charge']) {
     const animation = animations.get('cyberninja_' + action)!;
-    assert.equal(animation.frames?.length, 6);
+    assert.equal(animation.frames?.length, action === 'walk' ? WALK_FRAME_COUNT : 6);
     assert.equal(animation.repeat, action === 'walk' || action === 'charge' ? -1 : 0);
   }
   assert.equal(animations.get('cyberninja_special')!.repeat, 0);
