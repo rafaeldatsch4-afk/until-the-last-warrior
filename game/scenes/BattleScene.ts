@@ -5085,76 +5085,16 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     if (target.active) {
-      target.setTintFill(0xffffff); // Initial white flash
-
+      // The single local impact already communicates a hit. Keep the
+      // read on the character itself without a second critical particle cloud.
+      target.setTint(isCritical ? 0xffaa77 : 0xffcccc);
       if (isCritical) {
-        // Wake-up i-frames: Knockdown logic
+        // Wake-up i-frames are gameplay, independent of the visual effect.
         if (isP) this.p1InvulnerableUntil = this.time.now + 1500;
         else this.p2InvulnerableUntil = this.time.now + 1500;
-
-        const attacker = isP ? this.enemy : this.player;
-        const isPotato = this.gameState.settings?.lowPerformanceMode;
-        [target, attacker].forEach((char) => {
-          if (char && char.active) {
-            // 1. PostFX Glow (if WebGL supports it and is functional)
-            let fxGlow: any = null;
-            if (char.postFX && typeof char.postFX.addGlow === "function" && !this.gameState.settings?.lowPerformanceMode) {
-              try {
-                // Gold/Yellow glow for critical burst
-                fxGlow = char.postFX.addGlow(0xffd700, 4, 1);
-              } catch (e) {
-                console.warn("WebGL postFX glow failed:", e);
-              }
-            }
-
-            // 2. Vector shape glow (Additive blend mode) behind character
-            const glowCircle = this.add
-              .circle(char.x, char.y + 80, 70, 0xffd700, 0.4)
-              .setBlendMode(Phaser.BlendModes.ADD)
-              .setDepth(char.depth - 1);
-
-            this.tweens.add({
-              targets: glowCircle,
-              scale: 1.6,
-              alpha: 0,
-              duration: 400,
-              ease: "Cubic.easeOut",
-              onComplete: () => {
-                glowCircle.destroy();
-                if (fxGlow && char.active && char.postFX) {
-                  try {
-                    char.postFX.remove(fxGlow);
-                  } catch (e) {}
-                }
-              },
-            });
-
-            // 3. Glowing particle burst
-            const particles = this.add
-              .particles(0, 0, "particle", {
-                x: char.x,
-                y: char.y + 80,
-                speed: { min: 80, max: 250 },
-                scale: { start: 1.5, end: 0 },
-                blendMode: "ADD",
-                lifespan: isPotato ? 250 : 400,
-                tint: 0xffd700,
-                quantity: isPotato ? 6 : 15,
-              })
-              .setDepth(char.depth + 1);
-
-            this.time.delayedCall(400, () => {
-              particles.destroy();
-            });
-          }
-        });
       }
-
-      this.time.delayedCall(40, () => {
-        if (target.active) target.setTint(0xff0000); // Then red
-        this.time.delayedCall(200, () => {
-          if (target && target.active) target.clearTint();
-        });
+      this.time.delayedCall(110, () => {
+        if (target.active) target.clearTint();
       });
 
       const isTargetActing = isP ? this.p1ActionActive : this.p2ActionActive;

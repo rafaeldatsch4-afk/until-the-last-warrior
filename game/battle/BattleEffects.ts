@@ -331,6 +331,7 @@ export class BattleEffects {
     const isBeam = type === "beam";
     const isBlock = type === "block";
     const isClash = type === "clash";
+    const isMelee = type === "melee";
 
     if (!isBlock && typeof window !== "undefined") {
       let intensity = "medium";
@@ -351,12 +352,12 @@ export class BattleEffects {
     }
 
     // 1. Main Boom Circle from Pool
-    const boomRadius = isClash ? 28 : isSuperMode ? 30 : isBeam ? 24 : isBlock ? 12 : 14;
-    const boomScale = isClash ? 4 : isSuperMode ? 5 : isBeam ? 4 : isBlock ? 2.5 : 3;
-    const boomDuration = isClash ? 260 : isSuperMode ? 300 : isBeam ? 260 : 170;
+    const boomRadius = isClash ? 28 : isSuperMode ? 30 : isBeam ? 24 : isBlock ? 12 : 10;
+    const boomScale = isClash ? 4 : isSuperMode ? 5 : isBeam ? 4 : isBlock ? 2.5 : 2.4;
+    const boomDuration = isClash ? 260 : isSuperMode ? 300 : isBeam ? 260 : isMelee ? 125 : 170;
 
     const boom = this.borrowCircle(x, y, boomRadius, isClash ? 0xffffff : color);
-    boom.setDepth(20).setAlpha(.66);
+    boom.setDepth(20).setAlpha(isMelee ? .46 : .66);
     this.runManagedTween({
       targets: boom,
       scale: boomScale,
@@ -367,12 +368,12 @@ export class BattleEffects {
     });
 
     // 2. Inner White Core from Pool
-    const coreRadius = isClash ? 16 : isSuperMode ? 18 : isBeam ? 14 : 8;
-    const coreScale = isClash ? 3.5 : isSuperMode ? 4 : isBeam ? 3 : 2.5;
+    const coreRadius = isClash ? 16 : isSuperMode ? 18 : isBeam ? 14 : isMelee ? 5 : 8;
+    const coreScale = isClash ? 3.5 : isSuperMode ? 4 : isBeam ? 3 : isMelee ? 1.8 : 2.5;
     const coreDuration = isClash ? 175 : isSuperMode ? 200 : isBeam ? 170 : 115;
 
     const core = this.borrowCircle(x, y, coreRadius, 0xffffff);
-    core.setDepth(21).setAlpha(.8);
+    core.setDepth(21).setAlpha(isMelee ? .55 : .8);
     this.runManagedTween({
       targets: core,
       scale: coreScale,
@@ -384,23 +385,23 @@ export class BattleEffects {
 
     // 3. Sparks & Particles using Particle System
     const isPotato = this.scene.gameState?.settings?.lowPerformanceMode;
-    const sparkCount = isPotato
+    const sparkCount = isMelee ? (isPotato ? 4 : 7) : isPotato
       ? (isClash ? 16 : isSuperMode ? 14 : isBlock ? 6 : 9)
       : (isClash ? 35 : isBlock ? 10 : isSuperMode ? 30 : 15);
-    const streakCount = isPotato
+    const streakCount = isMelee ? (isPotato ? 1 : 3) : isPotato
       ? (isClash ? 6 : isSuperMode ? 4 : 3)
       : (isClash ? 15 : isSuperMode ? 10 : 6);
     const sparkColor = isBlock ? 0x3498db : (isClash ? 0xfffc00 : color);
 
     try {
       const particles = this.scene.add.particles(x, y, "hit_spark", {
-        speed: { min: isBlock ? 100 : 250, max: isClash ? 1000 : (isBlock ? 400 : 700) },
+        speed: { min: isBlock ? 100 : isMelee ? 130 : 250, max: isClash ? 1000 : (isBlock || isMelee ? 400 : 700) },
         angle: { min: 0, max: 360 },
-        scale: { start: isClash ? 1.5 : 1, end: 0 },
-        alpha: { start: 1, end: 0 },
+        scale: { start: isClash ? 1.5 : isMelee ? .52 : 1, end: 0 },
+        alpha: { start: isMelee ? .74 : 1, end: 0 },
         tint: sparkColor,
         blendMode: Phaser.BlendModes.ADD,
-        lifespan: { min: isPotato ? 160 : 300, max: isPotato ? 320 : (isClash ? 700 : 500) },
+        lifespan: { min: isMelee ? 125 : isPotato ? 160 : 300, max: isMelee ? 225 : isPotato ? 320 : isClash ? 700 : 500 },
         gravityY: isBlock ? 100 : 400,
         quantity: sparkCount,
         emitting: false,
@@ -497,7 +498,7 @@ export class BattleEffects {
     }
 
     // 6. Debris & Spark Particles using Pooled Rectangles
-    const debrisCount = isPotato
+    const debrisCount = isMelee ? (isPotato ? 2 : 4) : isPotato
       ? (isClash ? 16 : isSuperMode ? 10 : isBeam ? 8 : isBlock ? 4 : 6)
       : (isClash ? 40 : isSuperMode ? 25 : isBeam ? 16 : isBlock ? 8 : 12);
 

@@ -319,7 +319,7 @@ export class BattleUI {
 
     // A stationary chip below each player's status replaces large animated combo banners.
     const createComboChip = (parent: Phaser.GameObjects.Container, x: number, direction: number) => {
-      const container = bs.add.container(x, 119).setAlpha(0);
+      const container = bs.add.container(x, 134).setAlpha(0);
       parent.add(container);
       const bg = bs.add.graphics();
       bg.fillStyle(0x07111f, 0.8);
