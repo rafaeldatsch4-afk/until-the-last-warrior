@@ -2144,11 +2144,9 @@ export default class BattleScene extends Phaser.Scene {
     const frame = animation.frames[sample.index];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
 
-    const [back, front] = cycle.contacts[sample.index];
     const originX = sprite.width / 2 - direction * sample.correction;
     sprite.setDisplayOrigin(originX, sprite.height / 2 + sample.ground - WALK_GROUND_Y);
-    const footprint = sprite.width / 2 + direction * ((back + front) / 2 - sprite.width / 2);
-    const shadowX = sprite.x + (footprint - originX) * sprite.scaleX;
+    const shadowX = sprite.x + direction * (sample.shadow - sprite.width / 2) * sprite.scaleX;
     this.walkPlayback.set(sprite, { animation, flipX: sprite.flipX, position: sample.position, shadowX });
   }
 

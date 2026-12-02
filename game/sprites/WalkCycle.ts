@@ -4,7 +4,17 @@ export interface WalkCycle {
   contacts: readonly FootContact[];
   strides: readonly [number, number];
   wheeled: boolean;
+  steps: readonly [WalkStep, WalkStep];
 }
+
+interface WalkStep {
+  plant: number;
+  supports: number[];
+  centers: number[];
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const soleMidpoint = ([back, front]: FootContact) => (back + front) / 2;
 
 export const WALK_FRAME_COUNT = 18;
 export const WALK_GROUND_Y = 126;
@@ -42,29 +52,80 @@ export function measureFootContact(
 }
 
 export function createWalkCycle(contacts: readonly FootContact[], wheeled = false): WalkCycle {
-  const [backA, frontA] = contacts[0];
-  const [backB, frontB] = contacts[contacts.length / 2];
-  const stride = (length: number) => Math.max(12, Math.min(30, length));
-  return { contacts, strides: [stride(frontA - backB), stride(frontB - backA)], wheeled };
+  const half = contacts.length / 2;
+  const buildStep = (start: number, next: number) => {
+    const plant = contacts[start][1];
+    const stride = clamp(plant - contacts[next][0], 12, 30);
+    const spacing = stride / half;
+    const supports: number[] = [];
+    const centers: number[] = [];
+
+    for (let i = 0; i < half; i++) {
+      const [back, front] = contacts[start + i];
+      const nominal = i * spacing;
+      const expected = plant - nominal;
+      // Resolve which sole is carrying weight once per drawing, not once per tick.
+      const support = Math.abs(front - expected) <= Math.abs(back - expected) ? front : back;
+      supports.push(support);
+      // Let art with early/late contacts lead/lag slightly, without reordering drawings.
+      const adjustment = wheeled || i === 0 ? 0 : clamp(plant - support - nominal, -spacing * .3, spacing * .3);
+      centers.push(nominal + adjustment);
+    }
+    return { stride, step: { plant, supports, centers } };
+  };
+  const first = buildStep(0, half);
+  const second = buildStep(half, 0);
+  return { contacts, strides: [first.stride, second.stride], steps: [first.step, second.step], wheeled };
+}
+
+function stepCorrection(step: WalkStep, index: number, travel: number, stride: number) {
+  const lock = clamp(step.plant - travel - step.supports[index], -8, 8);
+  // On the last drawing the rear boot releases while the next one takes weight.
+  // Ease the residual to zero only there, instead of letting the support slide
+  // through the first and last several drawings of every step.
+  const width = stride / step.centers.length;
+  const t = index === step.centers.length - 1 ? clamp((stride - travel) / width, 0, 1) : 1;
+  return lock * t * t * (3 - 2 * t);
 }
 
 export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: number) {
   const [first, second] = cycle.strides;
   const position = (previous + distance) % (first + second);
-  const otherFoot = position >= first;
-  const withinStep = otherFoot ? position - first : position;
-  const stride = otherFoot ? second : first;
-  const progress = withinStep / stride;
-  const half = cycle.contacts.length / 2;
-  const start = otherFoot ? half : 0;
-  const index = start + Math.min(half - 1, Math.floor(progress * half));
-  const [back, front, ground] = cycle.contacts[index];
-  const expected = cycle.contacts[start][1] - withinStep;
-  const foot = Math.abs(front - expected) <= Math.abs(back - expected) ? front : back;
-  // Let the feet exchange support at the boundary without a visible body jump.
-  const blend = Math.min(1, progress * 7, (1 - progress) * 7);
-  const correction = cycle.wheeled ? 0 : Math.max(-5, Math.min(5, expected - foot)) * blend;
+  const stepIndex = position >= first ? 1 : 0;
+  const travel = stepIndex ? position - first : position;
+  const stride = cycle.strides[stepIndex];
+  const step = cycle.steps[stepIndex];
+  const half = step.centers.length;
+  const start = stepIndex * half;
+
+  if (cycle.wheeled) {
+    const index = start + Math.min(half - 1, Math.floor(travel / stride * half));
+    return { position, index, ground: cycle.contacts[index][2], correction: 0, shadow: soleMidpoint(cycle.contacts[index]) };
+  }
+
+  let left = 0;
+  while (left + 1 < half && travel >= step.centers[left + 1]) left++;
+  const right = left + 1;
+  const atTransfer = right === half;
+  const rightCenter = atTransfer ? stride : step.centers[right];
+  const blend = (travel - step.centers[left]) / (rightCenter - step.centers[left]);
+  // Save the touchdown drawing of the next step for the actual transfer.
+  const phase = !atTransfer && blend >= .5 ? right : left;
+  const index = start + phase;
+  const leftCorrection = stepCorrection(step, left, step.centers[left], stride);
+  const rightCorrection = atTransfer ? 0 : stepCorrection(step, right, rightCenter, stride);
+  const tracking = leftCorrection + (rightCorrection - leftCorrection) * blend;
+  // Keep the sub-frame foot lock where the art agrees; regularize noisy sole
+  // measurements so that the whole torso doesn't snap at a drawing change.
+  const lock = stepCorrection(step, phase, travel, stride);
+  const correction = tracking + clamp(lock - tracking, -1.25, 1.25);
+
+  // Move the shadow on a continuous track, independent of the discrete cel swap.
+  const shadowLeft = soleMidpoint(cycle.contacts[start + left]) + leftCorrection;
+  const shadowRight = soleMidpoint(cycle.contacts[(start + right) % cycle.contacts.length]) + rightCorrection;
+
   return {
-    position, index, ground, correction,
+    position, index, ground: cycle.contacts[index][2], correction,
+    shadow: shadowLeft + (shadowRight - shadowLeft) * blend,
   };
 }
