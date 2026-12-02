@@ -5,6 +5,7 @@ import { DailyChallenges, CHALLENGES } from "../systems/DailyChallenges";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import { ArenaTextureBuilder } from "../battle/ArenaTextureBuilder";
 import { LogoTextureBuilder } from "../utils/LogoTextureBuilder";
+import { MAIN_MENU_BUTTON, mainMenuLayout } from "../utils/MainMenuLayout";
 
 const ARENAS_LIST = [
   { id: "arena", name: "Planeta Terra", icon: "🌍", color: 0x3498db },
@@ -33,11 +34,13 @@ export default class MenuScene extends Phaser.Scene {
   private coinText!: Phaser.GameObjects.Text;
   private menuItems: { over: () => void; out: () => void; click: () => void }[] = [];
   private selectedMenuIndex: number = -1;
+  private menuTransitioning = false;
   private navListener: any;
   private bgImage!: Phaser.GameObjects.Image;
   private arenaBadgeContainer!: Phaser.GameObjects.Container;
   private arenaBadgeText!: Phaser.GameObjects.Text;
   private currentArenaIndex: number = 0;
+  private menuButtons!: Phaser.GameObjects.Container;
   private particlesGroup!: Phaser.GameObjects.Group;
 
   constructor() {
@@ -53,16 +56,16 @@ export default class MenuScene extends Phaser.Scene {
 
     this.menuItems = [];
     this.selectedMenuIndex = -1;
+    this.menuTransitioning = false;
     this.navListener = (e: any) => this.handleMenuNav(e.detail);
     window.addEventListener("menu-nav", this.navListener);
-    this.events.on("shutdown", () => {
+    this.events.once("shutdown", () => {
       window.removeEventListener("menu-nav", this.navListener);
       window.dispatchEvent(new CustomEvent("scene-changed", { detail: null }));
     });
 
     this.state = this.registry.get("gameState") as GameState;
     const { width, height } = this.cameras.main;
-    const bounds = ResponsiveUtils.getSafeBounds(this);
 
     if (this.registry.get("showPerfToast")) {
       setTimeout(() => {
@@ -148,79 +151,29 @@ export default class MenuScene extends Phaser.Scene {
     this.particlesGroup = this.add.group();
     this.spawnThematicParticles(width, height, currentArena.color);
 
-    // --- Dynamic Mobile-Safe 2-Column Responsive Layout ---
-    const buttonW = 225;
-    const menuColX = Math.round(bounds.right - buttonW - 12);
-    const leftRegionW = Math.max(260, menuColX - bounds.left);
-    const leftColX = Math.round(bounds.left + leftRegionW / 2);
-
-    // 4. Hero & Title Section (Left Column - Clean, Centered & Stylized)
-    const titleContainer = this.add.container(leftColX, height / 2 - 50);
-    titleContainer.setAlpha(0);
-    titleContainer.setScale(0.94);
-
-    // Stylized Hero Emblem / Card with Rounded Frame & Golden Glow
-    const emblemCard = this.add.graphics();
-    const cardW = Math.min(270, Math.floor(leftRegionW * 0.9));
-    const cardH = 150;
-    emblemCard.fillStyle(0x060814, 0.7);
-    emblemCard.fillRoundedRect(-cardW / 2, -cardH / 2 - 15, cardW, cardH, 16);
-    emblemCard.lineStyle(2, 0xd4af37, 0.85);
-    emblemCard.strokeRoundedRect(-cardW / 2, -cardH / 2 - 15, cardW, cardH, 16);
-
-    // Hero Logo Image with Smooth Scale inside Card
+    // Lay out every control in its final position before the first frame.
+    // Only visual properties can change when a menu item receives focus.
+    const titleContainer = this.add.container(0, 0);
     LogoTextureBuilder.ensureLogoTexture(this);
-    const logoImg = this.add.image(0, -15, LogoTextureBuilder.LOGO_KEY);
-    logoImg.setDisplaySize(cardW - 20, Math.round((cardW - 20) * 0.56));
-    if (logoImg.texture) {
-      logoImg.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-    }
+    const logoImg = this.add.image(0, -14, LogoTextureBuilder.LOGO_KEY);
+    const logoWidth = 320;
+    logoImg.setDisplaySize(logoWidth, logoWidth * LogoTextureBuilder.HEIGHT / LogoTextureBuilder.WIDTH);
 
-    const subtitle = this.add
-      .text(0, 78, "⚔️ A BATALHA FINAL COMEÇA AQUI ⚔️", {
-        fontSize: "12px",
-        color: "#ffd54a",
-        fontStyle: "bold",
-        letterSpacing: 1.8,
-        fontFamily: "'Montserrat', 'Plus Jakarta Sans', -apple-system, sans-serif",
-        stroke: "#1a1200",
-        strokeThickness: 1.5,
-        shadow: { color: "rgba(0, 0, 0, 0.9)", blur: 5, offsetX: 0, offsetY: 2, fill: true },
-        padding: { x: 10, y: 6 },
-        resolution: 4,
-      })
-      .setOrigin(0.5);
+    const subtitle = this.add.text(0, 72, "A BATALHA FINAL COMEÇA AQUI", {
+      fontSize: "12px",
+      color: "#ffe2a1",
+      fontStyle: "bold",
+      letterSpacing: 1.6,
+      fontFamily: "'Montserrat', 'Plus Jakarta Sans', sans-serif",
+      stroke: "#111625",
+      strokeThickness: 3,
+      resolution: 3,
+    }).setOrigin(0.5);
     subtitle.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    titleContainer.add([logoImg, subtitle]);
 
-    titleContainer.add([emblemCard, logoImg, subtitle]);
-
-    // Smooth entrance for Hero title
-    this.tweens.add({
-      targets: titleContainer,
-      alpha: 1,
-      scaleX: 1,
-      scaleY: 1,
-      duration: 650,
-      ease: "Cubic.easeOut",
-      onComplete: () => {
-        // Continuous subtle floating animation
-        this.tweens.add({
-          targets: titleContainer,
-          y: titleContainer.y - 6,
-          duration: 3000,
-          yoyo: true,
-          repeat: -1,
-          ease: "Sine.easeInOut",
-        });
-      },
-    });
-
-    // 5. World / Arena Switcher Badge (Bottom Left, Below Logo)
-    this.createWorldBadge(leftColX, Math.min(height - 40, bounds.bottom - 24));
-
-    // 6. Coins Display (Top Center)
-    const coinDisplay = this.add.container(bounds.centerX, bounds.top + 10);
-    coinDisplay.setAlpha(0);
+    this.createWorldBadge();
+    const coinDisplay = this.add.container(0, 0);
     const bgGraphics = this.add.graphics();
     bgGraphics.fillStyle(0x0a0f1d, 0.85);
     bgGraphics.fillRoundedRect(-55, -16, 110, 32, 16);
@@ -268,76 +221,65 @@ export default class MenuScene extends Phaser.Scene {
       this.coinText,
     ]);
 
-    // Drop in coins smoothly
-    this.tweens.add({
-      targets: coinDisplay,
-      y: bounds.top + 22,
-      alpha: 1,
-      duration: 500,
-      delay: 150,
-      ease: "Cubic.easeOut",
-    });
-
-    // 7. Menu Buttons (Right Column - Dedicated, Clean Layout)
-    const menuBlockHeight = 7 * 36 + 10;
-    const startY = Math.round((height - menuBlockHeight) / 2) + 8;
-    const spacing = 36;
+    this.menuButtons = this.add.container(0, 0);
+    const layoutMenu = () => {
+      const layout = mainMenuLayout(ResponsiveUtils.getSafeBounds(this));
+      this.menuButtons.setPosition(layout.menuX, layout.menuY).setScale(layout.menuScale);
+      titleContainer.setPosition(layout.brandX, layout.brandY).setScale(layout.brandScale);
+      coinDisplay.setPosition(layout.brandX, layout.coinY);
+      this.arenaBadgeContainer.setPosition(layout.brandX, layout.arenaY).setScale(layout.arenaScale);
+    };
+    layoutMenu();
+    this.scale.on(Phaser.Scale.Events.RESIZE, layoutMenu);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
+      this.scale.off(Phaser.Scale.Events.RESIZE, layoutMenu));
 
     this.createMenuButton(
-      menuColX,
-      startY,
+      0,
       "COMEÇAR",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "ModeSelectScene");
+        this.openMenuScene("ModeSelectScene");
       },
       0xe74c3c,
-      100,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing,
+      1,
       "LOJA DE GUERREIROS",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "StoreScene");
+        this.openMenuScene("StoreScene");
       },
       0x3498db,
-      150,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing * 2,
+      2,
       "PERFIL",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "ProfileScene");
+        this.openMenuScene("ProfileScene");
       },
       0x38bdf8,
-      200,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing * 3,
+      3,
       "TOP GLOBAL",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "LeaderboardScene");
+        this.openMenuScene("LeaderboardScene");
       },
       0x9b59b6,
-      250,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing * 4,
+      4,
       "DESAFIOS DO DIA",
       () => {
         this.resumeAudioContext();
@@ -345,39 +287,33 @@ export default class MenuScene extends Phaser.Scene {
         this.showChallengesPopup();
       },
       0xf1c40f,
-      300,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing * 5,
+      5,
       "CRIAR PERSONAGEM",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "CharacterCreatorScene");
+        this.openMenuScene("CharacterCreatorScene");
       },
       0x2ecc71,
-      350,
     );
 
     this.createMenuButton(
-      menuColX,
-      startY + spacing * 6,
+      6,
       "CONFIGURAÇÕES",
       () => {
         this.resumeAudioContext();
         if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-        transitionTo(this, "SettingsScene");
+        this.openMenuScene("SettingsScene");
       },
       0x95a5a6,
-      400,
     );
   }
 
-  private createWorldBadge(x: number, y: number) {
-    this.arenaBadgeContainer = this.add.container(x, y + 15);
-    this.arenaBadgeContainer.setAlpha(0);
+  private createWorldBadge() {
+    this.arenaBadgeContainer = this.add.container(0, 0);
 
     const bg = this.add.graphics();
     const w = 260;
@@ -434,15 +370,6 @@ export default class MenuScene extends Phaser.Scene {
 
     this.arenaBadgeContainer.add([bg, this.arenaBadgeText, leftArrow, leftHit, rightArrow, rightHit]);
 
-    // Smooth slide-up fade-in for World Badge
-    this.tweens.add({
-      targets: this.arenaBadgeContainer,
-      y: y,
-      alpha: 1,
-      duration: 500,
-      delay: 220,
-      ease: "Cubic.easeOut",
-    });
   }
 
   private cycleWorld(dir: number) {
@@ -998,6 +925,8 @@ export default class MenuScene extends Phaser.Scene {
   handleMenuNav(key: string) {
     if (this.menuItems.length === 0) return;
     
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter'].includes(key)) return;
+
     // Clear previous selection visually
     if (this.selectedMenuIndex >= 0 && this.selectedMenuIndex < this.menuItems.length) {
       this.menuItems[this.selectedMenuIndex].out();
@@ -1007,7 +936,7 @@ export default class MenuScene extends Phaser.Scene {
       this.selectedMenuIndex = (this.selectedMenuIndex + 1) % this.menuItems.length;
       if (this.cache.audio.exists("sfx_step")) this.sound.play("sfx_step", { volume: 0.5 });
     } else if (key === 'ArrowUp') {
-      this.selectedMenuIndex = (this.selectedMenuIndex - 1 + this.menuItems.length) % this.menuItems.length;
+      this.selectedMenuIndex = (this.selectedMenuIndex < 0 ? 0 : this.selectedMenuIndex + this.menuItems.length - 1) % this.menuItems.length;
       if (this.cache.audio.exists("sfx_step")) this.sound.play("sfx_step", { volume: 0.5 });
     } else if (key === 'ArrowLeft' || key === 'KeyA') {
       this.cycleWorld(-1);
@@ -1032,181 +961,67 @@ export default class MenuScene extends Phaser.Scene {
     }
   }
 
-  createMenuButton(
-    x: number,
-    y: number,
-    text: string,
-    callback: () => void,
-    color: number,
-    delayAnim: number = 0,
-  ) {
-    const container = this.add.container(x + 95, y).setAlpha(0);
-    container.setScale(0.92, 0.94);
+  private openMenuScene(scene: string) {
+    if (this.menuTransitioning) return;
+    this.menuTransitioning = true;
+    transitionTo(this, scene);
+  }
 
-    const height = 36;
-    const width = 225;
+  private createMenuButton(row: number, label: string, callback: () => void, color: number) {
+    const { width, height, pitch, hitHeight } = MAIN_MENU_BUTTON;
+    const item = this.add.container(0, row * pitch);
+    this.menuButtons.add(item);
+    const accent = "#" + color.toString(16).padStart(6, "0");
+    const slant = 11;
+    const points = [0, height, width - slant, height, width, 0, slant, 0];
+    const primary = row === 0;
+    const bg = this.add.polygon(0, 0, points, primary ? 0x29181f : 0x111625)
+      .setOrigin(0, 0).setStrokeStyle(2, color);
 
-    const hexColorStr = "#" + color.toString(16).padStart(6, "0");
+    const text = this.add.text(22, height / 2, label, {
+      fontSize: "14px",
+      fontStyle: "bold",
+      fontFamily: "'Montserrat', 'Plus Jakarta Sans', 'Segoe UI', sans-serif",
+      letterSpacing: .45,
+      color: "#f8fafc",
+      resolution: 3,
+    }).setOrigin(0, .5);
+    // Reserve real space for the chevron even if the device uses a wider fallback font.
+    const fitLabel = () => text.setScale(Math.min(1, (width - 58) / text.width));
+    fitLabel();
+    text.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
 
-    const txt = this.add
-      .text(26, height / 2, text, {
-        fontSize: "13.5px",
-        fontStyle: "bold",
-        fontFamily: "'Montserrat', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        letterSpacing: 0.8,
-        color: "#f8fafc",
-        stroke: "#090d16",
-        strokeThickness: 1.5,
-        shadow: { offsetX: 0, offsetY: 1.5, color: "rgba(0, 0, 0, 0.85)", blur: 3, fill: true },
-        padding: { x: 8, y: 6 },
-        resolution: 4,
-      })
-      .setOrigin(0, 0.5);
-    txt.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-
-    // Draw slanted polygon geometry for the menu button background
-    const d = 12; // Diagonal offset
-    const points = [0, height, width - d, height, width, 0, d, 0];
-
-    const polyShadow = this.add
-      .polygon(3, 3, points, 0x000000, 0.4)
-      .setOrigin(0, 0);
-    const hoverGlow = this.add
-      .polygon(0, 0, points, color, 0.8)
-      .setOrigin(0, 0)
-      .setAlpha(0)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const polyMain = this.add
-      .polygon(0, 0, points, 0x111625)
-      .setOrigin(0, 0)
-      .setStrokeStyle(2, color);
-
-    // Smooth right-side chevron arrow
-    const chevron = this.add
-      .text(width - d - 10, height / 2, "›", {
-        fontSize: "20px",
-        fontStyle: "bold",
-        fontFamily: "'Montserrat', 'Plus Jakarta Sans', sans-serif",
-        color: hexColorStr,
-        padding: { x: 4, y: 4 },
-        resolution: 4,
-      })
-      .setOrigin(0.5, 0.54)
-      .setAlpha(0.75);
+    const chevron = this.add.text(width - 24, height / 2 - 1, "›", {
+      fontSize: "23px",
+      fontStyle: "bold",
+      color: accent,
+      resolution: 3,
+    }).setOrigin(.5);
     chevron.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-
-    container.add([polyShadow, hoverGlow, polyMain, txt, chevron]);
-
-    // Smooth premium entrance animation (slide + scale settle + subtle gleam sweep)
-    this.tweens.add({
-      targets: container,
-      x: x,
-      scaleX: 1,
-      scaleY: 1,
-      alpha: 1,
-      duration: 460,
-      ease: "Cubic.easeOut",
-      delay: delayAnim,
-      onComplete: () => {
-        // Subtle sheen flash across button accent on arrival
-        this.tweens.add({
-          targets: hoverGlow,
-          alpha: 0.45,
-          duration: 160,
-          yoyo: true,
-          ease: "Sine.easeInOut",
-        });
-      },
-    });
-
-    // Interactive hit area (min 44px height touch area for mobile precision)
-    const hitArea = this.add
-      .rectangle(width / 2, height / 2, width + 10, 44, 0x000000, 0)
+    const target = this.add.rectangle(width / 2, height / 2, width, hitHeight, 0, 0)
       .setInteractive({ useHandCursor: true });
-    container.add(hitArea);
+    item.add([bg, text, chevron, target]);
 
-    let pulseTween: Phaser.Tweens.Tween | null = null;
-    const overFn = () => {
-      polyMain.setFillStyle(color);
-      polyMain.setStrokeStyle(2.5, 0xffffff);
-      txt.setColor("#ffffff");
-      chevron.setColor("#ffffff").setAlpha(1);
-      this.tweens.add({ targets: hoverGlow, alpha: 1, duration: 150 });
-      this.tweens.add({
-        targets: container,
-        x: x + 10,
-        duration: 200,
-        ease: "Power2",
-      });
-
-      if (!pulseTween) {
-        pulseTween = this.tweens.add({
-          targets: container,
-          scaleX: 1.02,
-          scaleY: 1.02,
-          yoyo: true,
-          repeat: -1,
-          duration: 600,
-          ease: "Sine.easeInOut",
-        });
+    const over = () => {
+      bg.setFillStyle(primary ? 0x592521 : 0x243044).setStrokeStyle(2, 0xffffff);
+      chevron.setColor("#ffffff");
+    };
+    const out = () => {
+      bg.setFillStyle(primary ? 0x29181f : 0x111625).setStrokeStyle(2, color);
+      chevron.setColor(accent);
+    };
+    this.menuItems.push({ over, out, click: callback });
+    target.on("pointerover", () => {
+      if (this.selectedMenuIndex >= 0 && this.selectedMenuIndex !== row) {
+        this.menuItems[this.selectedMenuIndex].out();
       }
-    };
-
-    const outFn = () => {
-      polyMain.setFillStyle(0x111625);
-      polyMain.setStrokeStyle(2, color);
-      txt.setColor("#f8fafc");
-      chevron.setColor(hexColorStr).setAlpha(0.75);
-      this.tweens.add({ targets: hoverGlow, alpha: 0, duration: 150 });
-      this.tweens.add({
-        targets: container,
-        x: x,
-        duration: 200,
-        ease: "Power2",
-      });
-
-      if (pulseTween) {
-        try {
-          if (pulseTween.stop) pulseTween.stop();
-        } catch (e) {}
-        pulseTween = null;
-        this.tweens.add({
-          targets: container,
-          scaleX: 1,
-          scaleY: 1,
-          duration: 150,
-        });
-      }
-    };
-    
-    const clickFn = () => {
-        this.tweens.add({
-          targets: container,
-          scale: 0.95,
-          yoyo: true,
-          duration: 50,
-          onComplete: callback,
-        });
-    };
-
-    const myIndex = this.menuItems.length;
-    this.menuItems.push({ over: overFn, out: outFn, click: clickFn });
-
-    hitArea
-      .on("pointerover", () => {
-         if (this.selectedMenuIndex >= 0 && this.selectedMenuIndex < this.menuItems.length) {
-            this.menuItems[this.selectedMenuIndex].out();
-         }
-         this.selectedMenuIndex = myIndex; 
-         overFn();
-      })
-      .on("pointerout", () => {
-         // only unhighlight if we are still the selected one (mouse leaving)
-         if (this.selectedMenuIndex === myIndex) {
-            this.selectedMenuIndex = -1;
-         }
-         outFn();
-      })
-      .on("pointerdown", clickFn);
+      this.selectedMenuIndex = row;
+      over();
+    });
+    target.on("pointerout", () => {
+      if (this.selectedMenuIndex === row) this.selectedMenuIndex = -1;
+      out();
+    });
+    target.on("pointerdown", callback);
   }
 }

@@ -1,8 +1,7 @@
 import { isOnlineMode } from "../types";
-import { Responsive } from "../utils/Responsive";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import Phaser from "phaser";
-import { MobileButtonInput, buttonsOverlap, safeButtonLayout } from "../utils/MobileButtonInput";
+import { MobileButtonInput, buttonsOverlap, safeButtonLayout, compactActionGrid, clampButton } from "../utils/MobileButtonInput";
 
 import type BattleScene from "../scenes/BattleScene";
 
@@ -272,14 +271,11 @@ export class BattleInput {
     const gh = this.scene.cameras.main.height;
     
     const cfg = this.scene.gameState.settings?.hudConfig;
-    const opacity = cfg?.opacity ?? 0.5;
-    const dpadScale = cfg?.dpadScale ?? 1.0;
-    const btnScale = cfg?.buttonsScale ?? 1.0;
-
-    const visible = Responsive.getVisibleBounds(this.scene);
-
-    const dpadPos = cfg?.dpadPos ?? { x: visible.left + 120, y: visible.bottom - 100 };
-    const btnPos = cfg?.buttonsPos ?? { x: visible.right - 120, y: visible.bottom - 100 };
+    const opacity = Number.isFinite(cfg?.opacity) ? Phaser.Math.Clamp(cfg!.opacity, .1, 1) : .5;
+    const dpadScale = Number.isFinite(cfg?.dpadScale) ? Phaser.Math.Clamp(cfg!.dpadScale, .85, 1.35) : 1;
+    const visible = ResponsiveUtils.getSafeBounds(this.scene);
+    const actionBounds = { ...visible, top: visible.top + 72 };
+    const grid = compactActionGrid(actionBounds, cfg?.buttonsPos, cfg?.buttonsScale);
 
     const buttonLayouts: { group: Phaser.GameObjects.Container; radius: number; defaultX: number; defaultY: number; saved: unknown }[] = [];
     const finishPointer = (pointer: Phaser.Input.Pointer) => {
@@ -322,7 +318,7 @@ export class BattleInput {
       const txt = this.scene.add
         .text(0, 0, text, {
           fontFamily: "Impact, sans-serif",
-          fontSize: radius > 40 ? "24px" : "18px",
+          fontSize: text === "ATK" ? "19px" : "15px",
           color: "#ffffff",
           stroke: "#000",
           strokeThickness: 3,
@@ -352,7 +348,7 @@ export class BattleInput {
       const release = (cancelled: boolean) => {
         if (!isPressed) return;
         isPressed = false;
-        outerBtn.setAlpha(0.4);
+        outerBtn.setAlpha(1);
         outerBtn.setScale(1);
         innerBtn.setScale(1);
         txt.setScale(1);
@@ -381,14 +377,15 @@ export class BattleInput {
 
       btnGroup.on('drag', (pointer: Phaser.Input.Pointer, dragX: number, dragY: number) => {
         if (!this.isEditingHUD) return;
-        btnGroup.x = dragX;
-        btnGroup.y = dragY;
+        const point = clampButton({ x: dragX, y: dragY }, radius, actionBounds);
+        btnGroup.setPosition(point.x, point.y);
       });
       
       btnGroup.on('dragend', () => {
         if (!this.isEditingHUD) return;
         const candidate = { x: btnGroup.x, y: btnGroup.y, radius };
-        if (buttonLayouts.some(other => other.group !== btnGroup && buttonsOverlap(candidate, { x: other.group.x, y: other.group.y, radius: other.radius }))) {
+        if (buttonsOverlap(candidate, { x: defaultJoyX, y: defaultJoyY, radius: joyRadius }) ||
+            buttonLayouts.some(other => other.group !== btnGroup && buttonsOverlap(candidate, { x: other.group.x, y: other.group.y, radius: other.radius }))) {
           btnGroup.setPosition(dragStart.x, dragStart.y);
         }
         localStorage.setItem(`hudPos_${text}`, JSON.stringify({ x: btnGroup.x, y: btnGroup.y }));
@@ -407,31 +404,32 @@ export class BattleInput {
     };
 
     // --- Virtual Joystick ---
-    const joyRadius = 60 * dpadScale;
-    const joyThumbRadius = 26 * dpadScale;
-    const maxDist = 45 * dpadScale;
-    const safeMargin = 16;
+    const joyRadius = 46 * dpadScale;
+    const joyThumbRadius = 19 * dpadScale;
+    const maxDist = joyRadius - joyThumbRadius + 4;
+    const safeMargin = 8;
 
     // Strict boundary limits keeping the joystick 100% inside visible screen area
     const minJoyX = visible.left + joyRadius + safeMargin;
     const maxJoyX = Math.min(visible.centerX - 50, visible.left + 240);
-    const minJoyY = Math.max(visible.centerY + 30, visible.bottom - 220);
     const maxJoyY = visible.bottom - joyRadius - safeMargin;
+    const minJoyY = Math.min(maxJoyY, Math.max(visible.centerY + 24, visible.bottom - 200));
 
     let defaultJoyX = minJoyX + 10;
-    let defaultJoyY = maxJoyY - 10;
+    let defaultJoyY = maxJoyY;
 
     // Check localStorage for saved joystick position, strictly clamped to safe screen bounds
     const savedJoy = localStorage.getItem(`hudPos_JOYSTICK`);
     if (savedJoy) {
       try {
         const parsed = JSON.parse(savedJoy);
-        if (typeof parsed.x === "number" && typeof parsed.y === "number") {
+        if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) {
           defaultJoyX = Phaser.Math.Clamp(parsed.x, minJoyX, maxJoyX);
           defaultJoyY = Phaser.Math.Clamp(parsed.y, minJoyY, maxJoyY);
         }
       } catch (e) {}
-    } else if (cfg?.dpadPos) {
+    } else if (cfg?.dpadPos && Number.isFinite(cfg.dpadPos.x) && Number.isFinite(cfg.dpadPos.y) &&
+      (cfg.dpadPos.x !== 150 || cfg.dpadPos.y !== 380)) {
       defaultJoyX = Phaser.Math.Clamp(cfg.dpadPos.x, minJoyX, maxJoyX);
       defaultJoyY = Phaser.Math.Clamp(cfg.dpadPos.y, minJoyY, maxJoyY);
     }
@@ -457,7 +455,6 @@ export class BattleInput {
       .setStrokeStyle(2, 0x0284c7, 0.7);
 
     joyContainer.add([joyBase, joyBaseInner, joyThumb]);
-    joyContainer;
     joyBase.setAlpha(opacity);
     this.mobileControls.push(joyContainer);
 
@@ -481,8 +478,13 @@ export class BattleInput {
 
     joyContainer.on("dragend", () => {
       if (!this.isEditingHUD) return;
-      defaultJoyX = joyContainer.x;
-      defaultJoyY = joyContainer.y;
+      const candidate = { x: joyContainer.x, y: joyContainer.y, radius: joyRadius };
+      if (buttonLayouts.some(button => buttonsOverlap(candidate, { x: button.group.x, y: button.group.y, radius: button.radius }))) {
+        joyContainer.setPosition(defaultJoyX, defaultJoyY);
+        return;
+      }
+      defaultJoyX = joyRootX = joyContainer.x;
+      defaultJoyY = joyRootY = joyContainer.y;
       localStorage.setItem(`hudPos_JOYSTICK`, JSON.stringify({ x: joyContainer.x, y: joyContainer.y }));
     });
 
@@ -607,20 +609,17 @@ export class BattleInput {
     // --- End Virtual Joystick ---
 
     // Right side (Attacks)
-    // Layout em grade 2x3 sem sobreposição (validado matematicamente)
-    const COL_GAP = 145 * btnScale;
-    const ROW_GAP = 145 * btnScale;
-    const gridBaseX = btnPos.x + 20;
-    const gridBaseY = btnPos.y + 5;
+    // Keep attacks grouped near the bottom right, away from the fighters.
+    const { x: gridBaseX, y: gridBaseY, column: COL_GAP, row: ROW_GAP, primary, secondary } = grid;
 
     // ATK (Center)
-    createBtn(gridBaseX, gridBaseY, "ATK", 0xe74c3c, 55 * btnScale, () => {
+    createBtn(gridBaseX, gridBaseY, "ATK", 0xe74c3c, primary, () => {
       this.mobileP1Attack = true;
       this.scene.p1AttackBuffer = this.scene.BUFFER_MS;
     });
 
     // KI BLAST (Top)
-    createBtn(gridBaseX - COL_GAP, gridBaseY - ROW_GAP, "KI", 0x00ffff, 38 * btnScale, () => {
+    createBtn(gridBaseX - COL_GAP, gridBaseY - ROW_GAP, "KI", 0x00ffff, secondary, () => {
       this.mobileP1KiBlast = true;
       this.scene.p1KiBlastBuffer = this.scene.BUFFER_MS;
     });
@@ -631,7 +630,7 @@ export class BattleInput {
       gridBaseY,
       "DEF",
       0x3498db,
-      38 * btnScale,
+      secondary,
       () => { this.mobileP1Defend = true; },
       () => { this.mobileP1Defend = false; },
     );
@@ -642,7 +641,7 @@ export class BattleInput {
       gridBaseY - ROW_GAP,
       "DSH",
       0xff9900,
-      38 * btnScale,
+      secondary,
       () => { 
         const isLeft = this.checkActionDown("left", true);
         const isRight = this.checkActionDown("right", true);
@@ -660,7 +659,7 @@ export class BattleInput {
       gridBaseY,
       "CHG",
       0x2ecc71,
-      38 * btnScale,
+      secondary,
       () => { this.mobileP1Charge = true; },
       () => { this.mobileP1Charge = false; },
     );
@@ -671,7 +670,7 @@ export class BattleInput {
       gridBaseY - ROW_GAP,
       "SPC",
       0xf1c40f,
-      38 * btnScale,
+      secondary,
       () => { this.mobileP1Special = true; },
       () => { this.mobileP1Special = false; this.mobileP1SpecialJustUp = true; },
     );
@@ -679,7 +678,14 @@ export class BattleInput {
     // TRN (Transform - Above Joystick)
     const localData = this.scene.localPlayerIndex === 1 ? this.scene.playerData : this.scene.enemyData;
     if (localData.transformAvailable) {
-      this.scene.trnBtnGroup = createBtn(dpadPos.x, dpadPos.y - 180 * dpadScale, "TRN", 0x9b59b6, 40 * dpadScale, () => {
+      const transformRadius = Math.round(26 * dpadScale);
+      const transform = clampButton({ x: defaultJoyX,
+        y: defaultJoyY - joyRadius - transformRadius - 14 }, transformRadius, actionBounds);
+      const joyTarget = { x: defaultJoyX, y: defaultJoyY, radius: joyRadius };
+      if (buttonsOverlap({ ...transform, radius: transformRadius }, joyTarget)) {
+        transform.x = defaultJoyX + joyRadius + transformRadius + 8;
+      }
+      this.scene.trnBtnGroup = createBtn(transform.x, transform.y, "TRN", 0x9b59b6, transformRadius, () => {
         this.mobileP1Transform = true;
         this.scene.p1TransformBuffer = this.scene.BUFFER_MS;
       });
@@ -688,16 +694,18 @@ export class BattleInput {
     const positions = safeButtonLayout(
       buttonLayouts.map(b => ({ x: b.defaultX, y: b.defaultY, radius: b.radius })),
       buttonLayouts.map(b => b.saved),
+      actionBounds,
+      [{ x: defaultJoyX, y: defaultJoyY, radius: joyRadius }],
     );
     buttonLayouts.forEach((b, i) => b.group.setPosition(positions[i].x, positions[i].y));
 
     // --- Top Mobile Buttons (Pause, HUD Edit, HUD Visibility) ---
     const bounds = ResponsiveUtils.getSafeBounds(this.scene);
-    const topBtnY = Math.max(26, bounds.top + 16);
+    const topBtnY = bounds.top + 24;
     const topCenterX = bounds.centerX;
-    const btnSpacing = 92; // Hit zones are btnW + 8 wide, leaving a gap between buttons
-    const btnW = 80; // Fits the widest label ("💾 SALVAR")
-    const btnH = 40;
+    const btnSpacing = 84; // Hit zones are btnW + 8 wide, leaving a gap between buttons
+    const btnW = 72; // Fits the widest label ("💾 SALVAR")
+    const btnH = 32;
     const btnRadius = 10;
 
     // Helper to create top mobile button with dedicated interactive hit zone & instant touch response

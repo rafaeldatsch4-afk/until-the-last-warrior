@@ -2758,11 +2758,6 @@ export default class BattleScene extends Phaser.Scene {
                 );
               }
 
-              if (isComboFinisher) {
-                if (this.battleUI)
-                  this.battleUI.showCombo(target.x, target.y - 100);
-              }
-
               let slashColor: number | null = null;
               if (isSword) {
                 slashColor = attackerData.key === "custom_999"
@@ -2770,7 +2765,7 @@ export default class BattleScene extends Phaser.Scene {
                   : (attackerData.key === "cyberninja" ? 0x00eaff : (attackerData.key === "leonardo" ? 0x2ecc71 : 0xecf0f1));
               }
 
-              this.effects.playMeleeHitEffect(target, isPlayer, slashColor, isComboFinisher, damage);
+              this.effects.playMeleeHitEffect(target, isPlayer, slashColor, isComboFinisher);
 
               // 3. Recover (Return to start)
               this.time.delayedCall(150, () => {
@@ -4454,118 +4449,6 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
-  createFloatingComboMultiplier(x: number, y: number, comboCount: number, customMult?: number, tierLabel?: string) {
-    if (!this.scene.isActive()) return;
-
-    // Multiplier effect text (e.g. "x1.5")
-    const multiplier = customMult !== undefined ? customMult.toFixed(1) : (1 + (comboCount - 1) * 0.1).toFixed(1);
-
-    // Alternate side based on random jitter to avoid overlap with damage numbers
-    const jitterX =
-      Phaser.Math.Between(35, 75) * (Math.random() > 0.5 ? 1 : -1);
-
-    let textColor = "#fffc00";
-    let strokeColor = "#000000";
-    let shadowColor = "#ff0000";
-    let label = tierLabel ? ` ${tierLabel}` : "";
-
-    if (comboCount >= 12) {
-      textColor = "#00ffff";
-      shadowColor = "#ff00ff";
-      if (!tierLabel) label = " 👑 GOD COMBO!";
-    } else if (comboCount >= 8) {
-      textColor = "#e056fd";
-      shadowColor = "#ff0055";
-      if (!tierLabel) label = " 💥 ULTRA COMBO!";
-    } else if (comboCount >= 5) {
-      textColor = "#ff6600";
-      shadowColor = "#ffbb00";
-      if (!tierLabel) label = " 🔥 COMBO RUSH!";
-    } else if (comboCount >= 3) {
-      textColor = "#ffd700";
-      shadowColor = "#ff6600";
-      if (!tierLabel) label = " ⚡ COMBO!";
-    }
-
-    const text = this.add
-      .text(x + jitterX, y - 60, `${comboCount} HITS! (x${multiplier})${label}`, {
-        fontFamily:
-          "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-        fontStyle: "italic",
-        fontSize: comboCount >= 8 ? "34px" : "30px",
-        color: textColor,
-        stroke: strokeColor,
-        strokeThickness: 6,
-        shadow: {
-          color: shadowColor,
-          blur: 10,
-          offsetX: 0,
-          offsetY: 0,
-          fill: true,
-        },
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(150)
-      .setScale(0.5)
-      .setAlpha(0);
-
-    // Punch out animation
-    this.tweens.add({
-      targets: text,
-      scale: 1.2,
-      alpha: 1,
-      y: y - 100,
-      duration: 200,
-      ease: "Back.easeOut",
-      onComplete: () => {
-        this.tweens.add({
-          targets: text,
-          y: y - 130,
-          alpha: 0,
-          scale: 0.8,
-          delay: 400,
-          duration: 300,
-          ease: "Power2",
-          onComplete: () => text.destroy(),
-        });
-      },
-    });
-
-    // Also add a little multiplier text below it
-    const multText = this.add
-      .text(x + jitterX, y - 30, `Damage x${multiplier}`, {
-        fontFamily: "'Courier New', Courier, monospace",
-        fontStyle: "bold",
-        fontSize: "20px",
-        color: "#00ffcc",
-        stroke: "#000000",
-        strokeThickness: 3,
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(100)
-      .setAlpha(0);
-
-    this.tweens.add({
-      targets: multText,
-      y: y - 70,
-      alpha: 1,
-      duration: 300,
-      ease: "Cubic.easeOut",
-      onComplete: () => {
-        this.tweens.add({
-          targets: multText,
-          y: y - 90,
-          alpha: 0,
-          delay: 300,
-          duration: 200,
-          onComplete: () => multText.destroy(),
-        });
-      },
-    });
-  }
-
   createFloatingDamage(
     x: number,
     y: number,
@@ -4804,7 +4687,6 @@ export default class BattleScene extends Phaser.Scene {
     // Apply combo multiplier ONLY if the target isn't defending
     const hitComboCount = isP ? this.p2HitCombo : this.p1HitCombo;
     let comboMultiplier = 1.0;
-    let comboTierLabel = "";
 
     if (hitComboCount > 1) {
       if (isStoryMode && !isP) {
@@ -4813,19 +4695,15 @@ export default class BattleScene extends Phaser.Scene {
         let extraSurge = 0;
         if (hitComboCount >= 12) {
           extraSurge = 0.80; // +80% flat surge
-          comboTierLabel = "👑 GOD COMBO!";
           this.modifyKi(true, 15);
         } else if (hitComboCount >= 8) {
           extraSurge = 0.45; // +45% flat surge
-          comboTierLabel = "💥 ULTRA COMBO!";
           this.modifyKi(true, 8);
         } else if (hitComboCount >= 5) {
           extraSurge = 0.20; // +20% flat surge
-          comboTierLabel = "🔥 COMBO RUSH!";
           this.modifyKi(true, 4);
         } else if (hitComboCount >= 3) {
           extraSurge = 0.08;
-          comboTierLabel = "⚡ COMBO!";
         }
 
         comboMultiplier = 1 + (hitComboCount - 1) * perHitScale + extraSurge;
@@ -5158,13 +5036,7 @@ export default class BattleScene extends Phaser.Scene {
       } else {
         // normal hit
         if (this.battleCamera) {
-          if (isCritical) {
-            // Intense screen shake for critical hits
-            this.battleCamera.shake(350, 0.04);
-            this.battleCamera.flash(120, 255, 140, 140, true); // Punchy brief critical flash
-          } else {
-            this.battleCamera.shake(150, 0.02);
-          }
+          this.battleCamera.shake(isCritical ? 145 : 95, isCritical ? 0.016 : 0.008);
         }
         this.createImpactEffect(target.x, target.y + 60, 0xffaa00, "melee", dmg);
         if (this.soundManager) this.soundManager.playDamageImpact(dmg, isCritical, false, false);
@@ -5173,75 +5045,17 @@ export default class BattleScene extends Phaser.Scene {
         triggerVibration(isCritical ? "critical" : "medium");
       }
 
-      // Hit combo already updated above
-
+      // Keep combo feedback in the HUD. Drawing an extra super impact for
+      // every other hit used to paint giant rings over the entire arena.
       if (this.battleUI) {
         if (isP && (this.p2HitCombo > 1 || this.gameState.gameMode === "training")) {
           this.battleUI.updateCombo(this.p2HitCombo, false, this.p2HitComboDamage);
-          if (this.p2HitCombo > 1) {
-            this.createFloatingComboMultiplier(
-              target.x,
-              target.y - 40,
-              this.p2HitCombo,
-            );
-          }
         } else if (!isP && (this.p1HitCombo > 1 || this.gameState.gameMode === "training")) {
           this.battleUI.updateCombo(this.p1HitCombo, true, this.p1HitComboDamage);
-          if (this.p1HitCombo > 1) {
-            this.createFloatingComboMultiplier(
-              target.x,
-              target.y - 40,
-              this.p1HitCombo,
-              comboMultiplier,
-              comboTierLabel
-            );
+          if (isStoryMode && (this.p1HitCombo === 8 || this.p1HitCombo === 12)) {
+            if (this.soundManager) this.soundManager.playClash();
+            triggerVibration(this.p1HitCombo === 12 ? "critical" : "heavy");
           }
-
-          // Story Mode combo milestone audiovisual feedback
-          if (isStoryMode && this.p1HitCombo > 1) {
-            if (this.p1HitCombo === 3) {
-              this.battleUI.showLog("⚡ COMBO! Dano aumentado (+15% por golpe)");
-            } else if (this.p1HitCombo === 5) {
-              this.battleUI.showLog("🔥 COMBO RUSH! Bônus de Dano & Ki ativados!");
-              if (this.battleCamera) this.battleCamera.flash(100, 255, 180, 50, true);
-              this.createImpactEffect(target.x, target.y + 50, 0xff6600, "super", dmg);
-            } else if (this.p1HitCombo === 8) {
-              this.battleUI.showLog("💥 ULTRA COMBO! Dano Devastador!");
-              if (this.battleCamera) {
-                this.battleCamera.flash(120, 220, 100, 255, true);
-                this.battleCamera.shake(200, 0.035);
-              }
-              this.createImpactEffect(target.x, target.y + 50, 0x00ffff, "super", dmg);
-              if (this.soundManager) this.soundManager.playClash();
-              triggerVibration("heavy");
-            } else if (this.p1HitCombo === 12) {
-              this.battleUI.showLog("👑 WARRIOR GOD COMBO! PODER MÁXIMO DESENCADEADO!");
-              if (this.battleCamera) {
-                this.battleCamera.flash(180, 255, 220, 50, true);
-                this.battleCamera.shake(300, 0.045);
-              }
-              this.createImpactEffect(target.x, target.y + 50, 0xffd700, "super", dmg);
-              if (this.soundManager) this.soundManager.playClash();
-              triggerVibration("critical");
-            }
-          }
-        }
-
-        const comboCount = isP ? this.p2HitCombo : this.p1HitCombo;
-        if (comboCount > 1 && (isOnlineMode(this.gameState.gameMode) || this.gameState.gameMode === "local_pvp")) {
-            // PvP specific gratifying visual effects for combos (managed via effects system)
-            const flashColor = comboCount % 5 === 0 ? 0xffaa00 : 0xffffff;
-            this.createScreenFlash(flashColor, 120, 0.35);
-        }
-
-            // Extra particle burst
-            if (comboCount % 2 === 0) {
-               this.createImpactEffect(target.x + Phaser.Math.Between(-30, 30), target.y + 60 + Phaser.Math.Between(-30, 30), 0x00ffff, "super", dmg);
-            }
-
-        // Shake camera for higher combos
-        if (this.battleCamera) {
-          this.battleCamera.shake(100 + comboCount * 10, Math.min(0.01 + comboCount * 0.002, 0.04));
         }
       }
     }

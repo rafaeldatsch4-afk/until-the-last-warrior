@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import Transform from 'phaser/src/gameobjects/components/Transform.js';
 import TransformMatrix from 'phaser/src/gameobjects/components/TransformMatrix.js';
-import { buttonsOverlap, safeButtonLayout } from '../game/utils/MobileButtonInput.ts';
+import { buttonsOverlap, containsButton, safeButtonLayout } from '../game/utils/MobileButtonInput.ts';
 
 // Execute the production BattleInput handlers headlessly. Only rendering and the
 // Phaser/browser boundary are doubles; button labels, callbacks and hit areas are real.
@@ -17,7 +17,7 @@ const bundle = await build({
       : 'export class Responsive { static getVisibleBounds() { return globalThis.__inputBounds; } }; export class ResponsiveUtils { static getSafeBounds() { return globalThis.__inputBounds; } }' }));
   } }],
 });
-globalThis.__inputBounds = { left: 48, right: 912, top: 27, bottom: 513, centerX: 480, centerY: 270 };
+const defaultBounds = { left: 48, right: 912, top: 27, bottom: 513, centerX: 480, centerY: 270 };
 globalThis.__inputPhaser = {
   Geom: { Circle: class { constructor(x,y,radius) { Object.assign(this,{x,y,radius}); } } },
   Math: { Clamp: (v,a,b) => Math.max(a,Math.min(v,b)), Distance: { Between: (x,y,a,b) => Math.hypot(x-a,y-b) } },
@@ -43,7 +43,8 @@ class ObjectDouble extends EventEmitter {
   setScale(x,y=x) { this.scaleX=x; this.scaleY=y; return this; }
   destroy() { this.removeAllListeners(); }
 }
-function setup(saved = {}, mobile = true) {
+function setup(saved = {}, mobile = true, hudConfig, bounds = defaultBounds) {
+  globalThis.__inputBounds = bounds;
   const storage = new Map(Object.entries(saved).map(([k,v]) => ['hudPos_'+k, JSON.stringify(v)]));
   globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v) };
   const doc = new EventTarget(); doc.hidden = false; globalThis.document = doc;
@@ -55,7 +56,7 @@ function setup(saved = {}, mobile = true) {
   const scene = {
     input, events: new EventEmitter(), game: { events: new EventEmitter() },
     sys: { game: { device: { input: { touch: mobile } } } }, cameras: { main: { width:960,height:540,scrollX:0,scrollY:0,getWorldPoint:(x,y)=>({x,y}) } },
-    gameState: { settings: {}, gameMode: 'local' }, localPlayerIndex:1, playerData:{transformAvailable:true},
+    gameState: { settings: { hudConfig }, gameMode: 'local' }, localPlayerIndex:1, playerData:{transformAvailable:true},
     player:{flipX:false}, enemy:{flipX:true}, BUFFER_MS:200, p1AttackBuffer:0,p1KiBlastBuffer:0,p1TransformBuffer:0,
     add: { container:(x,y)=>new ObjectDouble(x,y), circle:(x,y)=>new ObjectDouble(x,y),
       text:(x,y,text)=>new ObjectDouble(x,y,text), graphics:()=>new ObjectDouble(), zone:(x,y)=>new ObjectDouble(x,y) },
@@ -67,7 +68,7 @@ function setup(saved = {}, mobile = true) {
   const pointer = (id,x=0,y=0) => { const p={id,x,y,isDown:true,event:{type:'touchstart'}}; input.manager.pointers.push(p); return p; };
   const down = (name,p) => { let stopped=false; button(name).emit('pointerdown',p,0,0,{stopPropagation:()=>{stopped=true;}}); return stopped; };
   const up = (p,cancelled=false,outside=false) => { p.isDown=false; p.event={type:cancelled?'touchcancel':'touchend'}; input.emit(outside?'pointerupoutside':'pointerup',p); };
-  return { battle,scene,input,button,pointer,down,up,doc };
+  return { battle,scene,input,button,pointer,down,up,doc, joy: battle.mobileControls[0] };
 }
 const flags = b => [b.mobileP1Attack,b.mobileP1KiBlast,b.mobileP1Defend,b.mobileP1Charge,b.mobileP1Special,b.mobileP1Transform,!!b.mobileP1Dash];
 
@@ -89,9 +90,10 @@ test('every rendered action label has its own mapping', () => {
   }
 });
 test('reproduces the old invisible KI overlap, while the new hit test chooses ATK only', () => {
-  // Defaults ATK=(812,418). KI is customized 100px to its right; visible circles do not overlap.
-  const f=setup({KI:{x:912,y:418}}); const atk=f.button('ATK'), ki=f.button('KI');
-  const x=860,y=418;
+  // A valid saved KI circle beside ATK must never acquire touches in the visible ATK circle.
+  const f=setup({KI:{x:845,y:410}},true,{buttonsPos:{x:775,y:410}}); const atk=f.button('ATK'), ki=f.button('KI');
+  const x=805,y=410;
+  assert.equal(ki.x, 845, 'preserves a valid custom position');
   assert.ok(Math.hypot(x-ki.x,y-ki.y)<38*1.5, 'old KI hit area steals this visible ATK touch');
   const hits=[atk,ki].filter(b=>b.input.contains(b.input.hitArea,x-b.x,y-b.y));
   assert.deepEqual(hits,[atk]);
@@ -186,12 +188,13 @@ test('joystick follows visible directions under battle zoom and camera scrolling
     camera.scrollX=scrollX; camera.scrollY=scrollY;
     camera.getWorldPoint=(x,y)=>{ const p=matrix.applyInverse(x,y); return {x:p.x+scrollX,y:p.y+scrollY}; };
     hud.setScale(1/zoom); hud.setPosition((960-960/zoom)/2,(540-540/zoom)/2);
-    const p=f.pointer(1,134,427); f.input.emit('pointerdown',p,[]);
+    const {x,y}=f.joy;
+    const p=f.pointer(1,x,y); f.input.emit('pointerdown',p,[]);
     assert.equal(f.battle.mobileJoystickPointerId,1);
     assert.ok(Math.abs(f.battle.mobileJoystickVector.x)<0.001);
     assert.ok(Math.abs(f.battle.mobileJoystickVector.y)<0.001);
     for(const [dx,dy,action] of [[45,0,'right'],[-45,0,'left'],[0,-45,'up'],[0,45,'down']]) {
-      p.x=134+dx;p.y=427+dy;f.input.emit('pointermove',p);f.battle.update();
+      p.x=x+dx;p.y=y+dy;f.input.emit('pointermove',p);f.battle.update();
       assert.equal(f.battle.checkActionDown(action,true),true,`${zoom}: ${action}`);
     }
     f.up(p,false,true); assert.deepEqual(f.battle.mobileJoystickVector,{x:0,y:0}); f.battle.destroy();
@@ -202,5 +205,36 @@ test('non-control HUD hit does not swallow joystick; real button still reserves 
   f.input.emit('pointerdown',p,[new ObjectDouble()]); assert.equal(f.battle.mobileJoystickPointerId,1);
   f.up(p); const q=f.pointer(2,134,427);
   f.input.emit('pointerdown',q,[f.button('ATK')]); assert.equal(f.battle.mobileJoystickPointerId,null);
+  f.battle.destroy();
+});
+
+
+test('compact action buttons stay clear of the center and fit ultrawide safe areas at maximum scale', () => {
+  const wideNotched = {left:104,right:906,top:78,bottom:454,centerX:480,centerY:270};
+  for (const bounds of [defaultBounds, wideNotched]) {
+    for (const requested of [1, 2]) {
+      const f = setup({}, true, { buttonsPos:{x:810,y:380}, buttonsScale:requested, dpadScale:requested }, bounds);
+      const actions = ['ATK','KI','DEF','CHG','SPC','TRN','DSH'].map(name => f.button(name));
+      const circles = actions.map(o => ({x:o.x,y:o.y,radius:o.input.hitArea.radius}));
+      assert.ok(circles.every(c => containsButton(bounds, c)));
+      assert.ok(circles.slice(0, 5).every(c => c.x - c.radius >= 480), 'right controls must not cover fighters in the middle');
+      assert.ok(circles[0].radius >= 34 && circles[0].radius < 55);
+      assert.ok(circles[1].radius >= 27 && circles[1].radius <= 36);
+      for (let i=0; i<circles.length; i++) for(let j=i+1; j<circles.length; j++) {
+        assert.equal(buttonsOverlap(circles[i],circles[j]),false);
+      }
+      f.battle.destroy();
+    }
+  }
+});
+
+test('offscreen saved controls are rejected and newly dragged controls stay inside', () => {
+  const f = setup({ KI:{x:950,y:900}, ATK:{x:-300,y:300} });
+  const ki=f.button('KI'), atk=f.button('ATK');
+  assert.ok(containsButton(defaultBounds,{x:ki.x,y:ki.y,radius:ki.input.hitArea.radius}));
+  assert.ok(containsButton(defaultBounds,{x:atk.x,y:atk.y,radius:atk.input.hitArea.radius}));
+  const edit=f.button('🛠 HUD').list.find(o=>o.input);
+  edit.emit('pointerdown',f.pointer(9)); ki.emit('dragstart'); ki.emit('drag',{},1500,-400); ki.emit('dragend');
+  assert.ok(containsButton(defaultBounds,{x:ki.x,y:ki.y,radius:ki.input.hitArea.radius}));
   f.battle.destroy();
 });

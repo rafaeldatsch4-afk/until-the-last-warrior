@@ -28,8 +28,6 @@ export class BattleUI {
   p2ComboDmgText!: Phaser.GameObjects.Text;
   p1ComboContainer!: Phaser.GameObjects.Container;
   p2ComboContainer!: Phaser.GameObjects.Container;
-  p1ComboBg!: Phaser.GameObjects.Graphics;
-  p2ComboBg!: Phaser.GameObjects.Graphics;
   p1ComboBar!: Phaser.GameObjects.Rectangle;
   p2ComboBar!: Phaser.GameObjects.Rectangle;
   p1ComboHideTimer?: Phaser.Time.TimerEvent;
@@ -319,95 +317,37 @@ export class BattleUI {
       .setOrigin(1, 0);
     this.p2HudContainer.add(this.p2NameText);
 
-    // Player 1 Combo Sub-Container
-    this.p1ComboContainer = bs.add.container(25, 120).setAlpha(0);
-    this.p1HudContainer.add(this.p1ComboContainer);
+    // A stationary chip below each player's status replaces large animated combo banners.
+    const createComboChip = (parent: Phaser.GameObjects.Container, x: number, direction: number) => {
+      const container = bs.add.container(x, 119).setAlpha(0);
+      parent.add(container);
+      const bg = bs.add.graphics();
+      bg.fillStyle(0x07111f, 0.8);
+      bg.fillRoundedRect(direction > 0 ? 0 : -128, -12, 128, 25, 7);
+      const text = bs.add.text(8 * direction, 0, "", {
+        fontSize: "13px", fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+        fontStyle: "bold", color: "#fcd34d", resolution: 2,
+      }).setOrigin(direction > 0 ? 0 : 1, .5);
+      const damage = bs.add.text(120 * direction, 0, "", {
+        fontSize: "11px", fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+        color: "#f8fafc", resolution: 2,
+      }).setOrigin(direction > 0 ? 1 : 0, .5);
+      const bar = bs.add.rectangle(8 * direction, 9, 112, 2, 0xf59e0b)
+        .setOrigin(direction > 0 ? 0 : 1, .5);
+      container.add([bg, text, damage, bar]);
+      return { container, text, damage, bar };
+    };
 
-    this.p1ComboBg = bs.add.graphics();
-    this.p1ComboBg.fillStyle(0x000000, 0.65);
-    this.p1ComboBg.fillRoundedRect(0, -35, 240, 76, 8);
-    this.p1ComboBg.lineStyle(2, 0xffaa00, 0.9);
-    this.p1ComboBg.strokeRoundedRect(0, -35, 240, 76, 8);
-    this.p1ComboBg.fillStyle(0xff3300, 1.0);
-    this.p1ComboBg.fillRect(0, -35, 8, 76);
-    this.p1ComboContainer.add(this.p1ComboBg);
-
-    this.p1ComboText = bs.add
-      .text(20, -4, "", {
-        fontSize: "34px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        fontStyle: "bold italic",
-        color: "#ffcc00",
-        stroke: "#000000",
-        strokeThickness: 4,
-        shadow: { color: "#ff0000", blur: 6, fill: true },
-        resolution: 3,
-      })
-      .setOrigin(0, 0.5);
-    this.p1ComboContainer.add(this.p1ComboText);
-
-    this.p1ComboDmgText = bs.add
-      .text(20, 26, "", {
-        fontSize: "22px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, sans-serif",
-        fontStyle: "italic bold",
-        color: "#ff5500",
-        stroke: "#000000",
-        strokeThickness: 3,
-        resolution: 3,
-      })
-      .setOrigin(0, 0.5);
-    this.p1ComboContainer.add(this.p1ComboDmgText);
-
-    this.p1ComboBar = bs.add
-      .rectangle(20, 14, 200, 4, 0xffaa00)
-      .setOrigin(0, 0.5);
-    this.p1ComboContainer.add(this.p1ComboBar);
-
-    // Player 2 Combo Sub-Container
-    this.p2ComboContainer = bs.add.container(935, 120).setAlpha(0);
-    this.p2HudContainer.add(this.p2ComboContainer);
-
-    this.p2ComboBg = bs.add.graphics();
-    this.p2ComboBg.fillStyle(0x000000, 0.65);
-    this.p2ComboBg.fillRoundedRect(-240, -35, 240, 76, 8);
-    this.p2ComboBg.lineStyle(2, 0xffaa00, 0.9);
-    this.p2ComboBg.strokeRoundedRect(-240, -35, 240, 76, 8);
-    this.p2ComboBg.fillStyle(0xff3300, 1.0);
-    this.p2ComboBg.fillRect(-8, -35, 8, 76);
-    this.p2ComboContainer.add(this.p2ComboBg);
-
-    this.p2ComboText = bs.add
-      .text(-20, -4, "", {
-        fontSize: "34px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        fontStyle: "bold italic",
-        color: "#ffcc00",
-        stroke: "#000000",
-        strokeThickness: 4,
-        shadow: { color: "#ff0000", blur: 6, fill: true },
-        resolution: 3,
-      })
-      .setOrigin(1, 0.5);
-    this.p2ComboContainer.add(this.p2ComboText);
-
-    this.p2ComboDmgText = bs.add
-      .text(-20, 26, "", {
-        fontSize: "22px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, sans-serif",
-        fontStyle: "italic bold",
-        color: "#ff5500",
-        stroke: "#000000",
-        strokeThickness: 3,
-        resolution: 3,
-      })
-      .setOrigin(1, 0.5);
-    this.p2ComboContainer.add(this.p2ComboDmgText);
-
-    this.p2ComboBar = bs.add
-      .rectangle(-20, 14, 200, 4, 0xffaa00)
-      .setOrigin(1, 0.5);
-    this.p2ComboContainer.add(this.p2ComboBar);
+    const combo1 = createComboChip(this.p1HudContainer, 25, 1);
+    this.p1ComboContainer = combo1.container;
+    this.p1ComboText = combo1.text;
+    this.p1ComboDmgText = combo1.damage;
+    this.p1ComboBar = combo1.bar;
+    const combo2 = createComboChip(this.p2HudContainer, 935, -1);
+    this.p2ComboContainer = combo2.container;
+    this.p2ComboText = combo2.text;
+    this.p2ComboDmgText = combo2.damage;
+    this.p2ComboBar = combo2.bar;
 
     this.logText = bs.add
       .text(480, 120, "", {
@@ -769,7 +709,7 @@ export class BattleUI {
 
     if (!container || !container.active || !textObj || !textObj.active) return;
 
-    textObj.setText(`${comboCount} HITS!`);
+    textObj.setText(`${comboCount} ${comboCount === 1 ? "HIT" : "HITS"}`);
     
     const dmgTextObj = isP1 ? this.p1ComboDmgText : this.p2ComboDmgText;
     if (dmgTextObj) {
@@ -784,43 +724,13 @@ export class BattleUI {
     this.scene.tweens.killTweensOf(container);
     this.scene.tweens.killTweensOf(barObj);
 
-    // Reset visibility and apply an energetic entrance scaling and rotation slant
     container.setAlpha(1);
-    container.setScale(1.5);
-    container.setRotation(isP1 ? -0.06 : 0.06);
-
-    // Smoothly drain the active combo timer bar over 2 seconds
-    barObj.scaleX = 1.0;
+    barObj.scaleX = 1;
     this.scene.tweens.add({
       targets: barObj,
       scaleX: 0,
       duration: 2000,
       ease: "Linear",
-    });
-
-    // Animate the container settling with a Back ease bounce
-    this.scene.tweens.add({
-      targets: container,
-      scaleX: 1.0,
-      scaleY: 1.0,
-      rotation: 0,
-      duration: 180,
-      ease: "Back.easeOut",
-      onComplete: () => {
-        // Apply slight physical shaking proportionate to combo size
-        const shakeIntensity = Math.min(8, comboCount);
-        const originalX = isP1 ? 25 : 935;
-        this.scene.tweens.add({
-          targets: container,
-          x: originalX + (isP1 ? shakeIntensity : -shakeIntensity),
-          yoyo: true,
-          repeat: 3,
-          duration: 30,
-          onComplete: () => {
-            container.setX(originalX);
-          },
-        });
-      },
     });
 
     // Set a delayed fade-out timer for when the combo ends/times out (2 seconds)
@@ -830,8 +740,6 @@ export class BattleUI {
         this.scene.tweens.add({
           targets: container,
           alpha: 0,
-          scaleX: 0.8,
-          scaleY: 0.8,
           duration: 200,
           ease: "Quad.easeIn",
         });
@@ -842,34 +750,11 @@ export class BattleUI {
         this.scene.tweens.add({
           targets: container,
           alpha: 0,
-          scaleX: 0.8,
-          scaleY: 0.8,
           duration: 200,
           ease: "Quad.easeIn",
         });
       });
     }
-  }
-
-  showCombo(x: number, y: number) {
-    const comboText = this.scene.add
-      .text(x, y, "COMBO FINISH!", {
-        fontSize: "24px",
-        color: "#ff0000",
-        fontStyle: "bold",
-        fontFamily:
-          "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(20);
-    this.scene.tweens.add({
-      targets: comboText,
-      y: y - 50,
-      alpha: 0,
-      duration: 1000,
-      onComplete: () => comboText.destroy(),
-    });
   }
 
   public destroy() {
