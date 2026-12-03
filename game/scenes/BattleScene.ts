@@ -2129,6 +2129,9 @@ export default class BattleScene extends Phaser.Scene {
     const animation = playback.currentAnim;
     if (!animation?.key.endsWith("_walk")) return;
     if (local && desiredWalk && moved < .001) {
+      // Holding a direction against the arena edge or another fighter must not
+      // repeatedly restart the walk. Keep the last planted pose until release.
+      if (this.walkPlayback.has(sprite)) return;
       sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
       return;
     }
@@ -2139,7 +2142,9 @@ export default class BattleScene extends Phaser.Scene {
     const cycle = texture.walkCycle;
     if (!cycle || cycle.contacts.length !== animation.frames.length) return;
     const previous = this.walkPlayback.get(sprite);
-    const position = previous?.animation === animation && previous.flipX === sprite.flipX ? previous.position : 0;
+    // Mirroring a drawing changes its facing, not its gait phase. Reset only
+    // when the actual clip changes (e.g. a transformation).
+    const position = previous?.animation === animation ? previous.position : 0;
     const sample = advanceWalkCycle(cycle, position, moved / Math.abs(sprite.scaleX || 1));
     const frame = animation.frames[sample.index];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
