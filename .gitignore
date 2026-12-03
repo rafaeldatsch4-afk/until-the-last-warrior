@@ -31,3 +31,5 @@ remove_*.js
 output.txt
 circles.txt
 arenas.txt
+# Derived motion atlases (generated before dev, test, build)
+/game/assets/fighter-motion-generated/
