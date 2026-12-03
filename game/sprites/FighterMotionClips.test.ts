@@ -195,10 +195,10 @@ test('generated auxiliary atlases include every new phase without changing sourc
       assert.ok(spriteSourceSize.x >= 0 && spriteSourceSize.y >= 0 &&
         spriteSourceSize.x + frame.w <= 192 && spriteSourceSize.y + frame.h <= 128);
     }
-    const first = atlas.frames['idle-0'].frame;
+    const idleStart = atlas.frames['idle-0'].frame;
     const peak = atlas.frames['idle-3'].frame;
     const extract = (r: { x: number; y: number; w: number; h: number }) =>
       sharp(png).extract({ left:r.x, top:r.y, width:r.w, height:r.h }).ensureAlpha().raw().toBuffer();
-    assert.notDeepEqual(await extract(first), await extract(peak), file + ': breathing frames identical');
+    assert.notDeepEqual(await extract(idleStart), await extract(peak), file + ': breathing frames identical');
   }
 });
