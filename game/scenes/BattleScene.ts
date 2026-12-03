@@ -509,7 +509,13 @@ export default class BattleScene extends Phaser.Scene {
             this.anims.exists(fullAnimKey) &&
             target.anims.currentAnim?.key !== fullAnimKey
           ) {
-            target.play(fullAnimKey, true);
+            const chargePose = animSuffix === "chargerecovery"
+              ? /^charge-([0-5])$/.exec(String(target.frame.name)) : null;
+            if (chargePose) {
+              target.play({ key: fullAnimKey, startFrame: 5 - Number(chargePose[1]) });
+            } else {
+              target.play(fullAnimKey, true);
+            }
           }
 
           if (this.localPlayerIndex === 1) {
@@ -847,7 +853,7 @@ export default class BattleScene extends Phaser.Scene {
             this.playerTransformLevel,
             "idle",
           );
-          if (this.player.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.player)) {
+          if (this.player.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.player)) {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
@@ -953,7 +959,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1033,7 +1039,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isRecoveringCast(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1471,16 +1477,16 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
 
-      // Sync remote player charge visual effects in online PvP
+      // The remote animation is authoritative: defending is not charging.
+      // Reproduce only the visual effects here, without replacing network poses.
       if (isOnlineMode(this.gameState.gameMode)) {
-        if (this.localPlayerIndex === 1) {
-          // P2 is remote
-          if (this.enemyDefending) this.performContinuousCharge(false, 0);
-          else this.stopContinuousCharge(false);
+        const remoteIsPlayer = this.localPlayerIndex === 2;
+        const remote = remoteIsPlayer ? this.player : this.enemy;
+        const key = remote.anims.currentAnim?.key ?? "";
+        if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
+          this.performContinuousCharge(remoteIsPlayer, 0, true);
         } else {
-          // P1 is remote
-          if (this.playerDefending) this.performContinuousCharge(true, 0);
-          else this.stopContinuousCharge(true);
+          this.stopContinuousCharge(remoteIsPlayer, true);
         }
       }
     }
@@ -1766,7 +1772,7 @@ export default class BattleScene extends Phaser.Scene {
     );
   }
 
-  performContinuousCharge(isPlayer: boolean, delta: number) {
+  performContinuousCharge(isPlayer: boolean, delta: number, visualOnly = false) {
     if (this.isBattleOver) return;
     let chargeRate = 0.04 * delta;
     if (this.gameState.gameMode === "story") {
@@ -1781,7 +1787,7 @@ export default class BattleScene extends Phaser.Scene {
            chargeRate += enemyKiBonus;
        }
     } // Slightly faster charge
-    this.modifyKi(isPlayer, chargeRate);
+    if (!visualOnly) this.modifyKi(isPlayer, chargeRate);
 
     const colors = this.getCharacterAuraColor(isPlayer);
     const aura = isPlayer ? this.p1Aura : this.p2Aura;
@@ -1818,6 +1824,7 @@ export default class BattleScene extends Phaser.Scene {
       });
     }
 
+    if (visualOnly) return;
     const data = isPlayer ? this.playerData : this.enemyData;
     const transLevel = isPlayer
       ? this.playerTransformLevel
@@ -1833,7 +1840,7 @@ export default class BattleScene extends Phaser.Scene {
     sprite.play(this.anims.exists(entry) ? entry : chargeAnim);
   }
 
-  stopContinuousCharge(isPlayer: boolean) {
+  stopContinuousCharge(isPlayer: boolean, visualOnly = false) {
     const aura = isPlayer ? this.p1Aura : this.p2Aura;
     const shield = isPlayer ? this.p1Shield : this.p2Shield;
     const transLevel = isPlayer
@@ -1843,6 +1850,7 @@ export default class BattleScene extends Phaser.Scene {
     const isDefending = isPlayer ? this.playerDefending : this.enemyDefending;
     if (aura && aura.active && transLevel === 0 && !isDefending) aura.setVisible(false);
     if (shield && shield.active && !isDefending) shield.setVisible(false);
+    if (visualOnly) return;
 
     const sprite = isPlayer ? this.player : this.enemy;
     const data = isPlayer ? this.playerData : this.enemyData;
@@ -2118,7 +2126,7 @@ export default class BattleScene extends Phaser.Scene {
     return `${baseKey}_${animType}`;
   }
 
-  private isRecoveringCast(sprite: Phaser.GameObjects.Sprite): boolean {
+  private preserveIdleTransition(sprite: Phaser.GameObjects.Sprite): boolean {
     const key = sprite.anims.currentAnim?.key ?? "";
     // Let stopContinuousCharge choose the exit drawing before idle replaces it.
     if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
