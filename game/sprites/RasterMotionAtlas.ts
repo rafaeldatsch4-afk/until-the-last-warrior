@@ -122,6 +122,14 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
     still(impact), between(impact, 0, .55), still(0),
   ];
   const plan: Record<string, Pose[]> = {
+    idle: [0, 1, 2, 3, 2, 1].map((frame, i) => ({
+      frame: texture.has(String(frame)) ? frame : 0,
+      stretch: [1, .995, .985, .98, .985, .995][i],
+    })),
+    jump: [still(0), { frame: 4, lean: 2 }, { frame: 9, lean: 1 }, { frame: 9 }],
+    fall: [{ frame: 9 }, { frame: 6, lean: -1 }, still(0)],
+    land: [{ frame: guard, stretch: .94 }, { frame: guard, stretch: .98 }, still(0)],
+    hit: [{ frame: 0, lean: -5 }, { frame: 10, lean: -3 }, still(0)],
     walk: Array.from({ length: WALK_FRAME_COUNT }, (_, index) => {
       const phase = index / WALK_FRAME_COUNT;
       const frame = 4 + Math.floor(phase * 4);
@@ -156,14 +164,21 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
 }
 
 /** Interpolate the fully composed fighter so equipment and color layers stay together. */
-export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, source: SourceTexture) {
+export function createRasterMotionAtlas(
+  scene: Pick<Phaser.Scene, "textures">, source: SourceTexture,
+  auxiliaryOnly = false,
+) {
   if (typeof document === "undefined" || !source.has("11")) return;
   const profile = getCombatPose(source);
   const oldSpecial = profile?.special ?? 8;
   const special = source.has(String(oldSpecial)) ? oldSpecial : 8;
   const originalCharge = source.customArtResolution ? 11 : profile?.charge ?? 11;
   const charge = originalCharge === 0 && special !== 11 ? 11 : originalCharge;
-  const plan = posePlan(source, special, charge);
+  const allPoses = posePlan(source, special, charge);
+  const plan = auxiliaryOnly
+    ? Object.fromEntries(Object.entries(allPoses).filter(([action]) =>
+      ["idle", "defend", "dash", "jump", "fall", "land", "hit"].includes(action)))
+    : allPoses;
   const guideKey = source.customPosedWardrobe ? "custom" : source.key;
   // A drawn sword and its sheathed counterpart must never share an inbetween.
   const guide = source.customMotionSword ? undefined : guides[guideKey];
@@ -177,6 +192,8 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   sample.height = height;
   const sampleContext = sample.getContext("2d", { willReadFrequently: true });
   if (!context || !sampleContext) return;
+  context.imageSmoothingEnabled = false;
+  sampleContext.imageSmoothingEnabled = false;
 
   const sourceImage = source.getSourceImage();
   if (!(sourceImage instanceof HTMLImageElement || sourceImage instanceof HTMLCanvasElement)) return;
@@ -215,13 +232,14 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
     }
     row += Math.ceil(poses.length / columns);
   }
-  const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
+  const atlas = scene.textures.addCanvas(motionTextureKey(source.key) + (auxiliaryOnly ? ":aux" : ""), canvas);
   if (!atlas) return;
   for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, width, height);
   const hand = profile?.hand ?? [128, 84];
   const cast = profile?.cast ?? [110, 92];
   Object.assign(atlas, {
-    walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj"),
+    ...(contacts.length === WALK_FRAME_COUNT
+      ? { walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj") } : {}),
     motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast },
   });
   return atlas;
