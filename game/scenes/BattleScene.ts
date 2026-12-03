@@ -52,6 +52,7 @@ export default class BattleScene extends Phaser.Scene {
   private isMatchPaused: boolean = false;
   private lastSentState: string = "";
   private lastSentTime: number = 0;
+  private chargeParticleAt = new WeakMap<Phaser.GameObjects.Sprite, number>();
   private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
     animation: Phaser.Animations.Animation;
     flipX: boolean;
@@ -1482,17 +1483,18 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
 
-      // The remote animation is authoritative: defending is not charging.
-      // Reproduce only the visual effects here, without replacing network poses.
-      if (isOnlineMode(this.gameState.gameMode)) {
-        const remoteIsPlayer = this.localPlayerIndex === 2;
-        const remote = remoteIsPlayer ? this.player : this.enemy;
-        const key = remote.anims.currentAnim?.key ?? "";
-        if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
-          this.performContinuousCharge(remoteIsPlayer, 0, true);
-        } else {
-          this.stopContinuousCharge(remoteIsPlayer, true);
-        }
+    }
+
+    // Both host and guest must update the remote fighter independently of
+    // local P2 controls. Network poses remain authoritative.
+    if (isOnlineMode(this.gameState.gameMode)) {
+      const remoteIsPlayer = this.localPlayerIndex === 2;
+      const remote = remoteIsPlayer ? this.player : this.enemy;
+      const key = remote.anims.currentAnim?.key ?? "";
+      if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
+        this.performContinuousCharge(remoteIsPlayer, 0, true);
+      } else {
+        this.stopContinuousCharge(remoteIsPlayer, true);
       }
     }
   }
@@ -1809,7 +1811,10 @@ export default class BattleScene extends Phaser.Scene {
 
     // Ki Charge Particles Effect
     const sprite = isPlayer ? this.player : this.enemy;
-    if (Math.random() > 0.4) {
+    const interval = this.gameState.settings?.lowPerformanceMode ? 110 : 45;
+    const lastParticle = this.chargeParticleAt.get(sprite) ?? -Infinity;
+    if (this.time.now - lastParticle >= interval) {
+      this.chargeParticleAt.set(sprite, this.time.now);
       const px = sprite.x + Phaser.Math.Between(-55, 55);
       const py = sprite.y + 100 + Phaser.Math.Between(-15, 10);
       const size = Phaser.Math.Between(3, 7);
