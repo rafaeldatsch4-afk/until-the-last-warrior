@@ -60,6 +60,11 @@ export const FIGHTER_GENKI_CLIPS: Record<string, MotionClip> = {
 };
 
 export const FIGHTER_AUXILIARY_CLIPS: Record<string, MotionClip> = {
+  idle: { frames: strip('idle', [160, 140, 120, 160, 120, 140]), repeat: -1 },
   defend: { frames: strip('defend', [120, 118, 122], 1), repeat: -1, yoyo: true },
-  dash: { frames: strip('dash', [53, 47, 53, 63]) },
+  dash: { frames: strip('dash', [30, 34, 38, 31]) },
+  jump: { frames: strip('jump', [55, 65, 75, 80]) },
+  fall: { frames: strip('fall', [65, 65, 65]) },
+  land: { frames: strip('land', [35, 40, 45]) },
+  hit: { frames: strip('hit', [35, 45, 50]) },
 };
