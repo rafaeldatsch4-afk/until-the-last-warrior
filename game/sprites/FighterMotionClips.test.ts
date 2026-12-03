@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { WALK_FRAME_COUNT } from './WalkCycle';
+import { WALK_FRAME_COUNT, measureFootContact, createAtlasWalkCycle, advanceWalkCycle } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
 import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
@@ -154,10 +154,39 @@ test('generated auxiliary atlases include every new phase without changing sourc
     const png = readFileSync(new URL(atlas.meta.image, generated));
     const { width, height, hasAlpha } = await sharp(png).metadata();
     assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
-    assert.deepEqual(atlas.walk, original.walk);
+    const refined = new Set<string>(atlas.walkRefinement?.frames ?? []);
     assert.deepEqual(atlas.motions, original.motions);
+    const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj'].includes(file.slice(0,-5));
+    if (atlas.walkRefinement) {
+      assert.ok(approved && atlas.walkRefinement.after <= atlas.walkRefinement.before);
+    }
     for (const [key, frame] of Object.entries(original.frames)) {
-      assert.deepEqual(atlas.frames[key], frame, file + ': source frame changed: ' + key);
+      if (!refined.has(key)) {
+        assert.deepEqual(atlas.frames[key], frame, file + ': source frame changed: ' + key);
+        if (key.startsWith('walk-')) {
+          const i = Number(key.slice(5));
+          assert.deepEqual(atlas.walk[i], original.walk[i]);
+        }
+        continue;
+      }
+      assert.ok(approved && /^walk-\d+$/.test(key));
+      const i = Number(key.slice(5));
+      const { frame:r, spriteSourceSize:t } = atlas.frames[key];
+      const pixels = await sharp(png).extract({left:r.x,top:r.y,width:r.w,height:r.h})
+        .ensureAlpha().extend({left:t.x,top:t.y,right:192-t.x-r.w,bottom:128-t.y-r.h,background:{r:0,g:0,b:0,alpha:0}})
+        .raw().toBuffer();
+      assert.deepEqual(measureFootContact(pixels,192,128), atlas.walk[i]);
+      assert.equal(atlas.walk[i][2], original.walk[i][2]);
+      assert.ok(Math.abs(atlas.walk[i][0]-original.walk[i][0]) <= 4);
+      assert.ok(Math.abs(atlas.walk[i][1]-original.walk[i][1]) <= 4);
+    }
+    const cycle = createAtlasWalkCycle(file.slice(0,-5), atlas.walk);
+    const [first,second] = cycle.strides;
+    let prev = advanceWalkCycle(cycle,0,0);
+    for (let d=.02;d<first+second;d+=.02) {
+      const q = advanceWalkCycle(cycle,0,d);
+      assert.ok(Math.abs(q.correction-prev.correction)<2.75,file+': generated walk snap');
+      prev=q;
     }
     for (const key of keys) {
       const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
