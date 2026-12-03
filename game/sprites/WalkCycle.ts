@@ -55,21 +55,27 @@ export function measureFootContact(
 // These atlas-specific touchdown offsets were selected from the measured
 // sole trajectories. A rotation preserves every drawing and its cyclic order.
 const ATLAS_TOUCHDOWN: Readonly<Record<string, number>> = {
-  frieren_ssj: 2, gojo: 5, gojo_ssj: 3, goku_ui: 17,
-  itachi_ssj: 17, jotaro_ssj: 8, leonardo: 5, madara: 5,
-  madara_ssj: 17, minipekka: 7, minipekka_ssj: 17,
+  frieren_ssj: 2, gojo: 7, gojo_ssj: 3, goku_ui: 17,
+  itachi_ssj: 9, jotaro_ssj: 8, leonardo: 7, madara: 5,
+  madara_ssj: 17, minipekka: 7, minipekka_ssj: 1, thukuna: 6,
   naruto_ssj: 2, naruto_ui: 17, static_ssj: 3,
 };
 
+// A drawing sequence does not have to put its second touchdown at cel 9.
+const ATLAS_STEP_SPLIT: Readonly<Record<string, number>> = {
+  frieren_ssj: 10, gojo: 11, itachi_ssj: 8, leonardo: 11,
+  minipekka_ssj: 11, thukuna: 11,
+};
+
 export function createAtlasWalkCycle(fighter: string, contacts: readonly FootContact[]): WalkCycle {
-  return createWalkCycle(contacts, fighter === 'optimus_ssj', ATLAS_TOUCHDOWN[fighter] ?? 0);
+  return createWalkCycle(contacts, fighter === 'optimus_ssj',
+    ATLAS_TOUCHDOWN[fighter] ?? 0, ATLAS_STEP_SPLIT[fighter] ?? contacts.length / 2);
 }
 
-export function createWalkCycle(source: readonly FootContact[], wheeled = false, startFrame = 0): WalkCycle {
+export function createWalkCycle(source: readonly FootContact[], wheeled = false, startFrame = 0, split = source.length / 2): WalkCycle {
   const frameOffset = ((startFrame % source.length) + source.length) % source.length;
   const contacts = frameOffset ? [...source.slice(frameOffset), ...source.slice(0, frameOffset)] : source;
-  const half = contacts.length / 2;
-  const buildStep = (start: number, next: number) => {
+  const buildStep = (start: number, next: number, half: number) => {
     const plant = contacts[start][1];
     const nominalStride = clamp(plant - contacts[next][0], 12, 30);
     const candidate = (stride: number, timingWindow: number) => {
@@ -112,8 +118,8 @@ export function createWalkCycle(source: readonly FootContact[], wheeled = false,
     }
     return best;
   };
-  const first = buildStep(0, half);
-  const second = buildStep(half, 0);
+  const first = buildStep(0, split, split);
+  const second = buildStep(split, 0, contacts.length - split);
   return { contacts, strides: [first.stride, second.stride], steps: [first.step, second.step], wheeled, frameOffset };
 }
 
@@ -169,7 +175,7 @@ export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: n
   const stride = cycle.strides[stepIndex];
   const step = cycle.steps[stepIndex];
   const half = step.centers.length;
-  const start = stepIndex * half;
+  const start = stepIndex ? cycle.steps[0].centers.length : 0;
 
   if (cycle.wheeled) {
     const index = start + Math.min(half - 1, Math.floor(travel / stride * half));
