@@ -124,7 +124,7 @@ const HEADBAND_SYMBOL = [287, 94, 38, 36] as const;
 /** The headband in portrait coordinates: a band across the forehead in the ring's
  * (tinted) colour, the steel plate with its symbol on the front of the forehead, and
  * the loose ends knotted at the back of the head. */
-function drawHeadband(ctx: CanvasRenderingContext2D, ring: HTMLCanvasElement, tails: HTMLCanvasElement | null, head: string, state: number) {
+function drawHeadband(ctx: CanvasRenderingContext2D, ring: HTMLCanvasElement, head: string) {
   // Older saves may pair a headband with a covered head (cap, hood, mask): it wins.
   if ((COVERED_HEADS as readonly string[]).includes(head)) return;
   const { left: l, right: r, front, y, thickness, sag, plate } = headbandFront(head);
@@ -134,7 +134,6 @@ function drawHeadband(ctx: CanvasRenderingContext2D, ring: HTMLCanvasElement, ta
   const t = thickness / 2;
   // Quadratic edges whose lowest point is the front of the forehead.
   const ctrl = (dy: number) => [2 * front - (l + r) / 2, y + dy + sag * 2] as const;
-  if (tails) drawTails(ctx, tails, 'headband', state, l + .4, y);
   ctx.save();
   ctx.beginPath(); ctx.moveTo(l, y - t); ctx.quadraticCurveTo(...ctrl(-t), r, y - t); ctx.lineTo(r, y + t);
   ctx.quadraticCurveTo(...ctrl(t), l, y + t); ctx.closePath();
@@ -152,6 +151,12 @@ function drawHeadband(ctx: CanvasRenderingContext2D, ring: HTMLCanvasElement, ta
   const [gx, gy, gw, gh] = HEADBAND_SYMBOL, symH = ph * .66, symW = symH * gw / gh;
   ctx.drawImage(ring, gx * sx, gy * sy, gw * sx, gh * sy, front - symW / 2, py + (ph - symH) / 2 + .1, symW, symH);
   ctx.restore();
+}
+
+function drawHeadbandTails(ctx: CanvasRenderingContext2D, tails: HTMLCanvasElement | null, head: string, state: number) {
+  if ((COVERED_HEADS as readonly string[]).includes(head)) return;
+  const { left, y } = headbandFront(head);
+  drawTails(ctx, tails, 'headband', state, left + .4, y);
 }
 
 /** Draw one state of a tail strip with its knot on (kx, ky). */
@@ -188,6 +193,52 @@ export function hasPosedWardrobe(scene: Phaser.Scene, data: NonNullable<Characte
     .every(name => scene.textures.exists(POSED + name));
 }
 
+/** Join a gi's upper trousers to the Spider suit's shorter hem. */
+function drawSpiderGiWaist(ctx: CanvasRenderingContext2D, trousers: HTMLCanvasElement, torso: HTMLCanvasElement, frame: number, waist: number[]) {
+  const [waistX, waistY] = waist;
+  const scale = trousers.width / (4 * 192);
+  const x = frame % 4 * 192 * scale, y = Math.floor(frame / 4) * 128 * scale;
+  const left = Math.round(waistX - 13), width = 26;
+  const top = Math.round(waistY - 1), bottom = top + 10;
+  const alpha = (layer: HTMLCanvasElement, row: number) =>
+    layer.getContext('2d')!.getImageData(x + left * scale, y + row * scale, width * scale, 1).data;
+  const bounds = (pixels: Uint8ClampedArray) => {
+    let min = width * scale, max = -1;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] >= 110) {
+      min = Math.min(min, i / 4); max = i / 4;
+    }
+    return max - min >= scale * 4 ? [left + min / scale, left + (max + 1) / scale] : undefined;
+  };
+  const hem = bounds(alpha(torso, top - 1));
+  const lower = bounds(alpha(trousers, bottom));
+  if (!hem || !lower) return false;
+  // A glove crossing the hip can appear in the hem sample. Limit the
+  // join to the cloth on either side of the body's waist anchor.
+  const leftHem = Math.max(hem[0], waistX - 8);
+  const rightHem = Math.min(hem[1], waistX + 8);
+  if (rightHem - leftHem < 4) return false;
+  ctx.save();
+  // Keep the original trousers around the join, including the raised leg.
+  ctx.beginPath(); ctx.rect(0, 0, 192, 128);
+  ctx.rect(left, top - 5, width, bottom - top + 5);
+  ctx.clip('evenodd');
+  ctx.drawImage(trousers, x, y, 192 * scale, 128 * scale, 0, 0, 192, 128);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(leftHem, top - 2); ctx.lineTo(rightHem, top - 2);
+  ctx.quadraticCurveTo(rightHem + 1, bottom - 4, lower[1], bottom);
+  ctx.lineTo(lower[0], bottom);
+  ctx.quadraticCurveTo(leftHem - 1, bottom - 4, leftHem, top - 2);
+  ctx.closePath();
+  ctx.clip();
+  // Use a continuous section of folded cloth to avoid visible row boundaries.
+  ctx.drawImage(trousers, x + left * scale, y + (bottom - 3) * scale, width * scale, 4 * scale,
+    left, top - 2, width, bottom - top + 3);
+  ctx.restore();
+  return true;
+}
+
 /** Body, trousers, footwear and top drawn in each pose; head, hair and accessories on its anchors. */
 function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNullable<CharacterData['customData']>) {
   const resolution = scene.sys.game.renderer.type === 2 ? 4 : 2;
@@ -197,17 +248,21 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   const ctx = canvas.getContext('2d')!;
   ctx.scale(resolution, resolution); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const torsoId = data.part_torso || 'goku';
+  const legsId = data.part_legs || 'goku', feetId = data.part_feet || 'goku';
+  const heroGi = legsId === 'goku' && feetId === 'saitama';
+  const spiderGi = legsId === 'goku' && torsoId === 'spiderman';
+  const legColor = data.color_legs_1 ?? data.gi1;
   const layers = [
     // The base's shorts take the trousers' colour, so a short top never shows them.
     tint(scene, 'body', { skin: data.skin, primary: data.color_legs_1 ?? data.gi1 }, POSED),
     tint(scene, 'instep-' + (data.part_feet || 'goku'), { skin: data.skin }, POSED),
-    tint(scene, 'legs-' + (data.part_legs || 'goku'), { primary: data.color_legs_1 ?? data.gi1, secondary: data.color_legs_2 ?? data.gi2, skin: data.skin }, POSED),
+    tint(scene, 'legs-' + legsId, { primary: legColor, secondary: heroGi ? legColor : data.color_legs_2 ?? data.gi2, skin: data.skin }, POSED),
     tint(scene, 'feet-' + (data.part_feet || 'goku'), { primary: data.color_feet_1 ?? data.gi2, secondary: data.color_feet_2 ?? data.gi1, skin: data.skin }, POSED),
     ...(torsoId === 'muscle' ? [] : [tint(scene, 'torso-' + torsoId, { primary: data.color_torso_1 ?? data.gi1, secondary: data.color_torso_2 ?? data.gi2, skin: data.skin }, POSED)]),
   ];
   // A wrap from one outfit can trail behind a narrower boot from another.
   // Below the ankles, keep the cuff only inside the selected foot silhouette.
-  if ((data.part_legs || 'goku') !== (data.part_feet || 'goku')) {
+  if (legsId !== feetId) {
     const fitted = document.createElement('canvas');
     fitted.width = layers[2].width; fitted.height = layers[2].height;
     const mask = fitted.getContext('2d')!;
@@ -216,8 +271,16 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
     mask.fillRect(0, 0, fitted.width / scale, fitted.height / scale);
     for (const [f, pose] of posedAnchors.entries()) {
       const x = f % 4 * 192, y = Math.floor(f / 4) * 128;
-      mask.clearRect(x, y + pose.ankleY, 192, 128 - pose.ankleY);
-      if (f === 9) mask.clearRect(x + 138, y, 54, 77);
+      const ankle = pose.ankleY - (heroGi ? 11 : 0);
+      mask.clearRect(x, y + ankle, 192, 128 - ankle);
+      if (heroGi) {
+        const edge = mask.createLinearGradient(0, y + ankle, 0, y + ankle + 4);
+        edge.addColorStop(0, '#fff');
+        edge.addColorStop(1, '#fff0');
+        mask.fillStyle = edge;
+        mask.fillRect(x, y + ankle, 192, 4);
+      }
+      if (f === 9) mask.clearRect(x + (heroGi ? 130 : 138), y, heroGi ? 62 : 54, 77);
     }
     mask.setTransform(1, 0, 0, 1, 0, 0);
     mask.drawImage(layers[1], 0, 0); // exposed ankle
@@ -241,6 +304,7 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   ];
   const idleHeadWidth = posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.headWidth, 0) / 4;
   const neckInset = ['spiderman', 'chapolim'].includes(data.part_head ?? '') ? 0 : .8;
+  const headId = data.part_head || 'goku';
   const cellW = layers[0].width / 4, cellH = layers[0].height / 4;
   for (let f = 0; f < CUSTOM_FRAME.count; f++) {
     const A = posedAnchors[f], state = tailState(f), dash = f >= CUSTOM_DASH_FRAMES[0];
@@ -259,7 +323,9 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
       ctx.drawImage(accessory, -width / 2, 0, width, height); ctx.restore();
     }
     // The scarf wraps the neck just under the chin (the anchor), not the chest below it.
-    const collar = [neck[0] + 1 - 6.5, neck[1] - 3, 13, 13 * 126 / 221] as const;
+    const scarfWidth = headId === 'jotaro' ? 11.5 : 13;
+    const collar = [neck[0] + 1 - scarfWidth / 2, neck[1] - (headId === 'jotaro' ? .4 : 3),
+      scarfWidth, scarfWidth * 126 / 221] as const;
     if (accessory && accessoryId === 'scarf') {
       drawTails(ctx, tails, 'scarf', state, collar[0] + collar[2] * RING.scarf.knot[0], collar[1] + collar[3] * RING.scarf.knot[1], SCARF_TAIL_SWING[state], .9);
       drawRing(ctx, accessory, collar, RING.scarf, 'back');
@@ -276,15 +342,20 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
     sheathAt('scabbard');
     const drawLayer = (layer: HTMLCanvasElement) =>
       ctx.drawImage(layer, f % 4 * cellW, Math.floor(f / 4) * cellH, cellW, cellH, 0, 0, 192, 128);
-    for (const layer of layers) drawLayer(layer);
+    for (const [i, layer] of layers.entries()) {
+      if (i !== 2 || !spiderGi || !drawSpiderGiWaist(ctx, layer, layers[4], f, A.waist)) drawLayer(layer);
+    }
     sheathAt('hilt');
+    if (accessory && accessoryId === 'scarf') drawRing(ctx, accessory, collar, RING.scarf, 'front');
+    if (accessory && accessoryId === 'headband') {
+      ctx.save(); toHead(); drawHeadbandTails(ctx, tails, headId, state); ctx.restore();
+    }
     ctx.save(); toHead(); ctx.drawImage(portrait, 0, 0, 192, 128); ctx.restore();
     if (accessory && accessoryId === 'headband') {
-      ctx.save(); toHead(); ctx.translate(-.75, 2);
-      drawHeadband(ctx, accessory, tails, data.part_head || 'goku', state);
+      ctx.save(); toHead();
+      drawHeadband(ctx, accessory, headId);
       ctx.restore();
     }
-    if (accessory && accessoryId === 'scarf') drawRing(ctx, accessory, collar, RING.scarf, 'front');
     if (accessory && accessoryId === 'sword' && drawn) {
       const w = 40, h = w * accessory.height / accessory.width, grip = w * (70 / accessory.width);
       ctx.save(); ctx.translate(A.hand[0] - 2, A.hand[1]); ctx.rotate(punch ? 0 : -1.75);
@@ -539,10 +610,13 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
       // Same transform as the portrait: head scaled about the neck.
       const head = data.part_head || 'goku', fit = headScaleOf(head);
       const toPortrait = () => { ctx.translate(lean - .75 + headShiftOf(head), headBob + 2 + headDropOf(head)); ctx.translate(neckX, HEAD_ANCHORS.neck[1]); ctx.scale(fit, fit); ctx.translate(-98, -HEAD_ANCHORS.neck[1]); };
+      if (accessory && accessoryId === 'headband') {
+        ctx.save(); toPortrait(); drawHeadbandTails(ctx, tails, head, state); ctx.restore();
+      }
       draw(portrait,lean,headBob,192,128);
       if (accessory && accessoryId === 'headband') {
         ctx.save(); toPortrait();
-        drawHeadband(ctx, accessory, tails, data.part_head || 'goku', state);
+        drawHeadband(ctx, accessory, head);
         ctx.restore();
       }
     };
