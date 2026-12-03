@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { WALK_FRAME_COUNT } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
-import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
 import { animIdToSuffix, animKeyToId } from '../systems/AnimKeyMap';
 
@@ -109,4 +109,38 @@ test('fighter-specific strikes preserve preparation and total duration while var
     }
     assert.ok(heavy.frames[3][1] > agile.frames[3][1]);
   }
+});
+
+test('individual frame sockets override shared action anchors and mirror exactly', () => {
+  const atlas = JSON.parse(readFileSync(new URL('goku.json', assetDir), 'utf8'));
+  const texture = { key: 'fighter-motion:goku', motionSockets: atlas.motions };
+  const sprite = {
+    x: 100, y: 100, width: 192, height: 128, originX: .5, originY: .5,
+    scaleX: 2, scaleY: 2, flipX: false, flipY: false, rotation: 0, texture,
+  };
+  const first = getAttackSocket({ ...sprite, frame: { name: 'punch-0' } });
+  const impact = getAttackSocket({ ...sprite, frame: { name: 'punch-3' } });
+  const mirror = getAttackSocket({ ...sprite, flipX: true, frame: { name: 'punch-3' } });
+  assert.notDeepEqual(first, impact);
+  assert.equal(impact.x + mirror.x, 200);
+  assert.equal(impact.y, mirror.y);
+  for (const file of ['goku.json', 'gojo.json', 'vegeta_ui.json']) {
+    const data = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    for (const [name, point] of Object.entries(data.motions.frames) as [string, number[]][]) {
+      assert.ok(data.frames[name], file + ': ' + name);
+      assert.ok(point.length === 2 && point[0] >= 0 && point[0] < 192 && point[1] >= 0 && point[1] < 128);
+    }
+  }
+});
+
+test('airborne and impact clips terminate; new online IDs are appended', () => {
+  for (const action of ['jump', 'fall', 'land', 'hit', 'dash']) {
+    const clip = FIGHTER_AUXILIARY_CLIPS[action];
+    assert.equal(clip.repeat ?? 0, 0);
+    assert.ok(clip.frames.every(([, duration]) => duration > 0));
+  }
+  assert.equal(FIGHTER_AUXILIARY_CLIPS.idle.repeat, -1);
+  assert.equal(animKeyToId('goku_fall'), 20);
+  assert.equal(animKeyToId('goku_land'), 21);
+  assert.equal(animIdToSuffix(21), 'land');
 });
