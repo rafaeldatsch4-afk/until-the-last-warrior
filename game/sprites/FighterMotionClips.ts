@@ -1,6 +1,6 @@
 import { WALK_FRAME_COUNT } from './WalkCycle';
 
-export type MotionSocketMap = { punch: readonly [number, number]; special: readonly [number, number]; windup: readonly [number, number] };
+export type MotionSocketMap = { punch: readonly [number, number]; special: readonly [number, number]; windup: readonly [number, number]; frames?: Readonly<Record<string, readonly [number, number]>> };
 
 export function motionTextureKey(fighter: string): string {
   return 'fighter-motion:' + fighter;
