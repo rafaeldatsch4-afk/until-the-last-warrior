@@ -58,10 +58,10 @@ function displacement(guide: Guide | undefined, from: number, to: number) {
   return field;
 }
 
-function pixelOffset(x: number, y: number) {
-  const a = Math.round(x);
-  const b = Math.round(y);
-  return a >= 0 && a < width && b >= 0 && b < height ? (b * width + a) * 4 : -4;
+function pixelOffset(x: number, y: number, density: number, frameW: number, frameH: number) {
+  const a = Math.round(x * density);
+  const b = Math.round(y * density);
+  return a >= 0 && a < frameW && b >= 0 && b < frameH ? (b * frameW + a) * 4 : -4;
 }
 
 function sampleFlow(field: Int8Array, gx: number, gy: number, channel: number) {
@@ -79,7 +79,7 @@ function sampleFlow(field: Int8Array, gx: number, gy: number, channel: number) {
 
 function renderPose(
   output: Uint8ClampedArray, first: Uint8ClampedArray, last: Uint8ClampedArray,
-  pose: Pose, forward?: Int8Array, backward?: Int8Array,
+  pose: Pose, density: number, forward?: Int8Array, backward?: Int8Array,
 ) {
   const progress = pose.progress ?? 0;
   const latter = progress >= .5;
@@ -90,21 +90,24 @@ function renderPose(
     output.set(artwork);
     return;
   }
-  for (let y = 0; y < height; y++) {
+  const frameW = width * density, frameH = height * density;
+  for (let py = 0; py < frameH; py++) {
+    const y = py / density;
     const sy = height - 1 + (y - height + 1) / (pose.stretch ?? 1);
     const lean = (pose.lean ?? 0) * (height - y) / 64;
     const leg = Math.max(0, y - 82) / 46;
     const gy = Math.max(0, Math.min(gridHeight - 1, (sy - 16) / 4));
-    for (let x = 0; x < width; x++) {
+    for (let px = 0; px < frameW; px++) {
+      const x = px / density;
       const side = Math.max(-1, Math.min(1, (x - 98) / 6));
       const stride = (pose.stride ?? 0) * leg;
       const sx = x - lean - stride * side;
       const heel = Math.max(0, stride * side) * .66;
       const gx = Math.max(0, Math.min(gridWidth - 1, (sx - 32) / 4));
       const origin = pixelOffset(sx - (field ? sampleFlow(field, gx, gy, 0) * t : 0),
-        sy + heel - (field ? sampleFlow(field, gx, gy, 1) * t : 0));
+        sy + heel - (field ? sampleFlow(field, gx, gy, 1) * t : 0), density, frameW, frameH);
       if (!artwork[origin + 3]) continue;
-      const pixel = (y * width + x) * 4;
+      const pixel = (py * frameW + px) * 4;
       for (let channel = 0; channel < 4; channel++) output[pixel + channel] = artwork[origin + channel];
     }
   }
@@ -164,36 +167,37 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
 }
 
 /** Interpolate the fully composed fighter so equipment and color layers stay together. */
-export function createRasterMotionAtlas(
-  scene: Pick<Phaser.Scene, "textures">, source: SourceTexture,
-  auxiliaryOnly = false,
-) {
+export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, source: SourceTexture, density = 1) {
   if (typeof document === "undefined" || !source.has("11")) return;
   const profile = getCombatPose(source);
   const oldSpecial = profile?.special ?? 8;
   const special = source.has(String(oldSpecial)) ? oldSpecial : 8;
   const originalCharge = source.customArtResolution ? 11 : profile?.charge ?? 11;
   const charge = originalCharge === 0 && special !== 11 ? 11 : originalCharge;
-  const allPoses = posePlan(source, special, charge);
-  const plan = auxiliaryOnly
-    ? Object.fromEntries(Object.entries(allPoses).filter(([action]) =>
-      ["idle", "defend", "dash", "jump", "fall", "land", "hit"].includes(action)))
-    : allPoses;
+  const plan = posePlan(source, special, charge);
   const guideKey = source.customPosedWardrobe ? "custom" : source.key;
   // A drawn sword and its sheathed counterpart must never share an inbetween.
   const guide = source.customMotionSword ? undefined : guides[guideKey];
+  const frameW = width * density, frameH = height * density;
   const canvas = document.createElement("canvas");
-  canvas.width = width * columns;
-  canvas.height = height * Object.values(plan).reduce((rows, poses) =>
+  canvas.width = frameW * columns;
+  canvas.height = frameH * Object.values(plan).reduce((rows, poses) =>
     rows + Math.ceil(poses.length / columns), 0);
   const context = canvas.getContext("2d");
   const sample = document.createElement("canvas");
-  sample.width = width;
-  sample.height = height;
+  sample.width = frameW;
+  sample.height = frameH;
   const sampleContext = sample.getContext("2d", { willReadFrequently: true });
   if (!context || !sampleContext) return;
-  context.imageSmoothingEnabled = false;
-  sampleContext.imageSmoothingEnabled = false;
+  if (density === 1) {
+    context.imageSmoothingEnabled = false;
+    sampleContext.imageSmoothingEnabled = false;
+  }
+  // Use a separate logical-size sample for foot measurements. Pose guides and
+  // pedestal offsets must not change just because display art has more pixels.
+  const contactCanvas = density > 1 ? document.createElement("canvas") : null;
+  if (contactCanvas) { contactCanvas.width = width; contactCanvas.height = height; }
+  const contactContext = contactCanvas?.getContext("2d", { willReadFrequently: true });
 
   const sourceImage = source.getSourceImage();
   if (!(sourceImage instanceof HTMLImageElement || sourceImage instanceof HTMLCanvasElement)) return;
@@ -204,10 +208,10 @@ export function createRasterMotionAtlas(
     const cached = frames.get(index);
     if (cached) return cached;
     const frame = source.get(String(index));
-    sampleContext.clearRect(0, 0, width, height);
+    sampleContext.clearRect(0, 0, frameW, frameH);
     sampleContext.drawImage(drawable, frame.cutX, frame.cutY,
-      width * resolution, height * resolution, 0, 0, width, height);
-    const pixels = sampleContext.getImageData(0, 0, width, height).data;
+      width * resolution, height * resolution, 0, 0, frameW, frameH);
+    const pixels = sampleContext.getImageData(0, 0, frameW, frameH).data;
     frames.set(index, pixels);
     return pixels;
   };
@@ -217,29 +221,37 @@ export function createRasterMotionAtlas(
   let row = 0;
   for (const [action, poses] of Object.entries(plan)) {
     for (const [column, pose] of poses.entries()) {
-      const x = column % columns * width;
-      const y = (row + Math.floor(column / columns)) * height;
+      const x = column % columns * frameW;
+      const y = (row + Math.floor(column / columns)) * frameH;
       const next = pose.toward ?? pose.frame;
       const forward = displacement(guide, pose.frame, next);
       const backward = displacement(guide, next, pose.frame);
       const t = pose.progress ?? 0;
       const adjusted = forward && backward ? pose : { ...pose, progress: t >= .5 ? 1 : 0 };
-      const image = context.createImageData(width, height);
-      renderPose(image.data, readFrame(pose.frame), readFrame(next), adjusted, forward, backward);
+      const image = context.createImageData(frameW, frameH);
+      renderPose(image.data, readFrame(pose.frame), readFrame(next), adjusted, density, forward, backward);
       context.putImageData(image, x, y);
-      if (action === "walk") contacts.push(measureFootContact(image.data, width, height));
+      if (action === "walk") {
+        let pixels = image.data;
+        if (contactContext) {
+          contactContext.clearRect(0, 0, width, height);
+          contactContext.drawImage(canvas, x, y, frameW, frameH, 0, 0, width, height);
+          pixels = contactContext.getImageData(0, 0, width, height).data;
+        }
+        contacts.push(measureFootContact(pixels, width, height));
+      }
       names.push({ key: action + "-" + column, x, y });
     }
     row += Math.ceil(poses.length / columns);
   }
-  const atlas = scene.textures.addCanvas(motionTextureKey(source.key) + (auxiliaryOnly ? ":aux" : ""), canvas);
+  const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
   if (!atlas) return;
-  for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, width, height);
+  for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, frameW, frameH);
   const hand = profile?.hand ?? [128, 84];
   const cast = profile?.cast ?? [110, 92];
   Object.assign(atlas, {
-    ...(contacts.length === WALK_FRAME_COUNT
-      ? { walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj") } : {}),
+    ...(density > 1 ? { previewResolution: density } : {}),
+    walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj"),
     motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast },
   });
   return atlas;

@@ -1,5 +1,6 @@
 import { WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { motionTextureKey } from "../sprites/FighterMotionClips";
+import { previewArtScale, previewOriginY, type PreviewTexture } from "./PreviewResolution";
 import Phaser from "phaser";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { generateCustomSprite } from "../sprites/CustomSprite";
@@ -46,6 +47,8 @@ export class CreatorPreview {
     ['genki', 'Genki Dama'], ['dash', 'Dash'],
   ] as const;
   private pose = 0;
+  private previewTransformed = false;
+  private motionRegistered = false;
   get poseLabel() { return CreatorPreview.poses[this.pose][1]; }
 
   cyclePose() {
@@ -55,7 +58,12 @@ export class CreatorPreview {
   private playPose() {
     const sprite = this.previewSprite;
     if (!sprite) return;
-    const textureKey = sprite.texture.key.replace(motionTextureKey(''), '');
+    if (this.pose && !this.motionRegistered) {
+      sprite.anims.stop();
+      registerFighterAnimations(this.scene, "custom_preview", { transformed: this.previewTransformed, motion: true });
+      this.motionRegistered = true;
+    }
+    const textureKey = this.previewTransformed ? "custom_preview_ssj" : "custom_preview";
     const key = textureKey + '_' + CreatorPreview.poses[this.pose][0];
     if (this.scene.anims.exists(key)) sprite.play(key);
   }
@@ -77,7 +85,8 @@ export class CreatorPreview {
     }
     if (this.previewSprite) {
       this.previewSprite.setPosition(x, y);
-      this.previewSprite.setScale(this.previewScale);
+      const texture = this.previewSprite.texture as Phaser.Textures.Texture & PreviewTexture;
+      this.previewSprite.setScale(previewArtScale(this.previewScale, texture));
     }
     if (this.previewAura) {
       this.previewAura.setPosition(x, y - Math.round(2 * this.previewScale));
@@ -257,7 +266,9 @@ export class CreatorPreview {
       customData: customData,
     });
 
-    registerFighterAnimations(this.scene, 'custom_preview');
+    this.previewTransformed = isTransformed;
+    this.motionRegistered = this.pose !== 0;
+    registerFighterAnimations(this.scene, "custom_preview", { transformed: isTransformed, motion: this.motionRegistered });
 
     // 0. High-Tech Stage Pedestal & Ground Projection
     if (this.stagePedestal) this.stagePedestal.destroy();
@@ -359,19 +370,20 @@ export class CreatorPreview {
 
     const texName = isTransformed ? "custom_preview_ssj" : "custom_preview";
     this.previewSprite = this.scene.add
-      .sprite(this.posX, this.posY, texName)
+      .sprite(this.posX, this.posY, texName, "0")
       .setOrigin(0.5, 0.70)
-      .setScale(scale)
+      .setScale(previewArtScale(scale, this.scene.textures.get(texName) as Phaser.Textures.Texture & PreviewTexture))
       .setDepth(10);
 
     const alignWalkToPedestal = (animation: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
       const sprite = this.previewSprite;
       if (!sprite) return;
-      const texture = sprite.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle };
+      const texture = sprite.texture as Phaser.Textures.Texture & PreviewTexture & { walkCycle?: WalkCycle };
       const feet = animation.key.endsWith("_walk")
         ? texture.walkCycle?.contacts[animation.frames.indexOf(frame)]
         : undefined;
-      sprite.setOrigin(.5, .70 + (feet ? (feet[2] - WALK_GROUND_Y) / sprite.height : 0));
+      sprite.setScale(previewArtScale(this.previewScale, texture));
+      sprite.setOrigin(.5, previewOriginY(sprite.height, texture, feet ? feet[2] - WALK_GROUND_Y : 0));
     };
     this.previewSprite.on(Phaser.Animations.Events.ANIMATION_START, alignWalkToPedestal);
     this.previewSprite.on(Phaser.Animations.Events.ANIMATION_UPDATE, alignWalkToPedestal);
