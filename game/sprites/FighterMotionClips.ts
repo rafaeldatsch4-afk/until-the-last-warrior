@@ -26,7 +26,12 @@ export const FIGHTER_MOTION_CLIPS: Record<string, MotionClip> = {
   punch: { frames: punch },
   kick: { frames: kick },
   attack: { frames: kick },
-  charge: { frames: strip('charge', [86, 76, 84, 100, 76, 92]), repeat: -1, yoyo: true },
+  // Enter the stance once, then sustain the compressed pose. The loop never
+  // returns to the initial preparation drawing while the player holds KI.
+  chargestart: { frames: strip('charge', [70, 64]) },
+  charge: { frames: [['charge-2', 84], ['charge-3', 100], ['charge-4', 76],
+    ['charge-5', 92], ['charge-4', 80], ['charge-3', 90]], repeat: -1 },
+  chargerecovery: { frames: [['charge-2', 48], ['charge-1', 55], ['charge-0', 64]] },
   special: { frames: strip('special', [16, 16, 16, 140]) },
   castwindup: { frames: strip('special', [90, 160, 180]) },
   castrelease: { frames: strip('special', [140], 3) },
