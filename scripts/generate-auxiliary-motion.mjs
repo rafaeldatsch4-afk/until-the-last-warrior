@@ -38,10 +38,20 @@ for (const file of files) {
   }
   function transform(pixels, stretch, lean) {
     const result = Buffer.alloc(W * H * 4);
-    // Ground and lower legs stay fixed. Shift only above the knee region.
+    // Measure the silhouette so small and large fighters both breathe.
+    // Keep the bottom third (feet and lower legs) perfectly unchanged.
+    let top = H, bottom = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (pixels[(y * W + x) * 4 + 3] > 0) {
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    const bodyHeight = Math.max(1, bottom - top + 1);
+    const anchor = bottom - Math.round(bodyHeight / 3);
+    const compression = stretch < 1 ? Math.max(1, Math.round((1-stretch)*bodyHeight)) : 0;
     for (let y = 0; y < H; y++) {
-      const weight = Math.max(0, (100 - y) / 100);
-      const sy = Math.round(y - (1 - stretch) * (100 - y) * weight);
+      const weight = Math.max(0, Math.min(1, (anchor - y) / Math.max(1, anchor - top)));
+      const sy = Math.round(y - compression * weight);
       const dx = Math.round(lean * weight);
       for (let x = 0; x < W; x++) {
         const sx = x - dx;
