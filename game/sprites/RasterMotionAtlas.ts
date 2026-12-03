@@ -2,6 +2,7 @@ import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
 import { motionTextureKey } from "./FighterMotionClips";
 import { createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from "./WalkCycle";
+import guardianHands from "./guardian-hands.json";
 import custom from "./motion-guides/custom.json";
 import batman from "./motion-guides/batman.json";
 import batmanSsj from "./motion-guides/batman_ssj.json";
@@ -18,6 +19,7 @@ type SourceTexture = Phaser.Textures.Texture & {
   customArtResolution?: number;
   customPosedWardrobe?: boolean;
   customMotionSword?: boolean;
+  customFrameHands?: readonly (readonly [number, number])[];
 };
 type Pose = {
   frame: number;
@@ -77,6 +79,30 @@ function sampleFlow(field: Int8Array, gx: number, gy: number, channel: number) {
   return a + (b - a) * dy;
 }
 
+type Hand = readonly [number, number];
+const guardianHandTracks = guardianHands as unknown as Record<string, readonly Hand[]>;
+
+function poseHand(
+  point: Hand, pose: Pose, field: Int8Array | undefined, progress: number,
+): Hand {
+  // Forward-track the marked glove through the same displacement used to draw
+  // the cel. Flow is sampled at the output position, so refine the inverse twice.
+  let [x, y] = point;
+  const t = Math.min(progress, 1 - progress) / 4;
+  if (field && t) {
+    for (let pass = 0; pass < 3; pass++) {
+      const gx = Math.max(0, Math.min(gridWidth - 1, (x - 32) / 4));
+      const gy = Math.max(0, Math.min(gridHeight - 1, (y - 16) / 4));
+      x = point[0] + sampleFlow(field, gx, gy, 0) * t;
+      y = point[1] + sampleFlow(field, gx, gy, 1) * t;
+    }
+  }
+  const side = Math.max(-1, Math.min(1, (x - 98) / 6));
+  const stride = (pose.stride ?? 0) * Math.max(0, y - 82) / 46;
+  const outY = height - 1 + (y - Math.max(0, stride * side) * .66 - height + 1) * (pose.stretch ?? 1);
+  return [x + stride * side + (pose.lean ?? 0) * (height - outY) / 64, outY];
+}
+
 function renderPose(
   output: Uint8ClampedArray, first: Uint8ClampedArray, last: Uint8ClampedArray,
   pose: Pose, density: number, forward?: Int8Array, backward?: Int8Array,
@@ -119,6 +145,7 @@ const between = (frame: number, toward: number, progress: number, lean = 0): Pos
 function posePlan(texture: SourceTexture, special: number, charge: number): Record<string, Pose[]> {
   const extended = texture.has("27");
   const custom = !!texture.customArtResolution;
+  const guardian = extended && !!guardianHandTracks[texture.key];
   const guard = extended ? 21 : 10;
   const strike = (impact: number, lean: number) => [
     still(0), between(0, 10, .45, -lean), between(10, impact, .6, -lean / 2),
@@ -160,6 +187,16 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
         ? [still(13), between(13, 14, .52), still(14), still(15)]
         : [{ frame: 4, lean: 7 }, { frame: 5, lean: 9 }, { frame: 6, lean: 8 }, { frame: 7, lean: 4 }],
   };
+  if (guardian) {
+    const spider = texture.key.startsWith("spiderman");
+    // Dedicated drawings keep Batman's cape and the Iron Spider arms attached.
+    // Returning to stance never loops back through a fully charged drawing.
+    plan.transform = [still(12), still(13), between(13, 14, .5), still(14), still(15)];
+    plan.jump = [still(12), { frame: spider ? 4 : 24, lean: 1 }, still(spider ? 6 : 25), still(spider ? 6 : 25)];
+    plan.fall = [still(spider ? 7 : 26), still(27), still(12)];
+    plan.land = [still(12), { frame: 12, stretch: 1.025 }, still(0)];
+    plan.defend = [still(20), still(21), still(22), still(23)];
+  }
   if (custom && texture.has("12")) {
     plan.genki = [still(0), between(0, 12, .42), between(0, 12, .74), still(12), between(12, 8, .84), still(0)];
   }
@@ -218,6 +255,8 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
 
   const names: { key: string; x: number; y: number }[] = [];
   const contacts: FootContact[] = [];
+  const hands = source.customFrameHands ?? guardianHandTracks[source.key];
+  const frameHands: Record<string, Hand> = {};
   let row = 0;
   for (const [action, poses] of Object.entries(plan)) {
     for (const [column, pose] of poses.entries()) {
@@ -240,7 +279,12 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
         }
         contacts.push(measureFootContact(pixels, width, height));
       }
-      names.push({ key: action + "-" + column, x, y });
+      const key = action + "-" + column;
+      const progress = adjusted.progress ?? 0;
+      const latter = progress >= .5;
+      const hand = hands?.[latter ? next : pose.frame];
+      if (hand) frameHands[key] = poseHand(hand, adjusted, latter ? backward : forward, progress);
+      names.push({ key, x, y });
     }
     row += Math.ceil(poses.length / columns);
   }
@@ -252,7 +296,7 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   Object.assign(atlas, {
     ...(density > 1 ? { previewResolution: density } : {}),
     walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj"),
-    motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast },
+    motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast, frames: frameHands },
   });
   return atlas;
 }

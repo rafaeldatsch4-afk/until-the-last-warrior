@@ -21,7 +21,7 @@ const images = { ...originalImages, ...Object.fromEntries(Object.entries(generat
 const atlases = { ...originalAtlases, ...Object.fromEntries(Object.entries(generatedAtlases)
   .map(([path, atlas]) => [path.replace('fighter-motion-generated/', 'fighter-motion/'), atlas])) };
 
-type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[] };
+type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[]; smoothWalk?: boolean };
 const atlasRoot = '../assets/fighter-motion/';
 
 export function preloadFighterMotionAtlases(scene: Pick<Phaser.Scene, 'textures' | 'load'>) {
@@ -44,7 +44,7 @@ export function registerFighterMotionSockets(scene: Pick<Phaser.Scene, 'textures
       texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       Object.assign(texture, { motionSockets: atlas.motions });
       if (atlas.walk?.length === WALK_FRAME_COUNT) {
-        Object.assign(texture, { walkCycle: createAtlasWalkCycle(fighter, atlas.walk) });
+        Object.assign(texture, { walkCycle: createAtlasWalkCycle(fighter, atlas.walk, atlas.smoothWalk) });
       }
     }
   }

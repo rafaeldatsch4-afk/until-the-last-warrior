@@ -84,6 +84,12 @@ export function registerFighterAnimations(
         ) : 1);
     if (!atlas) return;
 
+    // These cels exist only for the four dedicated guardian sheets. The
+    // transformation holds its final anticipation pose until the form swaps.
+    const transformation = [72, 92, 70, 120, 206].map((duration, i) => ["transform-" + i, duration] as const);
+    if (transformation.every(([frame]) => atlas.has(frame))) {
+      createTimedAnimation(baseKey + "_transform", atlas, transformation);
+    }
     const clips = {
       ...FIGHTER_MOTION_CLIPS,
       ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),

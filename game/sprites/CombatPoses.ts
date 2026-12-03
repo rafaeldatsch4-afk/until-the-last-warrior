@@ -1,3 +1,4 @@
+import guardianHands from "./guardian-hands.json";
 import poses from "./combat-poses.json";
 import type { MotionSocketMap } from "./FighterMotionClips";
 /** Reviewed pixel coordinates in the 192 × 128, untrimmed runtime frames.
@@ -8,7 +9,7 @@ type Point = readonly [number, number];
 interface CombatPose { special: number; charge: number; hand: Point; cast: Point; animations?: Partial<Record<"transform" | "charge" | "defend" | "dash", readonly [number, number]>> }
 export const COMBAT_POSES = poses as unknown as Record<string, CombatPose>;
 
-interface TextureLike { key: string; motionSockets?: MotionSocketMap; customWardrobeArt?: boolean; customSockets?: { hand: Point; cast: Point }; customRosterKey?: string; source?: { isCanvas?: boolean; isRenderTexture?: boolean }[] }
+interface TextureLike { key: string; motionSockets?: MotionSocketMap; customWardrobeArt?: boolean; customSockets?: { hand: Point; cast: Point }; customRosterKey?: string; customFrameHands?: readonly Point[]; source?: { isCanvas?: boolean; isRenderTexture?: boolean }[] }
 /** Generated Canvas/WebGL fallbacks have different artwork; never apply PNG sockets to them. */
 export function getCombatPose(texture: TextureLike): CombatPose | undefined {
   if (texture.customRosterKey) return COMBAT_POSES[texture.customRosterKey];
@@ -33,7 +34,9 @@ export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } 
   const motionPoint = motions?.frames?.[String(sprite.frame.name)] ?? (action === "special"
     ? (Number(index) < 3 ? motions?.windup : motions?.special)
     : motions?.punch);
-  const point: Point = motionPoint ?? (profile
+  const sourceHands = sprite.texture.customFrameHands
+    ?? (guardianHands as unknown as Record<string, readonly Point[]>)[sprite.texture.key];
+  const point: Point = motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]
     : sprite.texture.key.startsWith("batman") ? [134, 90]
