@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { WALK_FRAME_COUNT } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
-import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
+import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
 import { animIdToSuffix, animKeyToId } from '../systems/AnimKeyMap';
 
@@ -93,4 +93,20 @@ test('KI phase IDs are appended without changing existing online animation IDs',
   assert.equal(animKeyToId('goku_ui_chargerecovery'), 19);
   assert.equal(animIdToSuffix(18), 'chargestart');
   assert.equal(animIdToSuffix(19), 'chargerecovery');
+});
+
+test('fighter-specific strikes preserve preparation and total duration while varying impact', () => {
+  for (const action of ['punch', 'kick', 'attack']) {
+    const original = FIGHTER_MOTION_CLIPS[action];
+    const sum = (frames: typeof original.frames) => frames.reduce((n, [, duration]) => n + duration, 0);
+    const heavy = fighterMotionClip('madara_ssj', action, original);
+    const agile = fighterMotionClip('naruto', action, original);
+    for (const clip of [heavy, agile]) {
+      assert.equal(sum(clip.frames), sum(original.frames));
+      assert.deepEqual(clip.frames.slice(0, 3), original.frames.slice(0, 3));
+      assert.ok(clip.frames.every(([, ms]) => ms > 0));
+      assert.deepEqual(clip.frames.map(([name]) => name), original.frames.map(([name]) => name));
+    }
+    assert.ok(heavy.frames[3][1] > agile.frames[3][1]);
+  }
 });
