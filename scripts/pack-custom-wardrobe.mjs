@@ -390,7 +390,9 @@ for (const file of (await readdir(SRC)).filter(f => /^set-.*\.(jpg|png)$/.test(f
     if (name === 'legs') for (let i = 0; i < leakShade.length; i++) if (leakShade[i]) {
       img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = leakShade[i]; img.data[i * 4 + 3] = 255;
     }
-    if (name === 'legs') for (let i = 0; i < hidden.length; i++) if (hidden[i]) {
+    // The CH trunks already reach the waist in the source. Extending the
+    // tights upward here overwrites the separate material used by the trunks.
+    if (name === 'legs' && id !== 'chapolim') for (let i = 0; i < hidden.length; i++) if (hidden[i]) {
       const l = fill[i];
       img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = l; img.data[i * 4 + 3] = 255;
     }
