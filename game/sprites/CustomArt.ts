@@ -286,7 +286,7 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   isolateFrames(canvas, resolution);
   if (scene.textures.exists(texture)) scene.textures.remove(texture);
   const result = scene.textures.addCanvas(texture, canvas);
-  if (result) Object.assign(result, { customWardrobeArt: true, customArtResolution: resolution,
+  if (result) Object.assign(result, { customWardrobeArt: true, customArtResolution: resolution, customPosedWardrobe: true,
     customSockets: { hand: posedAnchors[8].hand, cast: posedAnchors[11].hand } });
 }
 

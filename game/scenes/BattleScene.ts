@@ -1,4 +1,6 @@
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
+import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
+import { advanceWalkCycle, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { transitionTo } from "../utils/sceneTransition";
 import { BattleCamera } from "../battle/BattleCamera";
 import { BattleReward } from "../battle/BattleReward";
@@ -50,6 +52,17 @@ export default class BattleScene extends Phaser.Scene {
   private isMatchPaused: boolean = false;
   private lastSentState: string = "";
   private lastSentTime: number = 0;
+  private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
+    animation: Phaser.Animations.Animation;
+    flipX: boolean;
+    position: number;
+    shadowX: number;
+    originOffsetX: number;
+    originOffsetY: number;
+  }>();
+  private walkExit = new WeakMap<Phaser.GameObjects.Sprite, {
+    x: number; y: number; started: number;
+  }>();
   private remoteTargetX: number = 0;
   private remoteTargetY: number = 0;
   private hasInitialRemotePosition: boolean = false;
@@ -489,13 +502,25 @@ export default class BattleScene extends Phaser.Scene {
 
           const opponentData = this.localPlayerIndex === 1 ? this.enemyData : this.playerData;
           const animSuffix = animIdToSuffix(s_anim_id);
-          const fullAnimKey = `${opponentData.key}_${animSuffix}`;
+          const castPhase = animSuffix === "castwindup" ? "windup"
+            : animSuffix === "castrelease" ? "release"
+            : animSuffix === "castrecovery" ? "recovery" : undefined;
+          const fullAnimKey = castPhase
+            ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
+            : this.getAnimKey(opponentData.key, s_transformLevel, animSuffix);
 
           if (
             target.anims &&
+            this.anims.exists(fullAnimKey) &&
             target.anims.currentAnim?.key !== fullAnimKey
           ) {
-            target.play(fullAnimKey, true);
+            const chargePose = animSuffix === "chargerecovery"
+              ? /^charge-([0-5])$/.exec(String(target.frame.name)) : null;
+            if (chargePose) {
+              target.play({ key: fullAnimKey, startFrame: 5 - Number(chargePose[1]) });
+            } else {
+              target.play(fullAnimKey, true);
+            }
           }
 
           if (this.localPlayerIndex === 1) {
@@ -710,6 +735,9 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
 
+    const prevPlayerX = this.player.x;
+    const prevEnemyX = this.enemy.x;
+
     // Network state stream sync
     if (isOnlineMode(this.gameState.gameMode)) {
       // Interpolate remote player with Snapshot Linear Interpolation (Lerp)
@@ -767,6 +795,8 @@ export default class BattleScene extends Phaser.Scene {
     const bounds = { minX: 50, maxX: 1950, minY: 100, maxY: 440 };
 
     if (this.player && this.player.active && this.enemy && this.enemy.active) {
+      let playerWalk: string | undefined;
+      let enemyWalk: string | undefined;
       // --- PLAYER 1 (LEFT FIGHTER) MOVEMENT CONTROL ---
       const isP1Local =
         !isOnlineMode(this.gameState.gameMode) || this.localPlayerIndex === 1;
@@ -821,31 +851,14 @@ export default class BattleScene extends Phaser.Scene {
             this.playerTransformLevel,
             "walk",
           );
-          if (this.player.anims.currentAnim?.key !== walkAnim) {
-            this.player.play(walkAnim, true);
-          }
-          // Dynamic walk effect: slight tilt forward and bobbing
-          this.player.setRotation(this.player.flipX ? -0.1 : 0.1);
-          this.player.y = this.p1StartPos.y + Math.sin(time * 0.02) * 8;
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.player.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.player.x,
-              this.p1StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          playerWalk = walkAnim;
         } else if (!this.p1ActionActive && !this.playerDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", true))) {
           const idleAnim = this.getAnimKey(
             this.playerData.key,
             this.playerTransformLevel,
             "idle",
           );
-          if (this.player.anims.currentAnim?.key !== idleAnim) {
+          if (this.player.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.player)) {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
@@ -944,30 +957,14 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "walk",
           );
-          if (this.enemy.anims.currentAnim?.key !== walkAnim) {
-            this.enemy.play(walkAnim, true);
-          }
-          this.enemy.setRotation(this.enemy.flipX ? -0.1 : 0.1);
-          this.enemy.y = this.p2StartPos.y + Math.sin(time * 0.02) * 8;
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.enemy.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.enemy.x,
-              this.p2StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          enemyWalk = walkAnim;
         } else if (!this.p2ActionActive && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
           const idleAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1040,30 +1037,14 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "walk",
           );
-          if (this.enemy.anims.currentAnim?.key !== walkAnim) {
-            this.enemy.play(walkAnim, true);
-          }
-          this.enemy.setRotation(this.enemy.flipX ? -0.1 : 0.1);
-          this.enemy.y = this.p2StartPos.y + Math.sin(time * 0.02) * 8;
-
-          // Continuous dust clouds from feet
-          if (Math.random() > 0.82) {
-            const walkDirection = this.enemy.flipX ? 1 : -1;
-            this.createDustEffect(
-              this.enemy.x,
-              this.p2StartPos.y + 180,
-              2,
-              true,
-              walkDirection,
-            );
-          }
+          enemyWalk = walkAnim;
         } else if (!this.p2ActionActive && !this.enemyDefending) {
           const idleAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1096,6 +1077,11 @@ export default class BattleScene extends Phaser.Scene {
           bounds.maxY,
         );
       }
+
+      this.renderWalk(this.player, this.player.x - prevPlayerX, this.p1StartPos.y,
+        isP1Local, playerWalk, this.p1ActionActive || this.isP1Jumping || this.playerDefending, this.playerTransformLevel);
+      this.renderWalk(this.enemy, this.enemy.x - prevEnemyX, this.p2StartPos.y,
+        isP2Local || isAIScene, enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
 
       const midX = (this.player.x + this.enemy.x) / 2;
       const dist = Math.abs(this.player.x - this.enemy.x);
@@ -1188,7 +1174,7 @@ export default class BattleScene extends Phaser.Scene {
         if (this.player.depth !== 1) this.player.setDepth(1);
       }
 
-      this.p1Shadow.setX(this.player.x);
+      this.p1Shadow.setX(this.walkPlayback.get(this.player)?.shadowX ?? this.player.x);
       // Optional: fade slightly if they go high above the start pos
       const yDist = Math.max(0, this.p1StartPos.y - this.player.y);
       this.p1Shadow.setAlpha(Math.max(0.1, 0.5 - yDist / 200));
@@ -1239,7 +1225,7 @@ export default class BattleScene extends Phaser.Scene {
         if (this.enemy.depth !== 1) this.enemy.setDepth(1);
       }
 
-      this.p2Shadow.setX(this.enemy.x);
+      this.p2Shadow.setX(this.walkPlayback.get(this.enemy)?.shadowX ?? this.enemy.x);
       const yDist = Math.max(0, this.p2StartPos.y - this.enemy.y);
       this.p2Shadow.setAlpha(Math.max(0.1, 0.5 - yDist / 200));
       this.p2Shadow.setScale(Math.max(0.2, 1 - yDist / 200));
@@ -1496,16 +1482,16 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
 
-      // Sync remote player charge visual effects in online PvP
+      // The remote animation is authoritative: defending is not charging.
+      // Reproduce only the visual effects here, without replacing network poses.
       if (isOnlineMode(this.gameState.gameMode)) {
-        if (this.localPlayerIndex === 1) {
-          // P2 is remote
-          if (this.enemyDefending) this.performContinuousCharge(false, 0);
-          else this.stopContinuousCharge(false);
+        const remoteIsPlayer = this.localPlayerIndex === 2;
+        const remote = remoteIsPlayer ? this.player : this.enemy;
+        const key = remote.anims.currentAnim?.key ?? "";
+        if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
+          this.performContinuousCharge(remoteIsPlayer, 0, true);
         } else {
-          // P1 is remote
-          if (this.playerDefending) this.performContinuousCharge(true, 0);
-          else this.stopContinuousCharge(true);
+          this.stopContinuousCharge(remoteIsPlayer, true);
         }
       }
     }
@@ -1791,7 +1777,7 @@ export default class BattleScene extends Phaser.Scene {
     );
   }
 
-  performContinuousCharge(isPlayer: boolean, delta: number) {
+  performContinuousCharge(isPlayer: boolean, delta: number, visualOnly = false) {
     if (this.isBattleOver) return;
     let chargeRate = 0.04 * delta;
     if (this.gameState.gameMode === "story") {
@@ -1806,7 +1792,7 @@ export default class BattleScene extends Phaser.Scene {
            chargeRate += enemyKiBonus;
        }
     } // Slightly faster charge
-    this.modifyKi(isPlayer, chargeRate);
+    if (!visualOnly) this.modifyKi(isPlayer, chargeRate);
 
     const colors = this.getCharacterAuraColor(isPlayer);
     const aura = isPlayer ? this.p1Aura : this.p2Aura;
@@ -1843,17 +1829,23 @@ export default class BattleScene extends Phaser.Scene {
       });
     }
 
+    if (visualOnly) return;
     const data = isPlayer ? this.playerData : this.enemyData;
     const transLevel = isPlayer
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
     const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
-    if (sprite.anims.currentAnim?.key !== chargeAnim) {
-      sprite.play(chargeAnim);
+    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === chargeAnim) return;
+    if (current === entry) {
+      if (!sprite.anims.isPlaying) sprite.play(chargeAnim);
+      return;
     }
+    sprite.play(this.anims.exists(entry) ? entry : chargeAnim);
   }
 
-  stopContinuousCharge(isPlayer: boolean) {
+  stopContinuousCharge(isPlayer: boolean, visualOnly = false) {
     const aura = isPlayer ? this.p1Aura : this.p2Aura;
     const shield = isPlayer ? this.p1Shield : this.p2Shield;
     const transLevel = isPlayer
@@ -1863,13 +1855,24 @@ export default class BattleScene extends Phaser.Scene {
     const isDefending = isPlayer ? this.playerDefending : this.enemyDefending;
     if (aura && aura.active && transLevel === 0 && !isDefending) aura.setVisible(false);
     if (shield && shield.active && !isDefending) shield.setVisible(false);
+    if (visualOnly) return;
 
     const sprite = isPlayer ? this.player : this.enemy;
     const data = isPlayer ? this.playerData : this.enemyData;
     const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
     const idleAnim = this.getAnimKey(data.key, transLevel, "idle");
 
-    if (sprite.anims.currentAnim?.key === chargeAnim) {
+    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
+    const recovery = chargeAnim.replace(/_charge$/, "_chargerecovery");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === chargeAnim || current === entry) {
+      const match = /^charge-([0-5])$/.exec(String(sprite.frame.name));
+      if (match && this.anims.exists(recovery)) {
+        sprite.play({ key: recovery, startFrame: 5 - Number(match[1]) });
+      } else {
+        sprite.play(idleAnim);
+      }
+    } else if (current === recovery && !sprite.anims.isPlaying) {
       sprite.play(idleAnim);
     }
   }
@@ -1943,6 +1946,11 @@ export default class BattleScene extends Phaser.Scene {
       };
     }
 
+    this.player.on(Phaser.Animations.Events.ANIMATION_START, (animation: Phaser.Animations.Animation) => {
+      if (!animation.key.endsWith("_walk")) {
+        this.clearWalk(this.player, /_(idle|defend)$/.test(animation.key));
+      }
+    });
     this.player.play(`${this.playerData.key}_idle`, true);
 
     // Add cool graphical effects to the sprite
@@ -1950,13 +1958,13 @@ export default class BattleScene extends Phaser.Scene {
       // Shadow FX removed due to pipeline flickering on animation frames
     }
 
-    // Shadows (offset +180 relative to sprite center Y to land at Y=460)
+    // Contact shadows share the same ground line as the normalized walking soles.
     this.p1Shadow = this.add
       .ellipse(
         this.p1StartPos.x,
-        this.p1StartPos.y + 180,
-        100,
-        30,
+        this.p1StartPos.y + (WALK_GROUND_Y - 64) * 3,
+        104,
+        22,
         0x000000,
         0.5,
       )
@@ -2009,6 +2017,11 @@ export default class BattleScene extends Phaser.Scene {
       };
     }
 
+    this.enemy.on(Phaser.Animations.Events.ANIMATION_START, (animation: Phaser.Animations.Animation) => {
+      if (!animation.key.endsWith("_walk")) {
+        this.clearWalk(this.enemy, /_(idle|defend)$/.test(animation.key));
+      }
+    });
     this.enemy.play(`${this.enemyData.key}_idle`, true);
 
     // Add cool graphical effects to the sprite
@@ -2019,9 +2032,9 @@ export default class BattleScene extends Phaser.Scene {
     this.p2Shadow = this.add
       .ellipse(
         this.p2StartPos.x,
-        this.p2StartPos.y + 180,
-        100,
-        30,
+        this.p2StartPos.y + (WALK_GROUND_Y - 64) * 3,
+        104,
+        22,
         0x000000,
         0.5,
       )
@@ -2120,6 +2133,127 @@ export default class BattleScene extends Phaser.Scene {
       return animKey;
     }
     return `${baseKey}_${animType}`;
+  }
+
+  private preserveIdleTransition(sprite: Phaser.GameObjects.Sprite): boolean {
+    const key = sprite.anims.currentAnim?.key ?? "";
+    // Let stopContinuousCharge choose the exit drawing before idle replaces it.
+    if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
+    return sprite.anims.isPlaying && (key.endsWith("_castrecovery") || key.endsWith("_chargerecovery"));
+  }
+
+  private clearWalk(sprite: Phaser.GameObjects.Sprite, settle = false) {
+    const previous = this.walkPlayback.get(sprite);
+    this.walkPlayback.delete(sprite);
+    if (!settle) {
+      // Attacks can capture a hand/socket immediately after playback starts.
+      // Never carry a moving visual origin into a strike, cast, or jump.
+      const exiting = this.walkExit.delete(sprite);
+      if (previous || exiting) sprite.setOrigin(.5, .5);
+      return;
+    }
+    if (!previous) return;
+    // Retain the visual offset for a standing stance, then settle over a
+    // few render frames. World coordinates never change.
+    this.walkExit.set(sprite, {
+      x: previous.originOffsetX, y: previous.originOffsetY, started: this.time.now,
+    });
+    this.settleWalkOrigin(sprite);
+  }
+
+  private settleWalkOrigin(sprite: Phaser.GameObjects.Sprite) {
+    const exit = this.walkExit.get(sprite);
+    if (!exit) return;
+    const t = Phaser.Math.Clamp((this.time.now - exit.started) / 85, 0, 1);
+    const remaining = 1 - t * t * (3 - 2 * t);
+    sprite.setDisplayOrigin(sprite.width / 2 + exit.x * remaining,
+      sprite.height / 2 + exit.y * remaining);
+    if (t >= 1) this.walkExit.delete(sprite);
+  }
+
+  private renderWalk(
+    sprite: Phaser.GameObjects.Sprite, displacement: number, floor: number,
+    local: boolean, desiredWalk: string | undefined, busy: boolean, level: number,
+  ) {
+    if (busy) {
+      this.clearWalk(sprite);
+      this.settleWalkOrigin(sprite);
+      return;
+    }
+
+    const playback = sprite.anims;
+    const direction = sprite.flipX ? -1 : 1;
+    const moved = Math.max(0, displacement * direction);
+    if (local && desiredWalk && moved >= .001 && playback.currentAnim?.key !== desiredWalk) {
+      sprite.play(desiredWalk, true);
+    }
+    const animation = playback.currentAnim;
+    if (!animation?.key.endsWith("_walk")) {
+      this.settleWalkOrigin(sprite);
+      return;
+    }
+    if (local && desiredWalk && moved < .001) {
+      // Holding a direction against the arena edge or another fighter must not
+      // repeatedly restart the walk. Keep the last planted pose until release.
+      if (!this.walkPlayback.has(sprite)) {
+        sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
+        return;
+      }
+      // Reapply the same planted frame if facing or the shadow position changed.
+    }
+
+    sprite.setRotation(0);
+    sprite.y = floor;
+    const texture = animation.frames[0].frame.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle };
+    const cycle = texture.walkCycle;
+    if (!cycle || cycle.contacts.length !== animation.frames.length) return;
+    const previous = this.walkPlayback.get(sprite);
+    // Mirroring a drawing changes its facing, not its gait phase. Reset only
+    // when the actual clip changes (e.g. a transformation).
+    const position = previous?.animation === animation ? previous.position : 0;
+    const sample = advanceWalkCycle(cycle, position, moved / Math.abs(sprite.scaleX || 1));
+    const frame = animation.frames[sample.frameIndex];
+    if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
+
+    this.walkExit.delete(sprite);
+    const originOffsetX = -direction * sample.correction;
+    const originOffsetY = sample.ground - WALK_GROUND_Y;
+    sprite.setDisplayOrigin(sprite.width / 2 + originOffsetX, sprite.height / 2 + originOffsetY);
+    const shadowX = sprite.x + direction * (sample.shadow - sprite.width / 2) * sprite.scaleX;
+    this.walkPlayback.set(sprite, { animation, flipX: sprite.flipX, position: sample.position,
+      shadowX, originOffsetX, originOffsetY });
+  }
+
+  getSpriteAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, action: string): string {
+    const data = attacker === this.player ? this.playerData : this.enemyData;
+    return this.getAnimKey(data.key, level, action);
+  }
+
+  getSpriteCastAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, phase: "windup" | "release" | "recovery") {
+    const special = this.getSpriteAnimKey(attacker, level, "special");
+    const key = special.replace(/_special$/, "_cast" + phase);
+    return this.anims.exists(key) ? key : undefined;
+  }
+
+  playFighterAnimation(attacker: Phaser.GameObjects.Sprite, level: number, action: string) {
+    const key = this.getSpriteAnimKey(attacker, level, action);
+    if ((action === "special" || action === "genki") && attacker.anims.currentAnim?.key === key) {
+      return;
+    }
+    attacker.play(key);
+  }
+
+  playMeleeAnimation(
+    attacker: Phaser.GameObjects.Sprite, level: number, combo: number,
+    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false,
+  ) {
+    const kick = this.getSpriteAnimKey(attacker, level, "kick");
+    const texture = this.anims.get(kick)?.frames[0]?.textureKey;
+    const newArt = texture && isFighterMotionTexture(texture);
+    const action = (finisher || combo % 2 === 0) ? "kick" : original;
+    const key = this.getSpriteAnimKey(attacker, level, action);
+    const startFrame = alreadyAtImpact ? (newArt ? 3 : 2) : 0;
+    attacker.play({ key, startFrame });
   }
 
   performWhiffMelee(isPlayer: boolean) {
@@ -2698,11 +2832,6 @@ export default class BattleScene extends Phaser.Scene {
                 );
               }
 
-              if (isComboFinisher) {
-                if (this.battleUI)
-                  this.battleUI.showCombo(target.x, target.y - 100);
-              }
-
               let slashColor: number | null = null;
               if (isSword) {
                 slashColor = attackerData.key === "custom_999"
@@ -2710,7 +2839,7 @@ export default class BattleScene extends Phaser.Scene {
                   : (attackerData.key === "cyberninja" ? 0x00eaff : (attackerData.key === "leonardo" ? 0x2ecc71 : 0xecf0f1));
               }
 
-              this.effects.playMeleeHitEffect(target, isPlayer, slashColor, isComboFinisher, damage);
+              this.effects.playMeleeHitEffect(target, isPlayer, slashColor, isComboFinisher);
 
               // 3. Recover (Return to start)
               this.time.delayedCall(150, () => {
@@ -3410,7 +3539,6 @@ export default class BattleScene extends Phaser.Scene {
     isPlayer: boolean,
     tintColor: number,
     animKeySpecial: string,
-    animKeyIdle: string,
     onFireCallback: () => void,
   ) {
     attacker.play(animKeySpecial);
@@ -3497,15 +3625,18 @@ export default class BattleScene extends Phaser.Scene {
     const transLevel = isPlayer
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
-    const superBase=data.key==='custom_999'?(data.customData?.sp2_id||data.baseKey):data.key;
-    const animKeySpecial = this.getAnimKey(data.key, transLevel, isSuper&&superBase==='goku'?'genki':'special');
-    const animKeyIdle = this.getAnimKey(data.key, transLevel, "idle");
+    const abilityBase = data.key === "custom_999"
+      ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
+      : data.key;
+    const windup = !isSuper && abilityBase === "goku"
+      ? this.getSpriteCastAnimKey(sprite, transLevel, "windup") : undefined;
+    const pose = isSuper && abilityBase === "goku" ? "genki" : "special";
+    const animKeySpecial = windup ?? this.getAnimKey(data.key, transLevel, pose);
     this.animateCastSequence(
       sprite,
       isPlayer,
       data.specialColor,
       animKeySpecial,
-      animKeyIdle,
       () => {
         let specialBaseKey = data.key;
         if (data.key === "custom_999") {
@@ -4119,7 +4250,13 @@ export default class BattleScene extends Phaser.Scene {
 
     if (this.scene.isActive()) {
       if (attacker && attacker.active) {
-        attacker.play(animKeyIdle);
+        const current = attacker.anims.currentAnim?.key;
+        const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery");
+        if (recovery && (current?.endsWith("_special") || current?.endsWith("_castrelease"))) {
+          attacker.play(recovery);
+        } else {
+          attacker.play(animKeyIdle);
+        }
         attacker.setAlpha(1);
         attacker.setVisible(true);
       }
@@ -4386,118 +4523,6 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
-  createFloatingComboMultiplier(x: number, y: number, comboCount: number, customMult?: number, tierLabel?: string) {
-    if (!this.scene.isActive()) return;
-
-    // Multiplier effect text (e.g. "x1.5")
-    const multiplier = customMult !== undefined ? customMult.toFixed(1) : (1 + (comboCount - 1) * 0.1).toFixed(1);
-
-    // Alternate side based on random jitter to avoid overlap with damage numbers
-    const jitterX =
-      Phaser.Math.Between(35, 75) * (Math.random() > 0.5 ? 1 : -1);
-
-    let textColor = "#fffc00";
-    let strokeColor = "#000000";
-    let shadowColor = "#ff0000";
-    let label = tierLabel ? ` ${tierLabel}` : "";
-
-    if (comboCount >= 12) {
-      textColor = "#00ffff";
-      shadowColor = "#ff00ff";
-      if (!tierLabel) label = " 👑 GOD COMBO!";
-    } else if (comboCount >= 8) {
-      textColor = "#e056fd";
-      shadowColor = "#ff0055";
-      if (!tierLabel) label = " 💥 ULTRA COMBO!";
-    } else if (comboCount >= 5) {
-      textColor = "#ff6600";
-      shadowColor = "#ffbb00";
-      if (!tierLabel) label = " 🔥 COMBO RUSH!";
-    } else if (comboCount >= 3) {
-      textColor = "#ffd700";
-      shadowColor = "#ff6600";
-      if (!tierLabel) label = " ⚡ COMBO!";
-    }
-
-    const text = this.add
-      .text(x + jitterX, y - 60, `${comboCount} HITS! (x${multiplier})${label}`, {
-        fontFamily:
-          "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-        fontStyle: "italic",
-        fontSize: comboCount >= 8 ? "34px" : "30px",
-        color: textColor,
-        stroke: strokeColor,
-        strokeThickness: 6,
-        shadow: {
-          color: shadowColor,
-          blur: 10,
-          offsetX: 0,
-          offsetY: 0,
-          fill: true,
-        },
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(150)
-      .setScale(0.5)
-      .setAlpha(0);
-
-    // Punch out animation
-    this.tweens.add({
-      targets: text,
-      scale: 1.2,
-      alpha: 1,
-      y: y - 100,
-      duration: 200,
-      ease: "Back.easeOut",
-      onComplete: () => {
-        this.tweens.add({
-          targets: text,
-          y: y - 130,
-          alpha: 0,
-          scale: 0.8,
-          delay: 400,
-          duration: 300,
-          ease: "Power2",
-          onComplete: () => text.destroy(),
-        });
-      },
-    });
-
-    // Also add a little multiplier text below it
-    const multText = this.add
-      .text(x + jitterX, y - 30, `Damage x${multiplier}`, {
-        fontFamily: "'Courier New', Courier, monospace",
-        fontStyle: "bold",
-        fontSize: "20px",
-        color: "#00ffcc",
-        stroke: "#000000",
-        strokeThickness: 3,
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(100)
-      .setAlpha(0);
-
-    this.tweens.add({
-      targets: multText,
-      y: y - 70,
-      alpha: 1,
-      duration: 300,
-      ease: "Cubic.easeOut",
-      onComplete: () => {
-        this.tweens.add({
-          targets: multText,
-          y: y - 90,
-          alpha: 0,
-          delay: 300,
-          duration: 200,
-          onComplete: () => multText.destroy(),
-        });
-      },
-    });
-  }
-
   createFloatingDamage(
     x: number,
     y: number,
@@ -4736,7 +4761,6 @@ export default class BattleScene extends Phaser.Scene {
     // Apply combo multiplier ONLY if the target isn't defending
     const hitComboCount = isP ? this.p2HitCombo : this.p1HitCombo;
     let comboMultiplier = 1.0;
-    let comboTierLabel = "";
 
     if (hitComboCount > 1) {
       if (isStoryMode && !isP) {
@@ -4745,19 +4769,15 @@ export default class BattleScene extends Phaser.Scene {
         let extraSurge = 0;
         if (hitComboCount >= 12) {
           extraSurge = 0.80; // +80% flat surge
-          comboTierLabel = "👑 GOD COMBO!";
           this.modifyKi(true, 15);
         } else if (hitComboCount >= 8) {
           extraSurge = 0.45; // +45% flat surge
-          comboTierLabel = "💥 ULTRA COMBO!";
           this.modifyKi(true, 8);
         } else if (hitComboCount >= 5) {
           extraSurge = 0.20; // +20% flat surge
-          comboTierLabel = "🔥 COMBO RUSH!";
           this.modifyKi(true, 4);
         } else if (hitComboCount >= 3) {
           extraSurge = 0.08;
-          comboTierLabel = "⚡ COMBO!";
         }
 
         comboMultiplier = 1 + (hitComboCount - 1) * perHitScale + extraSurge;
@@ -5090,13 +5110,7 @@ export default class BattleScene extends Phaser.Scene {
       } else {
         // normal hit
         if (this.battleCamera) {
-          if (isCritical) {
-            // Intense screen shake for critical hits
-            this.battleCamera.shake(350, 0.04);
-            this.battleCamera.flash(120, 255, 140, 140, true); // Punchy brief critical flash
-          } else {
-            this.battleCamera.shake(150, 0.02);
-          }
+          this.battleCamera.shake(isCritical ? 145 : 95, isCritical ? 0.016 : 0.008);
         }
         this.createImpactEffect(target.x, target.y + 60, 0xffaa00, "melee", dmg);
         if (this.soundManager) this.soundManager.playDamageImpact(dmg, isCritical, false, false);
@@ -5105,75 +5119,17 @@ export default class BattleScene extends Phaser.Scene {
         triggerVibration(isCritical ? "critical" : "medium");
       }
 
-      // Hit combo already updated above
-
+      // Keep combo feedback in the HUD. Drawing an extra super impact for
+      // every other hit used to paint giant rings over the entire arena.
       if (this.battleUI) {
         if (isP && (this.p2HitCombo > 1 || this.gameState.gameMode === "training")) {
           this.battleUI.updateCombo(this.p2HitCombo, false, this.p2HitComboDamage);
-          if (this.p2HitCombo > 1) {
-            this.createFloatingComboMultiplier(
-              target.x,
-              target.y - 40,
-              this.p2HitCombo,
-            );
-          }
         } else if (!isP && (this.p1HitCombo > 1 || this.gameState.gameMode === "training")) {
           this.battleUI.updateCombo(this.p1HitCombo, true, this.p1HitComboDamage);
-          if (this.p1HitCombo > 1) {
-            this.createFloatingComboMultiplier(
-              target.x,
-              target.y - 40,
-              this.p1HitCombo,
-              comboMultiplier,
-              comboTierLabel
-            );
+          if (isStoryMode && (this.p1HitCombo === 8 || this.p1HitCombo === 12)) {
+            if (this.soundManager) this.soundManager.playClash();
+            triggerVibration(this.p1HitCombo === 12 ? "critical" : "heavy");
           }
-
-          // Story Mode combo milestone audiovisual feedback
-          if (isStoryMode && this.p1HitCombo > 1) {
-            if (this.p1HitCombo === 3) {
-              this.battleUI.showLog("⚡ COMBO! Dano aumentado (+15% por golpe)");
-            } else if (this.p1HitCombo === 5) {
-              this.battleUI.showLog("🔥 COMBO RUSH! Bônus de Dano & Ki ativados!");
-              if (this.battleCamera) this.battleCamera.flash(100, 255, 180, 50, true);
-              this.createImpactEffect(target.x, target.y + 50, 0xff6600, "super", dmg);
-            } else if (this.p1HitCombo === 8) {
-              this.battleUI.showLog("💥 ULTRA COMBO! Dano Devastador!");
-              if (this.battleCamera) {
-                this.battleCamera.flash(120, 220, 100, 255, true);
-                this.battleCamera.shake(200, 0.035);
-              }
-              this.createImpactEffect(target.x, target.y + 50, 0x00ffff, "super", dmg);
-              if (this.soundManager) this.soundManager.playClash();
-              triggerVibration("heavy");
-            } else if (this.p1HitCombo === 12) {
-              this.battleUI.showLog("👑 WARRIOR GOD COMBO! PODER MÁXIMO DESENCADEADO!");
-              if (this.battleCamera) {
-                this.battleCamera.flash(180, 255, 220, 50, true);
-                this.battleCamera.shake(300, 0.045);
-              }
-              this.createImpactEffect(target.x, target.y + 50, 0xffd700, "super", dmg);
-              if (this.soundManager) this.soundManager.playClash();
-              triggerVibration("critical");
-            }
-          }
-        }
-
-        const comboCount = isP ? this.p2HitCombo : this.p1HitCombo;
-        if (comboCount > 1 && (isOnlineMode(this.gameState.gameMode) || this.gameState.gameMode === "local_pvp")) {
-            // PvP specific gratifying visual effects for combos (managed via effects system)
-            const flashColor = comboCount % 5 === 0 ? 0xffaa00 : 0xffffff;
-            this.createScreenFlash(flashColor, 120, 0.35);
-        }
-
-            // Extra particle burst
-            if (comboCount % 2 === 0) {
-               this.createImpactEffect(target.x + Phaser.Math.Between(-30, 30), target.y + 60 + Phaser.Math.Between(-30, 30), 0x00ffff, "super", dmg);
-            }
-
-        // Shake camera for higher combos
-        if (this.battleCamera) {
-          this.battleCamera.shake(100 + comboCount * 10, Math.min(0.01 + comboCount * 0.002, 0.04));
         }
       }
     }
@@ -5203,76 +5159,16 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     if (target.active) {
-      target.setTintFill(0xffffff); // Initial white flash
-
+      // The single local impact already communicates a hit. Keep the
+      // read on the character itself without a second critical particle cloud.
+      target.setTint(isCritical ? 0xffaa77 : 0xffcccc);
       if (isCritical) {
-        // Wake-up i-frames: Knockdown logic
+        // Wake-up i-frames are gameplay, independent of the visual effect.
         if (isP) this.p1InvulnerableUntil = this.time.now + 1500;
         else this.p2InvulnerableUntil = this.time.now + 1500;
-
-        const attacker = isP ? this.enemy : this.player;
-        const isPotato = this.gameState.settings?.lowPerformanceMode;
-        [target, attacker].forEach((char) => {
-          if (char && char.active) {
-            // 1. PostFX Glow (if WebGL supports it and is functional)
-            let fxGlow: any = null;
-            if (char.postFX && typeof char.postFX.addGlow === "function" && !this.gameState.settings?.lowPerformanceMode) {
-              try {
-                // Gold/Yellow glow for critical burst
-                fxGlow = char.postFX.addGlow(0xffd700, 4, 1);
-              } catch (e) {
-                console.warn("WebGL postFX glow failed:", e);
-              }
-            }
-
-            // 2. Vector shape glow (Additive blend mode) behind character
-            const glowCircle = this.add
-              .circle(char.x, char.y + 80, 70, 0xffd700, 0.4)
-              .setBlendMode(Phaser.BlendModes.ADD)
-              .setDepth(char.depth - 1);
-
-            this.tweens.add({
-              targets: glowCircle,
-              scale: 1.6,
-              alpha: 0,
-              duration: 400,
-              ease: "Cubic.easeOut",
-              onComplete: () => {
-                glowCircle.destroy();
-                if (fxGlow && char.active && char.postFX) {
-                  try {
-                    char.postFX.remove(fxGlow);
-                  } catch (e) {}
-                }
-              },
-            });
-
-            // 3. Glowing particle burst
-            const particles = this.add
-              .particles(0, 0, "particle", {
-                x: char.x,
-                y: char.y + 80,
-                speed: { min: 80, max: 250 },
-                scale: { start: 1.5, end: 0 },
-                blendMode: "ADD",
-                lifespan: isPotato ? 250 : 400,
-                tint: 0xffd700,
-                quantity: isPotato ? 6 : 15,
-              })
-              .setDepth(char.depth + 1);
-
-            this.time.delayedCall(400, () => {
-              particles.destroy();
-            });
-          }
-        });
       }
-
-      this.time.delayedCall(40, () => {
-        if (target.active) target.setTint(0xff0000); // Then red
-        this.time.delayedCall(200, () => {
-          if (target && target.active) target.clearTint();
-        });
+      this.time.delayedCall(110, () => {
+        if (target.active) target.clearTint();
       });
 
       const isTargetActing = isP ? this.p1ActionActive : this.p2ActionActive;

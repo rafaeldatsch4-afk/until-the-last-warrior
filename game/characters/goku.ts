@@ -39,7 +39,7 @@ export class GokuFighter extends Fighter {
         if (bs.createGhostingAfterimage) {
           bs.createGhostingAfterimage(attacker, { color: 0xffa500, alpha: 0.65, duration: 220 });
         }
-        attacker.play(bs.getAnimKey("goku", transformLevel, "punch"));
+        bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
 
         if (bs.soundManager) bs.soundManager.playPunchImpact(true);
         bs.takeDamage(
@@ -72,14 +72,14 @@ export class GokuFighter extends Fighter {
             attacker.setAlpha(1);
             attacker.x = startX;
             attacker.y = startY;
-            attacker.play(bs.getAnimKey("goku", transformLevel, "idle"));
+            bs.playFighterAnimation(attacker, transformLevel, "idle");
             bs.setActionState(isPlayer, false);
           });
         });
       });
     } else {
       // Goku Ki: Rapid small blasts
-      attacker.play(bs.getAnimKey("goku", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       const blastCount = isComboFinisher ? 5 : 3;
       for (let i = 0; i < blastCount; i++) {
         bs.time.delayedCall(i * 80, () => {
@@ -109,7 +109,7 @@ export class GokuFighter extends Fighter {
       }
       bs.time.delayedCall(blastCount * 80 + 200, () => {
         if (!bs.scene.isActive()) return;
-        attacker.play(bs.getAnimKey("goku", transformLevel, "idle"));
+        bs.playFighterAnimation(attacker, transformLevel, "idle");
         bs.setActionState(isPlayer, false);
       });
     }
@@ -132,7 +132,10 @@ export class GokuFighter extends Fighter {
     // Wait, the original method `specialKamehameha` in `BattleScene` does NOT do the log. Let's add them or assume caller handles it.
     // Actually, caller handles the initial log. I will just do the animation.
 
-    attacker.play(bs.getAnimKey("goku", transformLevel, "special"));
+    const windup = bs.getSpriteCastAnimKey(attacker, transformLevel, "windup");
+    const release = bs.getSpriteCastAnimKey(attacker, transformLevel, "release");
+    if (windup) attacker.play(windup, true);
+    else bs.playFighterAnimation(attacker, transformLevel, "special");
     const direction = getAttackDirection(attacker);
     const hand = bs.getHandPosition(isPlayer);
     const aura = bs.add
@@ -150,7 +153,8 @@ export class GokuFighter extends Fighter {
         aura.destroy();
         if (!bs.scene.isActive()) return;
 
-        attacker.play(bs.getAnimKey("goku", transformLevel, "special"), true);
+        if (release) attacker.play(release);
+        else bs.playFighterAnimation(attacker, transformLevel, "special");
         const newHand = bs.getHandPosition(isPlayer);
 
         const beam = bs.add
@@ -186,7 +190,6 @@ export class GokuFighter extends Fighter {
                 beam.destroy();
                 core.destroy();
                 if (bs.scene.isActive()) {
-                  attacker.play(bs.getAnimKey("goku", transformLevel, "idle"));
                   bs.onSpecialComplete(isPlayer);
                 }
               },
@@ -211,7 +214,8 @@ export class GokuFighter extends Fighter {
     const dmg = Math.floor(120 * bs.getDamageMultiplier(transformLevel));
 
     // Spirit Bomb gathers energy overhead; Ki recovery keeps both fists down.
-    attacker.play(bs.getAnimKey("goku", transformLevel, "genki"));
+    bs.playFighterAnimation(attacker, transformLevel, "genki");
+    const release = bs.getSpriteAnimKey(attacker, transformLevel, "genki").replace(/_genki$/, "_genkirelease");
 
     // Create giant spirit bomb
     const bomb = bs.add
@@ -259,7 +263,8 @@ export class GokuFighter extends Fighter {
       ease: "Sine.easeInOut",
       onComplete: () => {
         if (!bs.scene.isActive()) return;
-        attacker.play(bs.getAnimKey("goku", transformLevel, "punch")); // Throw forward
+        if (bs.anims.exists(release)) attacker.play(release);
+        else bs.playFighterAnimation(attacker, transformLevel, "punch");
 
         bs.cameras.main.shake(300, 0.02);
 
@@ -284,7 +289,7 @@ export class GokuFighter extends Fighter {
                 bomb.destroy();
                 bombGlow.destroy();
                 if (bs.scene.isActive()) {
-                  attacker.play(bs.getAnimKey("goku", transformLevel, "idle"));
+                  bs.playFighterAnimation(attacker, transformLevel, "idle");
                   bs.onSpecialComplete(isPlayer);
                 }
               },

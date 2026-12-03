@@ -32,7 +32,7 @@ export class CellFighter extends Fighter {
         attacker.setAlpha(1);
         attacker.x = target.x;
         attacker.y = target.y - 60;
-        attacker.play(bs.getAnimKey("cell", transformLevel, "punch"));
+        bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch");
 
         bs.tweens.add({
           targets: attacker,
@@ -61,7 +61,7 @@ export class CellFighter extends Fighter {
                 attacker.setAlpha(1);
                 attacker.x = startX;
                 attacker.y = startY;
-                attacker.play(bs.getAnimKey("cell", transformLevel, "idle"));
+                bs.playFighterAnimation(attacker, transformLevel, "idle");
                 bs.setActionState(isPlayer, false);
               });
             });
@@ -69,7 +69,7 @@ export class CellFighter extends Fighter {
         });
       });
     } else {
-      attacker.play(bs.getAnimKey("cell", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -103,7 +103,7 @@ export class CellFighter extends Fighter {
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("cell", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });

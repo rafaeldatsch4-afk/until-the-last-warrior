@@ -1,52 +1,44 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey } from "./FighterMotionClips";
+import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
 export function registerFighterAnimations(scene: AnimationScene, key: string) {
-  const createAnim = (
-    animKey: string,
-    texture: string,
-    start: number,
-    end: number,
-    frameRate: number,
-    repeat: number = -1,
+  const createTimedAnimation = (
+    key: string,
+    texture: Phaser.Textures.Texture,
+    sequence: readonly (readonly [string | number, number])[],
+    repeat = 0,
+    yoyo = false,
   ) => {
-    if (!scene.textures.exists(texture)) {
-      return;
-    }
-    if (scene.anims.exists(animKey)) {
-      scene.anims.remove(animKey);
-    }
+    const frames = sequence.flatMap(([frame, duration]) =>
+      texture.has(String(frame)) ? [{ key: texture.key, frame: String(frame), duration }] : [],
+    );
+    if (!frames.length) return;
+    if (scene.anims.exists(key)) scene.anims.remove(key);
+    scene.anims.create({ key, frames, frameRate: 60, repeat, yoyo });
+  };
 
-    const tex = scene.textures.get(texture);
-    const frames: Phaser.Types.Animations.AnimationFrame[] = [];
-    for (let i = start; i <= end; i++) {
-      if (!tex.has(i.toString())) {
-        // Fallback to frame "0" or bypass to prevent crash, though it will still cause flickering if this fails
-        frames.push({ key: texture, frame: "0" });
-      } else {
-        frames.push({ key: texture, frame: i.toString() });
-      }
-    }
-    scene.anims.create({
-      key: animKey,
-      frames: frames,
-      frameRate: frameRate,
-      repeat: repeat,
-    });
+  const createAnim = (key: string, texture: string, start: number, end: number, frameRate: number, repeat = -1) => {
+    if (!scene.textures.exists(texture)) return;
+    createTimedAnimation(key, scene.textures.get(texture),
+      Array.from({ length: end - start + 1 }, (_, i) => [start + i, 1000 / frameRate]), repeat);
   };
 
   const createAllForTex = (baseKey: string, texKey: string) => {
+    if (!scene.textures.exists(texKey)) return;
+    const tex = scene.textures.get(texKey);
+    const pose = getCombatPose(tex);
+    const specialFrame = pose?.special ?? 8;
+
     createAnim(`${baseKey}_idle`, texKey, 0, 3, 10);
     createAnim(`${baseKey}_walk`, texKey, 4, 7, 12);
-    createAnim(`${baseKey}_attack`, texKey, 8, 9, 16, 0);
-    createAnim(`${baseKey}_punch`, texKey, 8, 8, 12, 0);
-    createAnim(`${baseKey}_kick`, texKey, 9, 9, 12, 0);
-    const pose = scene.textures.exists(texKey) ? getCombatPose(scene.textures.get(texKey)) : undefined;
-    const specialFrame = pose?.special ?? 8;
-    createAnim(`${baseKey}_special`, texKey, specialFrame, specialFrame, 12, -1);
-    const tex=scene.textures.exists(texKey)?scene.textures.get(texKey):undefined;
+    createTimedAnimation(`${baseKey}_punch`, tex, [[0, 24], [10, 55], [8, 48], [10, 36], [0, 40]]);
+    createTimedAnimation(`${baseKey}_kick`, tex, [[0, 30], [10, 57], [9, 51], [10, 36], [0, 40]]);
+    createTimedAnimation(`${baseKey}_attack`, tex, [[0, 29], [8, 47], [9, 47], [10, 35], [0, 40]]);
+    createAnim(`${baseKey}_special`, texKey, specialFrame, specialFrame, 12, 0);
     // Custom copies and procedural fallbacks may still have only twelve frames.
     const actionRange = (action: 'defend' | 'transform' | 'charge' | 'dash') => {
       const range = pose?.animations?.[action];
@@ -59,15 +51,34 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
     createAnim(`${baseKey}_defend`, texKey, defend[0], defend[1], 10, -1);
     createAnim(`${baseKey}_transform`, texKey, transform[0], transform[1], actionRange('transform') ? 10 : 24, -1);
     createAnim(`${baseKey}_dash`, texKey, dash[0], dash[1], 20, 0);
-    const modular=!!(tex as typeof tex & {customWardrobeArt?:boolean})?.customWardrobeArt;
+    const modular = !!(tex as Phaser.Textures.Texture & { customWardrobeArt?: boolean }).customWardrobeArt;
     const kiTexture=scene.textures.exists(texKey+'_ki')?texKey+'_ki':texKey;
     const chargeFrame=kiTexture!==texKey?0:modular?11:0;
     const charge=kiTexture===texKey? actionRange('charge'):undefined;
     createAnim(`${baseKey}_charge`,kiTexture,charge?.[0]??chargeFrame,charge?.[1]??(kiTexture===texKey&&!modular?3:chargeFrame),10,-1);
-    if(key==='goku'||key==='custom_999'||key==='custom_preview') {
+    if (key === 'goku' || key === 'custom_999' || key === 'custom_preview') {
       const genkiTexture=scene.textures.exists(texKey+'_genki')?texKey+'_genki':texKey;
       const genkiFrame=genkiTexture!==texKey?0:tex?.has('12')?12:11;
-      createAnim(`${baseKey}_genki`,genkiTexture,genkiFrame,genkiFrame,10,-1);
+      createAnim(`${baseKey}_genki`,genkiTexture,genkiFrame,genkiFrame,10,0);
+    }
+
+    const sharedArt = texKey === "itachi_ui" ? "itachi_ssj" : texKey;
+    const motionKey = motionTextureKey(sharedArt);
+    const rasterKey = motionTextureKey(texKey);
+    const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
+      : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
+        : createRasterMotionAtlas(scene, tex);
+    if (!atlas) return;
+
+    const clips = {
+      ...FIGHTER_MOTION_CLIPS,
+      ...FIGHTER_AUXILIARY_CLIPS,
+      ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
+    };
+    for (const [action, definition] of Object.entries(clips)) {
+      const clip = fighterMotionClip(texKey, action, definition);
+      if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
+      createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);
     }
   };
 
@@ -79,6 +90,7 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
     key === "vegeta" ||
     key === "naruto" ||
     key === "gohan" ||
+    key === "itachi" ||
     key === "custom_999"
   ) {
     createAllForTex(`${key}_ui`, `${key}_ui`);

@@ -303,7 +303,13 @@ export class BattleEffects {
     isCritical: boolean = false,
     isBlock: boolean = false
   ) {
-    this.showDamageText(x, y, amount, isCritical, isBlock);
+    this.showDamageText(x, y, amount, isCritical, isBlock, {
+      fontSize: isCritical ? "22px" : "17px",
+      strokeThickness: 3,
+      duration: isCritical ? 480 : 350,
+      yOffset: isCritical ? -36 : -25,
+      scaleStart: 1,
+    });
   }
 
   // ==========================================
@@ -319,10 +325,13 @@ export class BattleEffects {
   ) {
     if (!this.scene.scene.isActive()) return;
 
-    const isSuperMode = type === "super" || this.scene.p1SuperActive || this.scene.p2SuperActive;
-    const isBeam = type === "beam" || (isSuperMode && type !== "block" && type !== "clash");
+    // Being transformed/powered up must not turn a normal hit and its
+    // follow-up into repeated full-screen super impacts.
+    const isSuperMode = type === "super";
+    const isBeam = type === "beam";
     const isBlock = type === "block";
     const isClash = type === "clash";
+    const isMelee = type === "melee";
 
     if (!isBlock && typeof window !== "undefined") {
       let intensity = "medium";
@@ -343,12 +352,12 @@ export class BattleEffects {
     }
 
     // 1. Main Boom Circle from Pool
-    const boomRadius = isClash ? 80 : isSuperMode ? 60 : isBeam ? 40 : isBlock ? 15 : 20;
-    const boomScale = isClash ? 15 : isSuperMode ? 12 : isBeam ? 8 : isBlock ? 3 : 6;
-    const boomDuration = isClash ? 600 : isSuperMode ? 500 : isBeam ? 350 : 250;
+    const boomRadius = isClash ? 28 : isSuperMode ? 30 : isBeam ? 24 : isBlock ? 12 : 10;
+    const boomScale = isClash ? 4 : isSuperMode ? 5 : isBeam ? 4 : isBlock ? 2.5 : 2.4;
+    const boomDuration = isClash ? 260 : isSuperMode ? 300 : isBeam ? 260 : isMelee ? 125 : 170;
 
     const boom = this.borrowCircle(x, y, boomRadius, isClash ? 0xffffff : color);
-    boom.setDepth(20);
+    boom.setDepth(20).setAlpha(isMelee ? .46 : .66);
     this.runManagedTween({
       targets: boom,
       scale: boomScale,
@@ -359,12 +368,12 @@ export class BattleEffects {
     });
 
     // 2. Inner White Core from Pool
-    const coreRadius = isClash ? 45 : isSuperMode ? 35 : isBeam ? 20 : 10;
-    const coreScale = isClash ? 10 : isSuperMode ? 8 : isBeam ? 6 : 4;
-    const coreDuration = isClash ? 400 : isSuperMode ? 300 : isBeam ? 200 : 150;
+    const coreRadius = isClash ? 16 : isSuperMode ? 18 : isBeam ? 14 : isMelee ? 5 : 8;
+    const coreScale = isClash ? 3.5 : isSuperMode ? 4 : isBeam ? 3 : isMelee ? 1.8 : 2.5;
+    const coreDuration = isClash ? 175 : isSuperMode ? 200 : isBeam ? 170 : 115;
 
     const core = this.borrowCircle(x, y, coreRadius, 0xffffff);
-    core.setDepth(21);
+    core.setDepth(21).setAlpha(isMelee ? .55 : .8);
     this.runManagedTween({
       targets: core,
       scale: coreScale,
@@ -376,23 +385,23 @@ export class BattleEffects {
 
     // 3. Sparks & Particles using Particle System
     const isPotato = this.scene.gameState?.settings?.lowPerformanceMode;
-    const sparkCount = isPotato
+    const sparkCount = isMelee ? (isPotato ? 4 : 7) : isPotato
       ? (isClash ? 16 : isSuperMode ? 14 : isBlock ? 6 : 9)
       : (isClash ? 35 : isBlock ? 10 : isSuperMode ? 30 : 15);
-    const streakCount = isPotato
+    const streakCount = isMelee ? (isPotato ? 1 : 3) : isPotato
       ? (isClash ? 6 : isSuperMode ? 4 : 3)
       : (isClash ? 15 : isSuperMode ? 10 : 6);
     const sparkColor = isBlock ? 0x3498db : (isClash ? 0xfffc00 : color);
 
     try {
       const particles = this.scene.add.particles(x, y, "hit_spark", {
-        speed: { min: isBlock ? 100 : 250, max: isClash ? 1000 : (isBlock ? 400 : 700) },
+        speed: { min: isBlock ? 100 : isMelee ? 130 : 250, max: isClash ? 1000 : (isBlock || isMelee ? 400 : 700) },
         angle: { min: 0, max: 360 },
-        scale: { start: isClash ? 1.5 : 1, end: 0 },
-        alpha: { start: 1, end: 0 },
+        scale: { start: isClash ? 1.5 : isMelee ? .52 : 1, end: 0 },
+        alpha: { start: isMelee ? .74 : 1, end: 0 },
         tint: sparkColor,
         blendMode: Phaser.BlendModes.ADD,
-        lifespan: { min: isPotato ? 160 : 300, max: isPotato ? 320 : (isClash ? 700 : 500) },
+        lifespan: { min: isMelee ? 125 : isPotato ? 160 : 300, max: isMelee ? 225 : isPotato ? 320 : isClash ? 700 : 500 },
         gravityY: isBlock ? 100 : 400,
         quantity: sparkCount,
         emitting: false,
@@ -437,10 +446,10 @@ export class BattleEffects {
 
     // 4. Energy Slash lines using Pooled Rectangles
     if (type === "melee" || isSuperMode || isClash) {
-      const slashCount = isClash ? 4 : isSuperMode ? 3 : 1;
+      const slashCount = isClash || isSuperMode ? 2 : 1;
       for (let i = 0; i < slashCount; i++) {
-        const slashLength = isClash ? 400 : isSuperMode ? 300 : 180;
-        const slashThick = isClash ? 25 : isSuperMode ? 15 : 8;
+        const slashLength = isClash || isSuperMode ? 110 : 60;
+        const slashThick = isClash || isSuperMode ? 8 : 4;
 
         const slash = this.borrowRect(x, y, slashLength, slashThick, 0xffffff);
         slash.setRotation(Phaser.Math.FloatBetween(0, Math.PI)).setDepth(22);
@@ -489,7 +498,7 @@ export class BattleEffects {
     }
 
     // 6. Debris & Spark Particles using Pooled Rectangles
-    const debrisCount = isPotato
+    const debrisCount = isMelee ? (isPotato ? 2 : 4) : isPotato
       ? (isClash ? 16 : isSuperMode ? 10 : isBeam ? 8 : isBlock ? 4 : 6)
       : (isClash ? 40 : isSuperMode ? 25 : isBeam ? 16 : isBlock ? 8 : 12);
 
@@ -537,50 +546,23 @@ export class BattleEffects {
       });
     }
 
-    // 7. Shockwave Rings using Pooled Circles with Stroke
-    if (isSuperMode || isBeam || isClash) {
-      const ringCount = isClash ? (isPotato ? 2 : 4) : isSuperMode ? (isPotato ? 2 : 3) : 1;
-      for (let r = 0; r < ringCount; r++) {
-        const ring = this.borrowCircle(x, y, 30 + r * 15);
-        ring.isFilled = false;
-        ring.setStrokeStyle(
-          isClash ? 8 : isSuperMode ? 6 : 4,
-          isClash ? 0xffffff : color
-        );
-        ring.setDepth(19);
-
-        this.runManagedTween({
-          targets: ring,
-          scale: isClash ? 10 + r * 3 : isSuperMode ? 8 + r * 2 : 5,
-          alpha: 0,
-          delay: r * (isClash ? 50 : 80),
-          duration: isClash ? 800 : isSuperMode ? 600 : 400,
-          ease: "Cubic.easeOut",
-          onComplete: () => this.circlePool.killAndHide(ring),
-        });
-      }
-
-      // Camera Shake & Screen Flash (Balanced via BattleCamera)
-      if (this.scene.battleCamera) {
-        if (isClash) {
-          this.scene.battleCamera.flash(400, 255, 255, 255, true);
-          this.scene.battleCamera.shake(700, 0.1);
-        } else if (isSuperMode) {
-          this.scene.battleCamera.flash(300, 255, 255, 255, true);
-          this.scene.battleCamera.shake(500, 0.08);
-        } else {
-          this.scene.battleCamera.flash(150, 255, 255, 255, true);
-          this.scene.battleCamera.shake(300, 0.05);
-        }
-      }
-    } else if (isBlock) {
-      if (this.scene.battleCamera) {
-        this.scene.battleCamera.shake(100, 0.01);
-      }
-    } else {
-      if (this.scene.battleCamera) {
-        this.scene.battleCamera.shake(150, 0.02);
-      }
+    // Actual beams and supers may leave a small ring at their contact point.
+    // Ordinary combo hits and clashes never paint arena-wide rings or flashes.
+    if (isSuperMode || isBeam) {
+      const ring = this.borrowCircle(x, y, 24);
+      ring.isFilled = false;
+      ring.setStrokeStyle(3, color).setDepth(19).setAlpha(.7);
+      this.runManagedTween({
+        targets: ring,
+        scale: isSuperMode ? 4 : 3,
+        alpha: 0,
+        duration: 250,
+        ease: "Cubic.easeOut",
+        onComplete: () => this.circlePool.killAndHide(ring),
+      });
+    }
+    if (this.scene.battleCamera && (isClash || isSuperMode || isBeam || isBlock)) {
+      this.scene.battleCamera.shake(isClash || isSuperMode ? 150 : 95, isClash || isSuperMode ? .015 : .009);
     }
   }
 
@@ -947,13 +929,12 @@ export class BattleEffects {
     isPlayer: boolean,
     slashColor: number | null,
     isComboFinisher: boolean,
-    damage: number,
     onComplete?: () => void
   ) {
     if (slashColor !== null) {
       this.createSwordSweepSlash(target.x, target.y + 60, isPlayer, slashColor, isComboFinisher ? 1.4 : 1.15);
     }
-    this.scene.createImpactEffect(target.x, target.y + 60, 0xffffff, "melee", damage);
+    // takeDamage() already renders the primary impact at this target.
 
     // Target hit flash
     this.scene.tweens.add({

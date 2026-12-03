@@ -84,7 +84,7 @@ test('save uses UI-selected powers and registers punch, kick and casting for all
   scene.state.loadCustomData({gi1:0,gi2:0,skin:0,hair:0,part_head:'vegeta',part_accessory:'straw_hat',color_torso_1:0x123456});
   scene.ui = {customSp1Id:'spiderman',customSp1Name:'Web Shooter',customSp2Id:'naruto',customSp2Name:'Rasenshuriken'};
   const registered = new Map();
-  scene.textures = {exists:key=>!key.endsWith('_ki')&&!key.endsWith('_genki'),get:key=>({key,customWardrobeArt:true,source:[{isCanvas:true}],has:()=>true})};
+  scene.textures = {exists:key=>['custom_999','custom_999_ssj','custom_999_ui'].includes(key),get:key=>({key,customWardrobeArt:true,source:[{isCanvas:true}],has:()=>true})};
   scene.anims = {exists:()=>false,create:config=>registered.set(config.key,config)};
   globalThis.window = {UTLW:{save(){}}};
   scene.saveAndEquipCharacter();
@@ -97,10 +97,15 @@ test('save uses UI-selected powers and registers punch, kick and casting for all
   assert.deepEqual(scene.generated,saved);
   for (const suffix of ['', '_ssj', '_ui']) {
     const base = 'custom_999'+suffix;
-    assert.deepEqual(registered.get(base+'_punch').frames,[{key:base,frame:'8'}]);
-    assert.deepEqual(registered.get(base+'_kick').frames,[{key:base,frame:'9'}]);
-    assert.deepEqual(registered.get(base+'_special').frames,[{key:base,frame:'8'}]);
-    assert.deepEqual(registered.get(base+'_charge').frames,[{key:base,frame:'11'}]);
+    const frames = action => registered.get(base + '_' + action).frames;
+    assert.deepEqual(frames('punch').map(({frame}) => frame), ['0','10','8','10','0']);
+    assert.deepEqual(frames('kick').map(({frame}) => frame), ['0','10','9','10','0']);
+    assert.deepEqual(frames('special').map(({frame}) => frame), ['8']);
+    assert.deepEqual(frames('charge').map(({frame}) => frame), ['11']);
+    for (const action of ['punch', 'kick', 'special']) {
+      assert.equal(registered.get(base + '_' + action).repeat, 0);
+      assert.ok(frames(action).every(({key, duration}) => key === base && duration > 0));
+    }
   }
   scene.state = new CreatorState();
   scene.loadInitialCustomData();
@@ -119,7 +124,7 @@ test('editing story loads its saved hero and preserves progression in one comple
   let saved=[];globalThis.window={UTLW:{save(){saved.push(structuredClone(gameState));}}};
   scene.loadInitialCustomData();assert.equal(scene.state.getEquippedHead(),'jotaro');assert.equal(scene.builderData.name,hero.name);
   scene.ui={customSp1Id:'goku',customSp1Name:'Kamehameha',customSp2Id:'goku',customSp2Name:'Genki Dama'};
-  scene.textures={exists:key=>!key.endsWith('_ki')&&!key.endsWith('_genki'),get:key=>({key,customWardrobeArt:true,has:()=>true})};
+  scene.textures={exists:key=>['custom_999','custom_999_ssj','custom_999_ui'].includes(key),get:key=>({key,customWardrobeArt:true,has:()=>true})};
   scene.anims={exists:()=>false,create(){}};
   scene.state.nextPart('head',partOptions.head);scene.saveAndEquipCharacter();
   assert.equal(saved.length,1);

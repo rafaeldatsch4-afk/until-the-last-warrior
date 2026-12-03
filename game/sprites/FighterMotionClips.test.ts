@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import sharp from 'sharp';
+import { WALK_FRAME_COUNT } from './WalkCycle';
+import { getAttackSocket } from './CombatPoses';
+import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
+import { registerFighterAnimations } from './FighterAnimations';
+import { animIdToSuffix, animKeyToId } from '../systems/AnimKeyMap';
+
+const assetDir = new URL('../assets/fighter-motion/', import.meta.url);
+const atlasFiles = readdirSync(assetDir).filter(file => file.endsWith('.json'));
+const allFrames = [...new Set(Object.values(FIGHTER_MOTION_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame)))];
+
+test('every new atlas contains all configured frames on the same logical 192 by 128 canvas', async () => {
+  assert.ok(atlasFiles.length > 0);
+  await Promise.all(atlasFiles.map(async file => {
+    const atlas = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    const png = new URL(atlas.meta.image, assetDir);
+    const { width, height, hasAlpha } = await sharp(readFileSync(png)).metadata();
+    assert.ok(hasAlpha);
+    assert.equal(atlas.walk.length, WALK_FRAME_COUNT);
+    assert.ok(atlas.walk.every(([back, front, ground]: number[]) =>
+      back > 0 && back <= front && front < 192 && ground >= 100 && ground < 128));
+    const extra = /^goku(?:_ssj|_ui)?\.json$/.test(file)
+      ? Object.values(FIGHTER_GENKI_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame))
+      : [];
+    for (const key of [...allFrames, ...extra]) {
+      const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
+      assert.deepEqual(sourceSize, { w: 192, h: 128 });
+      assert.equal(frame.w, spriteSourceSize.w);
+      assert.equal(frame.h, spriteSourceSize.h);
+      assert.ok(frame.x >= 0 && frame.x + frame.w <= width! && frame.y >= 0 && frame.y + frame.h <= height!);
+    }
+  }));
+});
+
+test('remastered attacks are finite and movement and sustained charge repeat', () => {
+  const atlas = JSON.parse(readFileSync(new URL('cyberninja.json', assetDir), 'utf8'));
+  const textures = new Map([
+    ['cyberninja', { key: 'cyberninja', has: (frame: string) => /^\d+$/.test(frame) }],
+    ['fighter-motion:cyberninja', { key: 'fighter-motion:cyberninja', has: (frame: string) => frame in atlas.frames }],
+  ]);
+  const animations = new Map<string, Phaser.Types.Animations.Animation>();
+  registerFighterAnimations({
+    textures: { exists: (key: string) => textures.has(key), get: (key: string) => textures.get(key) },
+    anims: {
+      exists: (key: string) => animations.has(key),
+      remove: (key: string) => animations.delete(key),
+      create: (animation: Phaser.Types.Animations.Animation) => animations.set(animation.key!, animation),
+    },
+  } as unknown as Parameters<typeof registerFighterAnimations>[0], 'cyberninja');
+  for (const action of ['walk', 'punch', 'kick', 'charge']) {
+    const animation = animations.get('cyberninja_' + action)!;
+    assert.equal(animation.frames?.length, action === 'walk' ? WALK_FRAME_COUNT : 6);
+    assert.equal(animation.repeat, action === 'walk' || action === 'charge' ? -1 : 0);
+  }
+  assert.equal(animations.get('cyberninja_special')!.repeat, 0);
+  assert.equal(animations.get('cyberninja_castrecovery')!.frames?.length, 2);
+});
+
+test('the special socket moves from the windup to the release and mirrors with the fighter', () => {
+  const texture = { key: 'fighter-motion:cyberninja', motionSockets: {
+    punch: [119, 81], windup: [91, 93], special: [122, 84],
+  } } as const;
+  const sprite = {
+    x: 100, y: 100, width: 192, height: 128, originX: 0.5, originY: 0.5,
+    scaleX: 2, scaleY: 2, flipX: false, flipY: false, rotation: 0, texture,
+  };
+  assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-1' } }), { x: 90, y: 158 });
+  assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-3' } }), { x: 152, y: 140 });
+  assert.deepEqual(getAttackSocket({ ...sprite, flipX: true, frame: { name: 'special-3' } }), { x: 48, y: 140 });
+});
+
+test('KI has a finite entry and exit, while the sustained loop never returns to preparation', () => {
+  const { chargestart, charge, chargerecovery } = FIGHTER_MOTION_CLIPS;
+  assert.deepEqual(chargestart.frames.map(([frame]) => frame), ['charge-0', 'charge-1']);
+  assert.equal(chargestart.repeat ?? 0, 0);
+  assert.equal(charge.repeat, -1);
+  assert.ok(!charge.yoyo);
+  assert.ok(charge.frames.every(([frame]) => Number(frame.split('-')[1]) >= 2));
+  assert.equal(chargerecovery.repeat ?? 0, 0);
+  for (let index = 0; index <= 5; index++) {
+    assert.equal(chargerecovery.frames[5 - index][0], 'charge-' + index);
+  }
+  assert.equal(chargerecovery.frames.at(-1)![0], 'charge-0');
+});
+
+test('KI phase IDs are appended without changing existing online animation IDs', () => {
+  assert.equal(animKeyToId('goku_charge'), 9);
+  assert.equal(animKeyToId('goku_genkirelease'), 17);
+  assert.equal(animKeyToId('goku_ssj_chargestart'), 18);
+  assert.equal(animKeyToId('goku_ui_chargerecovery'), 19);
+  assert.equal(animIdToSuffix(18), 'chargestart');
+  assert.equal(animIdToSuffix(19), 'chargerecovery');
+});
+
+test('fighter-specific strikes preserve preparation and total duration while varying impact', () => {
+  for (const action of ['punch', 'kick', 'attack']) {
+    const original = FIGHTER_MOTION_CLIPS[action];
+    const sum = (frames: typeof original.frames) => frames.reduce((n, [, duration]) => n + duration, 0);
+    const heavy = fighterMotionClip('madara_ssj', action, original);
+    const agile = fighterMotionClip('naruto', action, original);
+    for (const clip of [heavy, agile]) {
+      assert.equal(sum(clip.frames), sum(original.frames));
+      assert.deepEqual(clip.frames.slice(0, 3), original.frames.slice(0, 3));
+      assert.ok(clip.frames.every(([, ms]) => ms > 0));
+      assert.deepEqual(clip.frames.map(([name]) => name), original.frames.map(([name]) => name));
+    }
+    assert.ok(heavy.frames[3][1] > agile.frames[3][1]);
+  }
+});

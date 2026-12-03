@@ -31,7 +31,7 @@ export class VegetaFighter extends Fighter {
         duration: 100,
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("vegeta", transformLevel, "punch"));
+          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
           const hits = isComboFinisher ? 4 : 2;
           for (let i = 0; i < hits; i++) {
             bs.time.delayedCall(i * 100, () => {
@@ -56,7 +56,7 @@ export class VegetaFighter extends Fighter {
               x: startX,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("vegeta", transformLevel, "idle"));
+                bs.playFighterAnimation(attacker, transformLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -65,7 +65,7 @@ export class VegetaFighter extends Fighter {
       });
     } else {
       // Vegeta Ki: Continuous energy bullets (Lucora Gun)
-      attacker.play(bs.getAnimKey("vegeta", transformLevel, "punch"));
+      bs.playFighterAnimation(attacker, transformLevel, "punch");
       const blastCount = isComboFinisher ? 8 : 4;
       for (let i = 0; i < blastCount; i++) {
         bs.time.delayedCall(i * 50, () => {
@@ -124,7 +124,7 @@ export class VegetaFighter extends Fighter {
       }
       bs.time.delayedCall(blastCount * 50 + 200, () => {
         if (!bs.scene.isActive()) return;
-        attacker.play(bs.getAnimKey("vegeta", transformLevel, "idle"));
+        bs.playFighterAnimation(attacker, transformLevel, "idle");
         bs.setActionState(isPlayer, false);
       });
     }

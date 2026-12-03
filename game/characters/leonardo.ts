@@ -24,7 +24,7 @@ export class LeonardoFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      attacker.play(bs.getAnimKey("leonardo", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
       bs.tweens.add({
         targets: attacker,
         x: target.x + (attacker.x < target.x ? -40 : 40),
@@ -55,7 +55,7 @@ export class LeonardoFighter extends Fighter {
               x: startX,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("leonardo", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -63,7 +63,7 @@ export class LeonardoFighter extends Fighter {
         },
       });
     } else {
-      attacker.play(bs.getAnimKey("leonardo", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -97,7 +97,7 @@ export class LeonardoFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("leonardo", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
@@ -121,7 +121,7 @@ export class LeonardoFighter extends Fighter {
 
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
 
-    attacker.play(bs.getAnimKey("leonardo", transformLevel, "punch"));
+    bs.playFighterAnimation(attacker, transformLevel, "punch");
 
     // Quick dash past enemy
     bs.tweens.add({
@@ -146,7 +146,7 @@ export class LeonardoFighter extends Fighter {
           attacker.x = isPlayer
             ? Math.min(target.x - 150, target.x)
             : Math.max(target.x + 150, target.x);
-          attacker.play(bs.getAnimKey("leonardo", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.onSpecialComplete(isPlayer);
         });
       },
@@ -182,7 +182,7 @@ export class LeonardoFighter extends Fighter {
 
     bs.tweens.add({ targets: overlay, fillAlpha: 0.8, duration: 500 });
 
-    attacker.play(bs.getAnimKey("leonardo", transformLevel, "punch"));
+    bs.playFighterAnimation(attacker, transformLevel, "punch");
 
     let hits = 0;
     const slashInterval = bs.time.addEvent({
@@ -222,7 +222,7 @@ export class LeonardoFighter extends Fighter {
           const startPos = isPlayer ? bs.p1StartPos : bs.p2StartPos;
           attacker.x = startPos.x;
           attacker.y = startPos.y;
-          attacker.play(bs.getAnimKey("leonardo", transformLevel, "idle"));
+          bs.playFighterAnimation(attacker, transformLevel, "idle");
           bs.onSpecialComplete(isPlayer);
         },
       });

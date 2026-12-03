@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "start": "node dist/server.cjs",
     "lint": "tsc --noEmit",
-    "test": "tsx --test game/utils/*.test.ts game/systems/*.test.ts",
+    "test": "tsx --test game/utils/*.test.ts game/systems/*.test.ts game/sprites/*.test.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-utlw-rules --config firebase.emulator.json \"node --test tests/firestore.rules.test.mjs\"",
     "test:mobile": "node --import tsx --test tests/mobile-input.test.mjs",
     "test:creator": "node --import tsx --test tests/creator-persistence.test.mjs"

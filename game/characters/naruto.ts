@@ -27,7 +27,7 @@ export class NarutoFighter extends Fighter {
 
     if (attackType === "melee") {
       // Naruto Melee: Shadow Clone combo
-      attacker.play(bs.getAnimKey("naruto", transLevel, "punch"));
+      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
 
       // Spawn clone
       const clone = bs.add
@@ -70,7 +70,7 @@ export class NarutoFighter extends Fighter {
               x: startX,
               duration: 150,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("naruto", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });
@@ -79,7 +79,7 @@ export class NarutoFighter extends Fighter {
       });
     } else {
       // Naruto Ki: Rasengan thrust
-      attacker.play(bs.getAnimKey("naruto", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
 
       const hand = bs.getHandPosition(isPlayer);
       const rasengan = bs.add.circle(hand.x, hand.y, 15, 0x00ffff).setDepth(6);
@@ -122,7 +122,7 @@ export class NarutoFighter extends Fighter {
               x: startX,
               duration: 200,
               onComplete: () => {
-                attacker.play(bs.getAnimKey("naruto", transLevel, "idle"));
+                bs.playFighterAnimation(attacker, transLevel, "idle");
                 bs.setActionState(isPlayer, false);
               },
             });

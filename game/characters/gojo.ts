@@ -33,7 +33,7 @@ export class GojoFighter extends Fighter {
         if (!bs.scene.isActive()) return;
         attacker.setAlpha(1);
         attacker.x = target.x + (attacker.x < target.x ? -30 : 30);
-        attacker.play(bs.getAnimKey("gojo", transLevel, "punch"));
+        bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
 
         if (bs.soundManager) bs.soundManager.playPunchImpact(true);
         bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
@@ -53,13 +53,13 @@ export class GojoFighter extends Fighter {
             if (!bs.scene.isActive()) return;
             attacker.setAlpha(1);
             attacker.x = startX;
-            attacker.play(bs.getAnimKey("gojo", transLevel, "idle"));
+            bs.playFighterAnimation(attacker, transLevel, "idle");
             bs.setActionState(isPlayer, false);
           });
         });
       });
     } else {
-      attacker.play(bs.getAnimKey("gojo", transLevel, "punch"));
+      bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -88,7 +88,7 @@ export class GojoFighter extends Fighter {
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          attacker.play(bs.getAnimKey("gojo", transLevel, "idle"));
+          bs.playFighterAnimation(attacker, transLevel, "idle");
           bs.setActionState(isPlayer, false);
         });
       });
