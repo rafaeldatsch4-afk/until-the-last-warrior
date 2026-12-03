@@ -52,6 +52,7 @@ export default class BattleScene extends Phaser.Scene {
   private isMatchPaused: boolean = false;
   private lastSentState: string = "";
   private lastSentTime: number = 0;
+  private chargeParticleAt = new WeakMap<Phaser.GameObjects.Sprite, number>();
   private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
     animation: Phaser.Animations.Animation;
     flipX: boolean;
@@ -1482,17 +1483,18 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
 
-      // The remote animation is authoritative: defending is not charging.
-      // Reproduce only the visual effects here, without replacing network poses.
-      if (isOnlineMode(this.gameState.gameMode)) {
-        const remoteIsPlayer = this.localPlayerIndex === 2;
-        const remote = remoteIsPlayer ? this.player : this.enemy;
-        const key = remote.anims.currentAnim?.key ?? "";
-        if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
-          this.performContinuousCharge(remoteIsPlayer, 0, true);
-        } else {
-          this.stopContinuousCharge(remoteIsPlayer, true);
-        }
+    }
+
+    // Both host and guest must update the remote fighter independently of
+    // local P2 controls. Network poses remain authoritative.
+    if (isOnlineMode(this.gameState.gameMode)) {
+      const remoteIsPlayer = this.localPlayerIndex === 2;
+      const remote = remoteIsPlayer ? this.player : this.enemy;
+      const key = remote.anims.currentAnim?.key ?? "";
+      if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
+        this.performContinuousCharge(remoteIsPlayer, 0, true);
+      } else {
+        this.stopContinuousCharge(remoteIsPlayer, true);
       }
     }
   }
@@ -1809,7 +1811,10 @@ export default class BattleScene extends Phaser.Scene {
 
     // Ki Charge Particles Effect
     const sprite = isPlayer ? this.player : this.enemy;
-    if (Math.random() > 0.4) {
+    const interval = this.gameState.settings?.lowPerformanceMode ? 110 : 45;
+    const lastParticle = this.chargeParticleAt.get(sprite) ?? -Infinity;
+    if (this.time.now - lastParticle >= interval) {
+      this.chargeParticleAt.set(sprite, this.time.now);
       const px = sprite.x + Phaser.Math.Between(-55, 55);
       const py = sprite.y + 100 + Phaser.Math.Between(-15, 10);
       const size = Phaser.Math.Between(3, 7);
@@ -2078,6 +2083,13 @@ export default class BattleScene extends Phaser.Scene {
     const jumpScale = 3.6;
     const jumpHeight = -250; // Jump up (y decreases)
 
+    const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+    const playPhase = (phase: string) => {
+      const key = this.getSpriteAnimKey(player, level, phase);
+      if (this.anims.exists(key)) player.play(key);
+    };
+    playPhase("jump");
+
     if (isP) this.isP1Jumping = true;
     else this.isP2Jumping = true;
 
@@ -2096,7 +2108,8 @@ export default class BattleScene extends Phaser.Scene {
       onComplete: () => {
         if (!this.scene.isActive()) return;
 
-        // Fall Down
+        // The existing movement arc is retained; only the drawing changes.
+        if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("fall");
         this.tweens.add({
           targets: player,
           y: startY,
@@ -2108,6 +2121,7 @@ export default class BattleScene extends Phaser.Scene {
           onComplete: () => {
             if (isP) this.isP1Jumping = false;
             else this.isP2Jumping = false;
+            if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("land");
 
             // Landing dust
             this.createImpactEffect(player.x, startY + 80, 0xecf0f1, "block");
@@ -2139,7 +2153,7 @@ export default class BattleScene extends Phaser.Scene {
     const key = sprite.anims.currentAnim?.key ?? "";
     // Let stopContinuousCharge choose the exit drawing before idle replaces it.
     if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
-    return sprite.anims.isPlaying && (key.endsWith("_castrecovery") || key.endsWith("_chargerecovery"));
+    return sprite.anims.isPlaying && /_(castrecovery|chargerecovery|land|hit)$/.test(key);
   }
 
   private clearWalk(sprite: Phaser.GameObjects.Sprite, settle = false) {
@@ -5173,24 +5187,29 @@ export default class BattleScene extends Phaser.Scene {
 
       const isTargetActing = isP ? this.p1ActionActive : this.p2ActionActive;
       // Knockback / Shake effect
-      const originalX = isTargetActing
-        ? target.x
-        : isP
-          ? this.p1StartPos.x
-          : this.p2StartPos.x;
+      const originalX = target.x;
       // Push back further if not defending
       const knockbackDist = def ? 10 : 30;
-      const knockbackDir = isP ? -knockbackDist : knockbackDist;
+      const knockbackDir = target.x < attacker.x ? -knockbackDist : knockbackDist;
       const rotDir = isP ? -0.1 : 0.1;
 
       if (!isTargetActing) {
-        // Kill previous knockback tweens on the target to prevent weird stacking
+        // Do not teleport a fighter to its spawn position whenever hit.
         this.tweens.killTweensOf(target);
-        target.x = originalX; // Snap back before knocking back again to prevent drift
+        if (!def && dmg > 0) {
+          const hitAnim = this.getSpriteAnimKey(target, isP ? this.playerTransformLevel : this.enemyTransformLevel, "hit");
+          if (this.anims.exists(hitAnim)) target.play(hitAnim);
+        }
+        // A cancelled airborne tween must also restore the grounded scale.
+        const floor = isP ? this.p1StartPos.y : this.p2StartPos.y;
+        if (target.y < floor && !(isP ? this.isP1Jumping : this.isP2Jumping)) {
+          target.y = floor;
+          target.setScale(3 * Math.sign(target.scaleX || 1), 3);
+        }
 
         this.tweens.add({
           targets: target,
-          x: originalX + knockbackDir,
+          x: Phaser.Math.Clamp(originalX + knockbackDir, 50, 1950),
           rotation: def ? 0 : rotDir,
           yoyo: true,
           duration: def ? 50 : 100,

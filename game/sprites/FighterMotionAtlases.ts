@@ -4,12 +4,22 @@ import { motionTextureKey, type MotionSocketMap } from './FighterMotionClips';
 
 import { createAtlasWalkCycle, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
 
-const images = import.meta.glob<string>('../assets/fighter-motion/*.png', {
+const originalImages = import.meta.glob<string>('../assets/fighter-motion/*.png', {
   eager: true, query: '?url', import: 'default',
 });
-const atlases = import.meta.glob<MotionAtlas>('../assets/fighter-motion/*.json', {
+const originalAtlases = import.meta.glob<MotionAtlas>('../assets/fighter-motion/*.json', {
   eager: true, import: 'default',
 });
+const generatedImages = import.meta.glob<string>('../assets/fighter-motion-generated/*.png', {
+  eager: true, query: '?url', import: 'default',
+});
+const generatedAtlases = import.meta.glob<MotionAtlas>('../assets/fighter-motion-generated/*.json', {
+  eager: true, import: 'default',
+});
+const images = { ...originalImages, ...Object.fromEntries(Object.entries(generatedImages)
+  .map(([path, url]) => [path.replace('fighter-motion-generated/', 'fighter-motion/'), url])) };
+const atlases = { ...originalAtlases, ...Object.fromEntries(Object.entries(generatedAtlases)
+  .map(([path, atlas]) => [path.replace('fighter-motion-generated/', 'fighter-motion/'), atlas])) };
 
 type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[] };
 const atlasRoot = '../assets/fighter-motion/';

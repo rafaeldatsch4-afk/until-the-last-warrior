@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { WALK_FRAME_COUNT } from './WalkCycle';
+import { WALK_FRAME_COUNT, measureFootContact, createAtlasWalkCycle, advanceWalkCycle } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
-import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
 import { animIdToSuffix, animKeyToId } from '../systems/AnimKeyMap';
 
@@ -108,5 +108,97 @@ test('fighter-specific strikes preserve preparation and total duration while var
       assert.deepEqual(clip.frames.map(([name]) => name), original.frames.map(([name]) => name));
     }
     assert.ok(heavy.frames[3][1] > agile.frames[3][1]);
+  }
+});
+
+test('individual frame sockets override shared action anchors and mirror exactly', () => {
+  const atlas = JSON.parse(readFileSync(new URL('goku.json', assetDir), 'utf8'));
+  const texture = { key: 'fighter-motion:goku', motionSockets: atlas.motions };
+  const sprite = {
+    x: 100, y: 100, width: 192, height: 128, originX: .5, originY: .5,
+    scaleX: 2, scaleY: 2, flipX: false, flipY: false, rotation: 0, texture,
+  };
+  const first = getAttackSocket({ ...sprite, frame: { name: 'punch-0' } });
+  const impact = getAttackSocket({ ...sprite, frame: { name: 'punch-3' } });
+  const mirror = getAttackSocket({ ...sprite, flipX: true, frame: { name: 'punch-3' } });
+  assert.notDeepEqual(first, impact);
+  assert.equal(impact.x + mirror.x, 200);
+  assert.equal(impact.y, mirror.y);
+  for (const file of ['goku.json', 'gojo.json', 'vegeta_ui.json']) {
+    const data = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    for (const [name, point] of Object.entries(data.motions.frames) as [string, number[]][]) {
+      assert.ok(data.frames[name], file + ': ' + name);
+      assert.ok(point.length === 2 && point[0] >= 0 && point[0] < 192 && point[1] >= 0 && point[1] < 128);
+    }
+  }
+});
+
+test('airborne and impact clips terminate; new online IDs are appended', () => {
+  for (const action of ['jump', 'fall', 'land', 'hit', 'dash']) {
+    const clip = FIGHTER_AUXILIARY_CLIPS[action];
+    assert.equal(clip.repeat ?? 0, 0);
+    assert.ok(clip.frames.every(([, duration]) => duration > 0));
+  }
+  assert.equal(FIGHTER_AUXILIARY_CLIPS.idle.repeat, -1);
+  assert.equal(animKeyToId('goku_fall'), 20);
+  assert.equal(animKeyToId('goku_land'), 21);
+  assert.equal(animIdToSuffix(21), 'land');
+});
+
+test('generated auxiliary atlases include every new phase without changing source frame geometry', async () => {
+  const generated = new URL('../assets/fighter-motion-generated/', import.meta.url);
+  const keys = [...new Set(Object.values(FIGHTER_AUXILIARY_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame)))];
+  for (const file of atlasFiles) {
+    const original = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    const atlas = JSON.parse(readFileSync(new URL(file, generated), 'utf8'));
+    const png = readFileSync(new URL(atlas.meta.image, generated));
+    const { width, height, hasAlpha } = await sharp(png).metadata();
+    assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
+    const refined = new Set<string>(atlas.walkRefinement?.frames ?? []);
+    assert.deepEqual(atlas.motions, original.motions);
+    const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj'].includes(file.slice(0,-5));
+    if (atlas.walkRefinement) {
+      assert.ok(approved && atlas.walkRefinement.after <= atlas.walkRefinement.before);
+    }
+    for (const [key, frame] of Object.entries(original.frames)) {
+      if (!refined.has(key)) {
+        assert.deepEqual(atlas.frames[key], frame, file + ': source frame changed: ' + key);
+        if (key.startsWith('walk-')) {
+          const i = Number(key.slice(5));
+          assert.deepEqual(atlas.walk[i], original.walk[i]);
+        }
+        continue;
+      }
+      assert.ok(approved && /^walk-\d+$/.test(key));
+      const i = Number(key.slice(5));
+      const { frame:r, spriteSourceSize:t } = atlas.frames[key];
+      const pixels = await sharp(png).extract({left:r.x,top:r.y,width:r.w,height:r.h})
+        .ensureAlpha().extend({left:t.x,top:t.y,right:192-t.x-r.w,bottom:128-t.y-r.h,background:{r:0,g:0,b:0,alpha:0}})
+        .raw().toBuffer();
+      assert.deepEqual(measureFootContact(pixels,192,128), atlas.walk[i]);
+      assert.equal(atlas.walk[i][2], original.walk[i][2]);
+      assert.ok(Math.abs(atlas.walk[i][0]-original.walk[i][0]) <= 4);
+      assert.ok(Math.abs(atlas.walk[i][1]-original.walk[i][1]) <= 4);
+    }
+    const cycle = createAtlasWalkCycle(file.slice(0,-5), atlas.walk);
+    const [first,second] = cycle.strides;
+    let prev = advanceWalkCycle(cycle,0,0);
+    for (let d=.02;d<first+second;d+=.02) {
+      const q = advanceWalkCycle(cycle,0,d);
+      assert.ok(Math.abs(q.correction-prev.correction)<2.75,file+': generated walk snap');
+      prev=q;
+    }
+    for (const key of keys) {
+      const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
+      assert.deepEqual(sourceSize, { w: 192, h: 128 });
+      assert.ok(frame.x >= 0 && frame.y >= 0 && frame.x + frame.w <= width! && frame.y + frame.h <= height!);
+      assert.ok(spriteSourceSize.x >= 0 && spriteSourceSize.y >= 0 &&
+        spriteSourceSize.x + frame.w <= 192 && spriteSourceSize.y + frame.h <= 128);
+    }
+    const idleStart = atlas.frames['idle-0'].frame;
+    const peak = atlas.frames['idle-3'].frame;
+    const extract = (r: { x: number; y: number; w: number; h: number }) =>
+      sharp(png).extract({ left:r.x, top:r.y, width:r.w, height:r.h }).ensureAlpha().raw().toBuffer();
+    assert.notDeepEqual(await extract(idleStart), await extract(peak), file + ': breathing frames identical');
   }
 });

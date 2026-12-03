@@ -30,9 +30,9 @@ export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } 
   // Legacy procedural hands use the drawing grid (32px x shift, 32px y shift, scale 2).
   const motions = sprite.texture.motionSockets;
   const [action, index] = String(sprite.frame.name).split("-");
-  const motionPoint = action === "special"
+  const motionPoint = motions?.frames?.[String(sprite.frame.name)] ?? (action === "special"
     ? (Number(index) < 3 ? motions?.windup : motions?.special)
-    : motions?.punch;
+    : motions?.punch);
   const point: Point = motionPoint ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]

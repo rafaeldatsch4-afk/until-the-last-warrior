@@ -125,6 +125,14 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
     still(impact), between(impact, 0, .55), still(0),
   ];
   const plan: Record<string, Pose[]> = {
+    idle: [0, 1, 2, 3, 2, 1].map((frame, i) => ({
+      frame: texture.has(String(frame)) ? frame : 0,
+      stretch: [1, .995, .985, .98, .985, .995][i],
+    })),
+    jump: [still(0), { frame: 4, lean: 2 }, { frame: 9, lean: 1 }, { frame: 9 }],
+    fall: [{ frame: 9 }, { frame: 6, lean: -1 }, still(0)],
+    land: [{ frame: guard, stretch: .94 }, { frame: guard, stretch: .98 }, still(0)],
+    hit: [{ frame: 0, lean: -5 }, { frame: 10, lean: -3 }, still(0)],
     walk: Array.from({ length: WALK_FRAME_COUNT }, (_, index) => {
       const phase = index / WALK_FRAME_COUNT;
       const frame = 4 + Math.floor(phase * 4);
@@ -181,6 +189,10 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   sample.height = frameH;
   const sampleContext = sample.getContext("2d", { willReadFrequently: true });
   if (!context || !sampleContext) return;
+  if (density === 1) {
+    context.imageSmoothingEnabled = false;
+    sampleContext.imageSmoothingEnabled = false;
+  }
   // Use a separate logical-size sample for foot measurements. Pose guides and
   // pedestal offsets must not change just because display art has more pixels.
   const contactCanvas = density > 1 ? document.createElement("canvas") : null;

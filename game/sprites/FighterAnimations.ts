@@ -54,6 +54,12 @@ export function registerFighterAnimations(
     const defend = actionRange('defend') ?? [10, 10];
     const transform = actionRange('transform') ?? [0, 3];
     const dash = actionRange('dash') ?? [4, 7];
+    // Preserve the original artwork for missing auxiliary motions, rather
+    // than allocating a second large canvas for every fighter at preload.
+    createTimedAnimation(`${baseKey}_jump`, tex, [[0, 55], [4, 65], [9, 75], [9, 80]]);
+    createTimedAnimation(`${baseKey}_fall`, tex, [[9, 65], [6, 65], [0, 65]]);
+    createTimedAnimation(`${baseKey}_land`, tex, [[defend[0], 35], [0, 50]]);
+    createTimedAnimation(`${baseKey}_hit`, tex, [[10, 35], [0, 65]]);
     createAnim(`${baseKey}_defend`, texKey, defend[0], defend[1], 10, -1);
     createAnim(`${baseKey}_transform`, texKey, transform[0], transform[1], actionRange('transform') ? 10 : 24, -1);
     createAnim(`${baseKey}_dash`, texKey, dash[0], dash[1], 20, 0);
@@ -80,14 +86,15 @@ export function registerFighterAnimations(
 
     const clips = {
       ...FIGHTER_MOTION_CLIPS,
-      ...FIGHTER_AUXILIARY_CLIPS,
       ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
     };
-    for (const [action, definition] of Object.entries(clips)) {
+    for (const [action, definition] of Object.entries({ ...clips, ...FIGHTER_AUXILIARY_CLIPS })) {
       if (preview && action === "idle") continue; // Use the native high-resolution wardrobe drawing.
       const clip = fighterMotionClip(texKey, action, definition);
-      if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
-      createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);
+      const definitionToUse = clip.frames.every(([frame]) => atlas.has(frame))
+        ? clip : action === "idle" ? clips.idle : undefined;
+      if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
+      createTimedAnimation(`${baseKey}_${action}`, atlas, definitionToUse.frames, definitionToUse.repeat, definitionToUse.yoyo);
     }
   };
 
