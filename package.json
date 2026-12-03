@@ -14,7 +14,7 @@
     "test:rules": "firebase emulators:exec --only firestore --project demo-utlw-rules --config firebase.emulator.json \"node --test tests/firestore.rules.test.mjs\"",
     "test:mobile": "node --import tsx --test tests/mobile-input.test.mjs",
     "test:creator": "node --import tsx --test tests/creator-persistence.test.mjs",
-    "generate:motion": "node scripts/generate-auxiliary-motion.mjs",
+    "generate:motion": "node --import tsx scripts/generate-auxiliary-motion.mjs",
     "predev": "npm run generate:motion",
     "prebuild": "npm run generate:motion",
     "pretest": "npm run generate:motion"
