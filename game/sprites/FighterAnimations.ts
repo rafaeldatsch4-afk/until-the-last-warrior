@@ -2,10 +2,15 @@ import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
 import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey } from "./FighterMotionClips";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
+import { previewMotionResolution } from "../creator/PreviewResolution";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
-export function registerFighterAnimations(scene: AnimationScene, key: string) {
+export function registerFighterAnimations(
+  scene: AnimationScene,
+  key: string,
+  preview?: { transformed: boolean; motion: boolean },
+) {
   const createTimedAnimation = (
     key: string,
     texture: Phaser.Textures.Texture,
@@ -33,7 +38,8 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
     const pose = getCombatPose(tex);
     const specialFrame = pose?.special ?? 8;
 
-    createAnim(`${baseKey}_idle`, texKey, 0, 3, 10);
+    createAnim(`${baseKey}_idle`, texKey, 0, 3, preview ? 7 : 10);
+    if (preview && !preview.motion) return;
     createAnim(`${baseKey}_walk`, texKey, 4, 7, 12);
     createTimedAnimation(`${baseKey}_punch`, tex, [[0, 24], [10, 55], [8, 48], [10, 36], [0, 40]]);
     createTimedAnimation(`${baseKey}_kick`, tex, [[0, 30], [10, 57], [9, 51], [10, 36], [0, 40]]);
@@ -67,7 +73,9 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
     const rasterKey = motionTextureKey(texKey);
     const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
       : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
-        : createRasterMotionAtlas(scene, tex);
+        : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
+          (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
+        ) : 1);
     if (!atlas) return;
 
     const clips = {
@@ -76,12 +84,18 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
       ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
     };
     for (const [action, definition] of Object.entries(clips)) {
+      if (preview && action === "idle") continue; // Use the native high-resolution wardrobe drawing.
       const clip = fighterMotionClip(texKey, action, definition);
       if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);
     }
   };
 
+  if (preview) {
+    const active = key + (preview.transformed ? "_ssj" : "");
+    createAllForTex(active, active);
+    return;
+  }
   createAllForTex(key, key);
   createAllForTex(`${key}_ssj`, `${key}_ssj`);
 

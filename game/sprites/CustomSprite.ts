@@ -78,11 +78,18 @@ function buildCustomSprite(
         customMotionSword: colors.part_accessory === 'sword',
       });
       const resolution=(tex as Phaser.Textures.Texture & {customArtResolution:number}).customArtResolution;
+      if (key === "custom_preview") Object.assign(tex, { previewResolution: resolution });
       tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       for(let i=0;i<CUSTOM_FRAME.count;i++) {
         const r=customFrameRegion(i,resolution);
-        const frame=tex.add(String(i),0,r.x,r.y,r.width,r.height);
-        frame.setUVs(r.width,r.height,r.u0,r.v0,r.u1,r.v1);
+        if (key === "custom_preview") {
+          // Keep physical frame bounds in the editor so Canvas and WebGL both
+          // sample every painted texel. CreatorPreview compensates the scale.
+          tex.add(String(i), 0, r.x, r.y, r.width * resolution, r.height * resolution);
+        } else {
+          const frame=tex.add(String(i),0,r.x,r.y,r.width,r.height);
+          frame.setUVs(r.width,r.height,r.u0,r.v0,r.u1,r.v1);
+        }
       }
     }
     return {torsoBounds:{minX:43,minY:35,w:11,h:12}};
