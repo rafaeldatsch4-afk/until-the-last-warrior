@@ -4,6 +4,7 @@ export interface WalkCycle {
   contacts: readonly FootContact[];
   strides: readonly [number, number];
   wheeled: boolean;
+  frameOffset: number;
   steps: readonly [WalkStep, WalkStep];
 }
 
@@ -51,7 +52,22 @@ export function measureFootContact(
   return [width / 2, width / 2, WALK_GROUND_Y];
 }
 
-export function createWalkCycle(contacts: readonly FootContact[], wheeled = false): WalkCycle {
+// These atlas-specific touchdown offsets were selected from the measured
+// sole trajectories. A rotation preserves every drawing and its cyclic order.
+const ATLAS_TOUCHDOWN: Readonly<Record<string, number>> = {
+  frieren_ssj: 2, gojo: 5, gojo_ssj: 3, goku_ui: 17,
+  itachi_ssj: 17, jotaro_ssj: 8, leonardo: 5, madara: 5,
+  madara_ssj: 17, minipekka: 7, minipekka_ssj: 17,
+  naruto_ssj: 2, naruto_ui: 17, static_ssj: 3,
+};
+
+export function createAtlasWalkCycle(fighter: string, contacts: readonly FootContact[]): WalkCycle {
+  return createWalkCycle(contacts, fighter === 'optimus_ssj', ATLAS_TOUCHDOWN[fighter] ?? 0);
+}
+
+export function createWalkCycle(source: readonly FootContact[], wheeled = false, startFrame = 0): WalkCycle {
+  const frameOffset = ((startFrame % source.length) + source.length) % source.length;
+  const contacts = frameOffset ? [...source.slice(frameOffset), ...source.slice(0, frameOffset)] : source;
   const half = contacts.length / 2;
   const buildStep = (start: number, next: number) => {
     const plant = contacts[start][1];
@@ -98,7 +114,7 @@ export function createWalkCycle(contacts: readonly FootContact[], wheeled = fals
   };
   const first = buildStep(0, half);
   const second = buildStep(half, 0);
-  return { contacts, strides: [first.stride, second.stride], steps: [first.step, second.step], wheeled };
+  return { contacts, strides: [first.stride, second.stride], steps: [first.step, second.step], wheeled, frameOffset };
 }
 
 function stepCorrection(step: WalkStep, index: number, travel: number, stride: number) {
@@ -157,7 +173,8 @@ export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: n
 
   if (cycle.wheeled) {
     const index = start + Math.min(half - 1, Math.floor(travel / stride * half));
-    return { position, index, ground: cycle.contacts[index][2], correction: 0, shadow: soleMidpoint(cycle.contacts[index]) };
+    return { position, index, frameIndex: (index + cycle.frameOffset) % cycle.contacts.length,
+      ground: cycle.contacts[index][2], correction: 0, shadow: soleMidpoint(cycle.contacts[index]) };
   }
 
   const { left, right, blend, phase, correction, leftCorrection, rightCorrection } =
@@ -169,7 +186,8 @@ export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: n
   const shadowRight = soleMidpoint(cycle.contacts[(start + right) % cycle.contacts.length]) + rightCorrection;
 
   return {
-    position, index, ground: cycle.contacts[index][2], correction,
+    position, index, frameIndex: (index + cycle.frameOffset) % cycle.contacts.length,
+    ground: cycle.contacts[index][2], correction,
     shadow: shadowLeft + (shadowRight - shadowLeft) * blend,
   };
 }
