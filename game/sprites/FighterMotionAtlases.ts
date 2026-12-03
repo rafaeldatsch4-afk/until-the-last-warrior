@@ -2,7 +2,7 @@
 import Phaser from 'phaser';
 import { motionTextureKey, type MotionSocketMap } from './FighterMotionClips';
 
-import { createWalkCycle, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
+import { createAtlasWalkCycle, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
 
 const images = import.meta.glob<string>('../assets/fighter-motion/*.png', {
   eager: true, query: '?url', import: 'default',
@@ -34,7 +34,7 @@ export function registerFighterMotionSockets(scene: Pick<Phaser.Scene, 'textures
       texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       Object.assign(texture, { motionSockets: atlas.motions });
       if (atlas.walk?.length === WALK_FRAME_COUNT) {
-        Object.assign(texture, { walkCycle: createWalkCycle(atlas.walk, fighter === 'optimus_ssj') });
+        Object.assign(texture, { walkCycle: createAtlasWalkCycle(fighter, atlas.walk) });
       }
     }
   }
