@@ -100,7 +100,8 @@ test('all generated walk atlases retain continuous handoffs and bounded torso co
       previous = sample;
       if (!cycle.wheeled) {
         const step = cycle.steps[distance >= first ? 1 : 0];
-        const error = step.supports[sample.index % (WALK_FRAME_COUNT / 2)]
+        const localIndex = sample.index - (distance >= first ? cycle.steps[0].centers.length : 0);
+        const error = step.supports[localIndex]
           + distance - (distance >= first ? first : 0) + sample.correction - step.plant;
         sum += error ** 2;
         count++;
@@ -115,8 +116,8 @@ test('all generated walk atlases retain continuous handoffs and bounded torso co
     if (count) errors.set(file, Math.sqrt(sum / count));
   }
   // This is a regression floor, not visual approval of the remaining atlas art.
-  assert.ok([...errors.values()].filter(error => error < 1.4).length >= 31);
-  assert.ok(errors.get('itachi_ssj.json')! < 2.0);
+  assert.ok([...errors.values()].filter(error => error < 1.4).length >= 34);
+  assert.ok(errors.get('itachi_ssj.json')! < 1.6);
   assert.ok(errors.get('optimus.json')! < 1.2);
   assert.ok(errors.get('madara_ssj.json')! < 4.2);
 });
