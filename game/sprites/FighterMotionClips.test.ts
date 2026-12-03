@@ -6,6 +6,7 @@ import { WALK_FRAME_COUNT } from './WalkCycle';
 import { getAttackSocket } from './CombatPoses';
 import { FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
+import { animIdToSuffix, animKeyToId } from '../systems/AnimKeyMap';
 
 const assetDir = new URL('../assets/fighter-motion/', import.meta.url);
 const atlasFiles = readdirSync(assetDir).filter(file => file.endsWith('.json'));
@@ -69,4 +70,27 @@ test('the special socket moves from the windup to the release and mirrors with t
   assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-1' } }), { x: 90, y: 158 });
   assert.deepEqual(getAttackSocket({ ...sprite, frame: { name: 'special-3' } }), { x: 152, y: 140 });
   assert.deepEqual(getAttackSocket({ ...sprite, flipX: true, frame: { name: 'special-3' } }), { x: 48, y: 140 });
+});
+
+test('KI has a finite entry and exit, while the sustained loop never returns to preparation', () => {
+  const { chargestart, charge, chargerecovery } = FIGHTER_MOTION_CLIPS;
+  assert.deepEqual(chargestart.frames.map(([frame]) => frame), ['charge-0', 'charge-1']);
+  assert.equal(chargestart.repeat ?? 0, 0);
+  assert.equal(charge.repeat, -1);
+  assert.ok(!charge.yoyo);
+  assert.ok(charge.frames.every(([frame]) => Number(frame.split('-')[1]) >= 2));
+  assert.equal(chargerecovery.repeat ?? 0, 0);
+  for (let index = 0; index <= 5; index++) {
+    assert.equal(chargerecovery.frames[5 - index][0], 'charge-' + index);
+  }
+  assert.equal(chargerecovery.frames.at(-1)![0], 'charge-0');
+});
+
+test('KI phase IDs are appended without changing existing online animation IDs', () => {
+  assert.equal(animKeyToId('goku_charge'), 9);
+  assert.equal(animKeyToId('goku_genkirelease'), 17);
+  assert.equal(animKeyToId('goku_ssj_chargestart'), 18);
+  assert.equal(animKeyToId('goku_ui_chargerecovery'), 19);
+  assert.equal(animIdToSuffix(18), 'chargestart');
+  assert.equal(animIdToSuffix(19), 'chargerecovery');
 });
