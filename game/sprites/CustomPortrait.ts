@@ -53,9 +53,12 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
 
   // Feather only the last neck pixels into the torso; never fade the jaw or eyes.
   ctx.save();ctx.globalCompositeOperation='destination-out';
-  const neckFade=ctx.createLinearGradient(0,67,0,69);
+  const overlap = !modularFit && id !== 'spiderman' && id !== 'chapolim';
+  const neckFade = !modularFit && id === 'goku'
+    ? ctx.createLinearGradient(neckX - 3, 68.4, neckX - 4.8, 71.5)
+    : ctx.createLinearGradient(0, overlap ? 68.6 : 67, 0, overlap ? 71.2 : 69);
   neckFade.addColorStop(0,'rgba(0,0,0,0)');neckFade.addColorStop(1,'rgba(0,0,0,1)');
-  ctx.fillStyle=neckFade;ctx.fillRect(78,67,40,7);ctx.restore();
+  ctx.fillStyle=neckFade;ctx.fillRect(78,overlap ? 58 : 67,40,overlap ? 18 : 7);ctx.restore();
   ctx.translate(neckX-HEAD_ANCHORS.neck[0],0);
   if (accessory === 'straw_hat') {
     // Hair above the crown's base would poke through the hat; the rest frames the face.

@@ -1,15 +1,16 @@
 // Build-time auxiliary frames from the existing, reviewed motion artwork.
 // Source atlas PNGs/JSON remain unchanged. No additional runtime canvas per fighter.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
 const out = new URL('../game/assets/fighter-motion-generated/', import.meta.url);
 const W = 192, H = 128;
-const walkReview = new Set(['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj']);
+const walkReview = new Set(['jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj']);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-function walkScore(fighter, contacts) {
-  const cycle = createAtlasWalkCycle(fighter, contacts);
+function walkScore(fighter, contacts, smooth = false) {
+  const cycle = createAtlasWalkCycle(fighter, contacts, smooth);
   const [first, second] = cycle.strides;
   let sum = 0, count = 0, jump = 0, previous = advanceWalkCycle(cycle, 0, 0);
   for (let d = .02; d < first + second; d += .02) {
@@ -97,7 +98,42 @@ for (const file of files) {
       parts.push({ key, w, h, x0, y0, pixels: trimmed });
   }
   const fighter = file.slice(0, -5);
-  if (walkReview.has(fighter)) {
+  if (fighter === 'madara_ssj') {
+    // Calibrated on the actual planted soles after the existing walk pass.
+    // Blend over the shins so the armor and sword stay in their original positions.
+    const offsets = [-2, -6, -5, -6, -12, 12, 4, 8, 0, -4, -7, -10, -12, 12, 0, -1, 2, 0];
+    const baseline = walkScore(fighter, atlas.walk);
+    const frames = [];
+    atlas.walk = atlas.walk.map((contact, index) => {
+      const delta = offsets[index];
+      if (!delta) return contact;
+      const key = 'walk-' + index;
+      const original = cell(key);
+      const pixels = Buffer.from(original);
+      for (let y = contact[2] - 28; y < H; y++) {
+        const t = Math.min(1, (y - contact[2] + 28) / 24);
+        const shift = Math.round(delta * t * t * (3 - 2 * t));
+        if (!shift) continue;
+        const row = y * W * 4;
+        pixels.fill(0, row, row + W * 4);
+        for (let x = 0; x < W; x++) {
+          if (x + shift < 0 || x + shift >= W) {
+            if (original[row + x * 4 + 3]) throw Error(key + ': clipped boot');
+            continue;
+          }
+          original.copy(pixels, row + (x + shift) * 4, row + x * 4, row + x * 4 + 4);
+        }
+      }
+      frames.push(key);
+      packCell(key, pixels);
+      return measureFootContact(pixels, W, H);
+    });
+    atlas.smoothWalk = true;
+    const score = walkScore(fighter, atlas.walk, atlas.smoothWalk);
+    if (score.rms >= 1.4 || score.jump >= 0.25) throw Error('Madara walk regressed: ' + JSON.stringify({ rms: score.rms, jump: score.jump }));
+    atlas.walkRefinement = { before: baseline.rms, after: score.rms, frames };
+    console.log(fighter + ' foot RMS: ' + baseline.rms.toFixed(3) + ' -> ' + score.rms.toFixed(3) + ', maximum 0.02 px sample jump: ' + score.jump.toFixed(3));
+  } else if (walkReview.has(fighter)) {
     const baseline = walkScore(fighter, atlas.walk);
     let best = { rms: baseline.rms, contacts: atlas.walk, modified: new Map() };
     // Only move the lowest pixels; sword, cape, armor and torso stay unchanged.
@@ -167,7 +203,7 @@ for (const file of files) {
     p.pixels.copy(output, ((p.y+row)*width+p.x)*4, row*p.w*4, (row+1)*p.w*4);
   }
   if (atlas.meta.size) atlas.meta.size = { w:width, h:height };
-  await sharp(output,{raw:{width,height,channels:4}}).png().toFile(new URL(atlas.meta.image,out).pathname);
+  await sharp(output,{raw:{width,height,channels:4}}).png().toFile(fileURLToPath(new URL(atlas.meta.image,out)));
   await writeFile(new URL(file,out), JSON.stringify(atlas)+'\n');
 }
 console.log('Generated auxiliary motion for '+files.length+' atlases.');

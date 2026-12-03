@@ -12,6 +12,7 @@ interface WalkStep {
   plant: number;
   supports: number[];
   centers: number[];
+  trackingOnly: boolean;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -67,12 +68,12 @@ const ATLAS_STEP_SPLIT: Readonly<Record<string, number>> = {
   minipekka_ssj: 11, thukuna: 11,
 };
 
-export function createAtlasWalkCycle(fighter: string, contacts: readonly FootContact[]): WalkCycle {
+export function createAtlasWalkCycle(fighter: string, contacts: readonly FootContact[], smooth = false): WalkCycle {
   return createWalkCycle(contacts, fighter === 'optimus_ssj',
-    ATLAS_TOUCHDOWN[fighter] ?? 0, ATLAS_STEP_SPLIT[fighter] ?? contacts.length / 2);
+    ATLAS_TOUCHDOWN[fighter] ?? 0, ATLAS_STEP_SPLIT[fighter] ?? contacts.length / 2, smooth);
 }
 
-export function createWalkCycle(source: readonly FootContact[], wheeled = false, startFrame = 0, split = source.length / 2): WalkCycle {
+export function createWalkCycle(source: readonly FootContact[], wheeled = false, startFrame = 0, split = source.length / 2, trackingOnly = false): WalkCycle {
   const frameOffset = ((startFrame % source.length) + source.length) % source.length;
   const contacts = frameOffset ? [...source.slice(frameOffset), ...source.slice(0, frameOffset)] : source;
   const buildStep = (start: number, next: number, half: number) => {
@@ -92,7 +93,7 @@ export function createWalkCycle(source: readonly FootContact[], wheeled = false,
           : clamp(plant - support - nominal, -spacing * timingWindow, spacing * timingWindow);
         centers.push(nominal + adjustment);
       }
-      return { stride, step: { plant, supports, centers } };
+      return { stride, step: { plant, supports, centers, trackingOnly } };
     };
 
     const baseline = candidate(nominalStride, .3);
@@ -149,7 +150,7 @@ function sampleWalkStep(step: WalkStep, travel: number, stride: number) {
   // Keep the sub-frame foot lock where the art agrees; regularize noisy sole
   // measurements so that the whole torso doesn't snap at a drawing change.
   const lock = stepCorrection(step, phase, travel, stride);
-  const correction = tracking + clamp(lock - tracking, -1.25, 1.25);
+  const correction = step.trackingOnly ? tracking : tracking + clamp(lock - tracking, -1.25, 1.25);
 
   return { left, right, blend, phase, correction, leftCorrection, rightCorrection };
 }

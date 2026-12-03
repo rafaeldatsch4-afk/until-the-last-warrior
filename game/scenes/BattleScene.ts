@@ -503,12 +503,15 @@ export default class BattleScene extends Phaser.Scene {
 
           const opponentData = this.localPlayerIndex === 1 ? this.enemyData : this.playerData;
           const animSuffix = animIdToSuffix(s_anim_id);
+          // The network level increments when the move starts. Its anticipation
+          // cels still belong to the old form until the sender switches to idle.
+          const animationLevel = animSuffix === "transform" ? Math.max(0, s_transformLevel - 1) : s_transformLevel;
           const castPhase = animSuffix === "castwindup" ? "windup"
             : animSuffix === "castrelease" ? "release"
             : animSuffix === "castrecovery" ? "recovery" : undefined;
           const fullAnimKey = castPhase
             ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
-            : this.getAnimKey(opponentData.key, s_transformLevel, animSuffix);
+            : this.getAnimKey(opponentData.key, animationLevel, animSuffix);
 
           if (
             target.anims &&

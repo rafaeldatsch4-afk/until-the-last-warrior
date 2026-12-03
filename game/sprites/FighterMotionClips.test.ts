@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { WALK_FRAME_COUNT, measureFootContact, createAtlasWalkCycle, advanceWalkCycle } from './WalkCycle';
+import guardianHands from './guardian-hands.json';
 import { getAttackSocket } from './CombatPoses';
 import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip } from './FighterMotionClips';
 import { registerFighterAnimations } from './FighterAnimations';
@@ -177,16 +178,31 @@ test('generated auxiliary atlases include every new phase without changing sourc
         .raw().toBuffer();
       assert.deepEqual(measureFootContact(pixels,192,128), atlas.walk[i]);
       assert.equal(atlas.walk[i][2], original.walk[i][2]);
-      assert.ok(Math.abs(atlas.walk[i][0]-original.walk[i][0]) <= 4);
-      assert.ok(Math.abs(atlas.walk[i][1]-original.walk[i][1]) <= 4);
+      const maxBootShift = atlas.smoothWalk ? 13 : 4;
+      assert.ok(Math.abs(atlas.walk[i][0]-original.walk[i][0]) <= maxBootShift);
+      assert.ok(Math.abs(atlas.walk[i][1]-original.walk[i][1]) <= maxBootShift);
     }
-    const cycle = createAtlasWalkCycle(file.slice(0,-5), atlas.walk);
+    const cycle = createAtlasWalkCycle(file.slice(0,-5), atlas.walk, atlas.smoothWalk);
     const [first,second] = cycle.strides;
     let prev = advanceWalkCycle(cycle,0,0);
+    let squared = 0, samples = 0;
     for (let d=.02;d<first+second;d+=.02) {
       const q = advanceWalkCycle(cycle,0,d);
-      assert.ok(Math.abs(q.correction-prev.correction)<2.75,file+': generated walk snap');
+      const step = cycle.steps[d >= first ? 1 : 0];
+      const support = step.supports[q.index - (d >= first ? cycle.steps[0].centers.length : 0)];
+      squared += (support + d - (d >= first ? first : 0) + q.correction - step.plant) ** 2;
+      samples++;
+      assert.ok(Math.abs(q.correction-prev.correction) < (atlas.smoothWalk ? .25 : 2.75), file + ': generated walk snap');
       prev=q;
+    }
+    if (file === 'madara_ssj.json') {
+      assert.ok(atlas.smoothWalk);
+      assert.ok(Math.sqrt(squared / samples) < 1.4);
+      for (const boundary of [first, first + second]) {
+        const before = advanceWalkCycle(cycle, 0, boundary - .001);
+        const after = advanceWalkCycle(cycle, 0, boundary);
+        assert.ok(Math.abs(before.correction - after.correction) < .01, 'walk seam');
+      }
     }
     for (const key of keys) {
       const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
@@ -200,5 +216,19 @@ test('generated auxiliary atlases include every new phase without changing sourc
     const extract = (r: { x: number; y: number; w: number; h: number }) =>
       sharp(png).extract({ left:r.x, top:r.y, width:r.w, height:r.h }).ensureAlpha().raw().toBuffer();
     assert.notDeepEqual(await extract(idleStart), await extract(peak), file + ': breathing frames identical');
+  }
+});
+
+test('guardian hand annotations land on opaque artwork in all 28 source cels', async () => {
+  for (const [fighter, points] of Object.entries(guardianHands)) {
+    assert.equal(points.length, 28);
+    const { data, info } = await sharp(readFileSync(new URL('../assets/roster/' + fighter + '-v1.png', import.meta.url)))
+      .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    for (const [[x, y], index] of points.map((point, index) => [point, index] as const)) {
+      assert.ok(x >= 0 && x < 192 && y >= 0 && y < 128);
+      const px = index % 12 * 192 + x;
+      const py = Math.floor(index / 12) * 128 + y;
+      assert.ok(data[(py * info.width + px) * 4 + 3] >= 140, fighter + ' ' + index);
+    }
   }
 });

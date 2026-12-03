@@ -235,24 +235,31 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   const tails = tailsId ? tint(scene, 'accessory-' + tailsId + '_tails',
     tailsId === 'scarf' ? { primary: data.color_acc_1 ?? data.gi2 } : { secondary: data.color_acc_1 ?? data.gi2 }) : null;
   const portrait = buildCustomPortrait(data, texture, (name, palette) => tint(scene, name, palette), resolution, 98, 1, false);
+  const idleNeck = [
+    posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.neck[0], 0) / 4,
+    posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.neck[1], 0) / 4,
+  ];
+  const idleHeadWidth = posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.headWidth, 0) / 4;
+  const neckInset = ['spiderman', 'chapolim'].includes(data.part_head ?? '') ? 0 : .8;
   const cellW = layers[0].width / 4, cellH = layers[0].height / 4;
   for (let f = 0; f < CUSTOM_FRAME.count; f++) {
     const A = posedAnchors[f], state = tailState(f), dash = f >= CUSTOM_DASH_FRAMES[0];
     const punch = f === 8, defend = f === 10, charge = f === 11, kick = f === 9, walk = f >= 4 && f <= 7;
     // The portrait head is scaled to this pose's head and its chin seated on the body's.
-    const k = A.headWidth / PORTRAIT_HEAD_WIDTH;
-    const toHead = () => { ctx.translate(A.neck[0], A.neck[1]); ctx.scale(k, k); ctx.translate(-PORTRAIT_CHIN[0], -PORTRAIT_CHIN[1]); };
+    const neck = f < 4 ? idleNeck : A.neck;
+    const k = (f < 4 ? idleHeadWidth : A.headWidth) / PORTRAIT_HEAD_WIDTH;
+    const toHead = () => { ctx.translate(neck[0], neck[1] + neckInset); ctx.scale(k, k); ctx.translate(-PORTRAIT_CHIN[0], -PORTRAIT_CHIN[1]); };
     ctx.save(); ctx.translate(f % 4 * 192, Math.floor(f / 4) * 128);
     // Nothing of a pose may spill into its neighbours.
     ctx.beginPath(); ctx.rect(0, 0, 192, 128); ctx.clip();
     if (accessory && accessoryId === 'cape') {
       const width = 40, height = width * accessory.height / accessory.width;
-      ctx.save(); ctx.translate(A.neck[0] - 1, A.neck[1] + 3);
+      ctx.save(); ctx.translate(neck[0] - 1, neck[1] + 3);
       ctx.rotate(dash ? .3 : walk ? .05 : punch ? -.08 : kick ? .1 : defend ? -.12 : charge ? .14 : 0);
       ctx.drawImage(accessory, -width / 2, 0, width, height); ctx.restore();
     }
     // The scarf wraps the neck just under the chin (the anchor), not the chest below it.
-    const collar = [A.neck[0] + 1 - 6.5, A.neck[1] - 3, 13, 13 * 126 / 221] as const;
+    const collar = [neck[0] + 1 - 6.5, neck[1] - 3, 13, 13 * 126 / 221] as const;
     if (accessory && accessoryId === 'scarf') {
       drawTails(ctx, tails, 'scarf', state, collar[0] + collar[2] * RING.scarf.knot[0], collar[1] + collar[3] * RING.scarf.knot[1], SCARF_TAIL_SWING[state], .9);
       drawRing(ctx, accessory, collar, RING.scarf, 'back');
@@ -267,7 +274,9 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
       ctx.clip(); ctx.drawImage(sheath, -gx, -h / 2, w, h); ctx.restore();
     };
     sheathAt('scabbard');
-    for (const layer of layers) ctx.drawImage(layer, f % 4 * cellW, Math.floor(f / 4) * cellH, cellW, cellH, 0, 0, 192, 128);
+    const drawLayer = (layer: HTMLCanvasElement) =>
+      ctx.drawImage(layer, f % 4 * cellW, Math.floor(f / 4) * cellH, cellW, cellH, 0, 0, 192, 128);
+    for (const layer of layers) drawLayer(layer);
     sheathAt('hilt');
     ctx.save(); toHead(); ctx.drawImage(portrait, 0, 0, 192, 128); ctx.restore();
     if (accessory && accessoryId === 'headband') {
@@ -280,6 +289,13 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
       const w = 40, h = w * accessory.height / accessory.width, grip = w * (70 / accessory.width);
       ctx.save(); ctx.translate(A.hand[0] - 2, A.hand[1]); ctx.rotate(punch ? 0 : -1.75);
       ctx.drawImage(accessory, -grip, -h / 2, w, h); ctx.restore();
+      // The handle is behind the fingers. Repaint just the palm after placing it.
+      ctx.save(); ctx.beginPath();
+      ctx.ellipse(A.hand[0] - 1, A.hand[1], 2.2, 1.65, 0, 0, Math.PI * 2);
+      ctx.clip();
+      drawLayer(layers[0]);
+      if (torsoId !== 'muscle') drawLayer(layers[layers.length - 1]);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -287,6 +303,7 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   if (scene.textures.exists(texture)) scene.textures.remove(texture);
   const result = scene.textures.addCanvas(texture, canvas);
   if (result) Object.assign(result, { customWardrobeArt: true, customArtResolution: resolution, customPosedWardrobe: true,
+    customMotionSword: accessoryId === "sword", customFrameHands: posedAnchors.map(pose => pose.hand),
     customSockets: { hand: posedAnchors[8].hand, cast: posedAnchors[11].hand } });
 }
 
@@ -696,5 +713,5 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
   isolateFrames(canvas, resolution);
   if(scene.textures.exists(texture))scene.textures.remove(texture);
   const result = scene.textures.addCanvas(texture, canvas);
-  if (result) Object.assign(result,{customWardrobeArt:true,customArtResolution:resolution});
+  if (result) Object.assign(result,{customWardrobeArt:true,customArtResolution:resolution,customMotionSword:accessoryId === "sword"});
 }
