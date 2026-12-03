@@ -1,6 +1,6 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, motionTextureKey } from "./FighterMotionClips";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey } from "./FighterMotionClips";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
@@ -75,7 +75,8 @@ export function registerFighterAnimations(scene: AnimationScene, key: string) {
       ...FIGHTER_AUXILIARY_CLIPS,
       ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
     };
-    for (const [action, clip] of Object.entries(clips)) {
+    for (const [action, definition] of Object.entries(clips)) {
+      const clip = fighterMotionClip(texKey, action, definition);
       if (!clip.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames, clip.repeat, clip.yoyo);
     }
