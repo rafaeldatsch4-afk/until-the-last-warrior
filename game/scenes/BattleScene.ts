@@ -57,6 +57,11 @@ export default class BattleScene extends Phaser.Scene {
     flipX: boolean;
     position: number;
     shadowX: number;
+    originOffsetX: number;
+    originOffsetY: number;
+  }>();
+  private walkExit = new WeakMap<Phaser.GameObjects.Sprite, {
+    x: number; y: number; started: number;
   }>();
   private remoteTargetX: number = 0;
   private remoteTargetY: number = 0;
@@ -2134,7 +2139,25 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private clearWalk(sprite: Phaser.GameObjects.Sprite) {
-    if (this.walkPlayback.delete(sprite)) sprite.setOrigin(.5, .5);
+    const previous = this.walkPlayback.get(sprite);
+    if (!previous) return;
+    this.walkPlayback.delete(sprite);
+    // Retain the visual offset when swapping cels, then settle to the new
+    // stance over a few render frames. World coordinates never change.
+    this.walkExit.set(sprite, {
+      x: previous.originOffsetX, y: previous.originOffsetY, started: this.time.now,
+    });
+    this.settleWalkOrigin(sprite);
+  }
+
+  private settleWalkOrigin(sprite: Phaser.GameObjects.Sprite) {
+    const exit = this.walkExit.get(sprite);
+    if (!exit) return;
+    const t = Phaser.Math.Clamp((this.time.now - exit.started) / 85, 0, 1);
+    const remaining = 1 - t * t * (3 - 2 * t);
+    sprite.setDisplayOrigin(sprite.width / 2 + exit.x * remaining,
+      sprite.height / 2 + exit.y * remaining);
+    if (t >= 1) this.walkExit.delete(sprite);
   }
 
   private renderWalk(
@@ -2143,6 +2166,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     if (busy) {
       this.clearWalk(sprite);
+      this.settleWalkOrigin(sprite);
       return;
     }
 
@@ -2153,7 +2177,10 @@ export default class BattleScene extends Phaser.Scene {
       sprite.play(desiredWalk, true);
     }
     const animation = playback.currentAnim;
-    if (!animation?.key.endsWith("_walk")) return;
+    if (!animation?.key.endsWith("_walk")) {
+      this.settleWalkOrigin(sprite);
+      return;
+    }
     if (local && desiredWalk && moved < .001) {
       // Holding a direction against the arena edge or another fighter must not
       // repeatedly restart the walk. Keep the last planted pose until release.
@@ -2175,10 +2202,13 @@ export default class BattleScene extends Phaser.Scene {
     const frame = animation.frames[sample.frameIndex];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
 
-    const originX = sprite.width / 2 - direction * sample.correction;
-    sprite.setDisplayOrigin(originX, sprite.height / 2 + sample.ground - WALK_GROUND_Y);
+    this.walkExit.delete(sprite);
+    const originOffsetX = -direction * sample.correction;
+    const originOffsetY = sample.ground - WALK_GROUND_Y;
+    sprite.setDisplayOrigin(sprite.width / 2 + originOffsetX, sprite.height / 2 + originOffsetY);
     const shadowX = sprite.x + direction * (sample.shadow - sprite.width / 2) * sprite.scaleX;
-    this.walkPlayback.set(sprite, { animation, flipX: sprite.flipX, position: sample.position, shadowX });
+    this.walkPlayback.set(sprite, { animation, flipX: sprite.flipX, position: sample.position,
+      shadowX, originOffsetX, originOffsetY });
   }
 
   getSpriteAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, action: string): string {
