@@ -1,0 +1,33 @@
+name: Fighter animation validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'game/**'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/fighter-animation-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:mobile
+      - run: npm run test:creator
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm run test:rules
