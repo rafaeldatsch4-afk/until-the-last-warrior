@@ -2109,7 +2109,6 @@ export default class BattleScene extends Phaser.Scene {
         if (!this.scene.isActive()) return;
 
         // The existing movement arc is retained; only the drawing changes.
-        if (isP ? !this.isP1Jumping : !this.isP2Jumping) return;
         if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("fall");
         this.tweens.add({
           targets: player,
