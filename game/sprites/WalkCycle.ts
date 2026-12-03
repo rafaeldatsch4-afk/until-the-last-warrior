@@ -56,7 +56,7 @@ export function measureFootContact(
 // sole trajectories. A rotation preserves every drawing and its cyclic order.
 const ATLAS_TOUCHDOWN: Readonly<Record<string, number>> = {
   frieren_ssj: 2, gojo: 7, gojo_ssj: 3, goku_ui: 17,
-  itachi_ssj: 9, jotaro_ssj: 8, leonardo: 7, madara: 5,
+  itachi_ssj: 9, jotaro_ssj: 3, leonardo: 7, madara: 5,
   madara_ssj: 17, minipekka: 7, minipekka_ssj: 1, thukuna: 6,
   naruto_ssj: 2, naruto_ui: 17, static_ssj: 3,
 };
