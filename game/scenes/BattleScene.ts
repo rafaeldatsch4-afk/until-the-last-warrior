@@ -2172,7 +2172,7 @@ export default class BattleScene extends Phaser.Scene {
     // when the actual clip changes (e.g. a transformation).
     const position = previous?.animation === animation ? previous.position : 0;
     const sample = advanceWalkCycle(cycle, position, moved / Math.abs(sprite.scaleX || 1));
-    const frame = animation.frames[sample.index];
+    const frame = animation.frames[sample.frameIndex];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
 
     const originX = sprite.width / 2 - direction * sample.correction;
