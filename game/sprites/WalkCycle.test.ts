@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { advanceWalkCycle, createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
+import { advanceWalkCycle, createAtlasWalkCycle, createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
 
 test('measures both soles and ignores detached particles below them', () => {
   const pixels = new Uint8Array(192 * 128 * 4);
@@ -84,7 +84,7 @@ test('all generated walk atlases retain continuous handoffs and bounded torso co
   const errors = new Map<string, number>();
   for (const file of files) {
     const { walk: contacts } = JSON.parse(readFileSync(new URL(file, directory), 'utf8')) as { walk: FootContact[] };
-    const cycle = createWalkCycle(contacts, file === 'optimus_ssj.json');
+    const cycle = createAtlasWalkCycle(file.replace(/\.json$/, ''), contacts);
     const [first, second] = cycle.strides;
     const total = first + second;
     let sum = 0;
@@ -94,6 +94,7 @@ test('all generated walk atlases retain continuous handoffs and bounded torso co
       const sample = advanceWalkCycle(cycle, 0, distance);
       assert.ok(Number.isFinite(sample.correction) && Number.isFinite(sample.shadow), file);
       assert.ok(sample.index >= 0 && sample.index < WALK_FRAME_COUNT, file);
+      assert.deepEqual(cycle.contacts[sample.index], contacts[sample.frameIndex], file + ': art/contact mismatch');
       assert.ok(Math.abs(sample.correction) <= 8.00001, file);
       assert.ok(Math.abs(sample.correction - previous.correction) < 2.75, file + ': torso snap');
       previous = sample;
