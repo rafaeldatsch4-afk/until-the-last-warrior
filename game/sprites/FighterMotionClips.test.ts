@@ -144,3 +144,32 @@ test('airborne and impact clips terminate; new online IDs are appended', () => {
   assert.equal(animKeyToId('goku_land'), 21);
   assert.equal(animIdToSuffix(21), 'land');
 });
+
+test('generated auxiliary atlases include every new phase without changing source frame geometry', async () => {
+  const generated = new URL('../assets/fighter-motion-generated/', import.meta.url);
+  const keys = [...new Set(Object.values(FIGHTER_AUXILIARY_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame)))];
+  for (const file of atlasFiles) {
+    const original = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
+    const atlas = JSON.parse(readFileSync(new URL(file, generated), 'utf8'));
+    const png = readFileSync(new URL(atlas.meta.image, generated));
+    const { width, height, hasAlpha } = await sharp(png).metadata();
+    assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
+    assert.deepEqual(atlas.walk, original.walk);
+    assert.deepEqual(atlas.motions, original.motions);
+    for (const [key, frame] of Object.entries(original.frames)) {
+      assert.deepEqual(atlas.frames[key], frame, file + ': source frame changed: ' + key);
+    }
+    for (const key of keys) {
+      const { frame, sourceSize, spriteSourceSize } = atlas.frames[key];
+      assert.deepEqual(sourceSize, { w: 192, h: 128 });
+      assert.ok(frame.x >= 0 && frame.y >= 0 && frame.x + frame.w <= width! && frame.y + frame.h <= height!);
+      assert.ok(spriteSourceSize.x >= 0 && spriteSourceSize.y >= 0 &&
+        spriteSourceSize.x + frame.w <= 192 && spriteSourceSize.y + frame.h <= 128);
+    }
+    const first = atlas.frames['idle-0'].frame;
+    const peak = atlas.frames['idle-3'].frame;
+    const extract = (r: { x: number; y: number; w: number; h: number }) =>
+      sharp(png).extract({ left:r.x, top:r.y, width:r.w, height:r.h }).ensureAlpha().raw().toBuffer();
+    assert.notDeepEqual(await extract(first), await extract(peak), file + ': breathing frames identical');
+  }
+});
