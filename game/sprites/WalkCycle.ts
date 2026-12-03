@@ -55,23 +55,46 @@ export function createWalkCycle(contacts: readonly FootContact[], wheeled = fals
   const half = contacts.length / 2;
   const buildStep = (start: number, next: number) => {
     const plant = contacts[start][1];
-    const stride = clamp(plant - contacts[next][0], 12, 30);
-    const spacing = stride / half;
-    const supports: number[] = [];
-    const centers: number[] = [];
+    const nominalStride = clamp(plant - contacts[next][0], 12, 30);
+    const candidate = (stride: number, timingWindow: number) => {
+      const spacing = stride / half;
+      const supports: number[] = [];
+      const centers: number[] = [];
+      for (let i = 0; i < half; i++) {
+        const [back, front] = contacts[start + i];
+        const nominal = i * spacing;
+        const expected = plant - nominal;
+        const support = Math.abs(front - expected) <= Math.abs(back - expected) ? front : back;
+        supports.push(support);
+        const adjustment = wheeled || i === 0 ? 0
+          : clamp(plant - support - nominal, -spacing * timingWindow, spacing * timingWindow);
+        centers.push(nominal + adjustment);
+      }
+      return { stride, step: { plant, supports, centers } };
+    };
 
-    for (let i = 0; i < half; i++) {
-      const [back, front] = contacts[start + i];
-      const nominal = i * spacing;
-      const expected = plant - nominal;
-      // Resolve which sole is carrying weight once per drawing, not once per tick.
-      const support = Math.abs(front - expected) <= Math.abs(back - expected) ? front : back;
-      supports.push(support);
-      // Let art with early/late contacts lead/lag slightly, without reordering drawings.
-      const adjustment = wheeled || i === 0 ? 0 : clamp(plant - support - nominal, -spacing * .3, spacing * .3);
-      centers.push(nominal + adjustment);
+    const baseline = candidate(nominalStride, .3);
+    if (wheeled) return baseline;
+    // The artwork determines stride length, not a single guessed touchdown pair.
+    // Keep already-good cycles unchanged and only accept a lower residual with
+    // modest stride changes. Never increase the maximum torso correction.
+    const originalError = stepDrift(baseline.step, baseline.stride);
+    if (originalError < 1.4) return baseline;
+    let best = baseline;
+    let bestCost = originalError;
+    for (let stride = Math.max(12, nominalStride * .65);
+      stride <= Math.min(34, nominalStride * 1.15); stride += .5) {
+      for (const window of [.3, .42]) {
+        const option = candidate(stride, window);
+        const error = stepDrift(option.step, stride);
+        const cost = error + .045 * Math.abs(stride - nominalStride);
+        if (cost < bestCost) {
+          best = option;
+          bestCost = cost;
+        }
+      }
     }
-    return { stride, step: { plant, supports, centers } };
+    return best;
   };
   const first = buildStep(0, half);
   const second = buildStep(half, 0);
@@ -86,6 +109,40 @@ function stepCorrection(step: WalkStep, index: number, travel: number, stride: n
   const width = stride / step.centers.length;
   const t = index === step.centers.length - 1 ? clamp((stride - travel) / width, 0, 1) : 1;
   return lock * t * t * (3 - 2 * t);
+}
+
+function sampleWalkStep(step: WalkStep, travel: number, stride: number) {
+  const half = step.centers.length;
+  let left = 0;
+  while (left + 1 < half && travel >= step.centers[left + 1]) left++;
+  const right = left + 1;
+  const atTransfer = right === half;
+  const rightCenter = atTransfer ? stride : step.centers[right];
+  const blend = (travel - step.centers[left]) / (rightCenter - step.centers[left]);
+  // Save the touchdown drawing of the next step for the actual transfer.
+  const phase = !atTransfer && blend >= .5 ? right : left;
+  const leftCorrection = stepCorrection(step, left, step.centers[left], stride);
+  const rightCorrection = atTransfer ? 0 : stepCorrection(step, right, rightCenter, stride);
+  const tracking = leftCorrection + (rightCorrection - leftCorrection) * blend;
+  // Keep the sub-frame foot lock where the art agrees; regularize noisy sole
+  // measurements so that the whole torso doesn't snap at a drawing change.
+  const lock = stepCorrection(step, phase, travel, stride);
+  const correction = tracking + clamp(lock - tracking, -1.25, 1.25);
+
+  return { left, right, blend, phase, correction, leftCorrection, rightCorrection };
+}
+
+function stepDrift(step: WalkStep, stride: number): number {
+  let squared = 0;
+  let count = 0;
+  // Fixed distance samples are independent of render frame rate.
+  for (let travel = 0; travel < stride; travel += .1) {
+    const sample = sampleWalkStep(step, travel, stride);
+    const error = step.supports[sample.phase] + travel + sample.correction - step.plant;
+    squared += error * error;
+    count++;
+  }
+  return Math.sqrt(squared / count);
 }
 
 export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: number) {
@@ -103,22 +160,9 @@ export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: n
     return { position, index, ground: cycle.contacts[index][2], correction: 0, shadow: soleMidpoint(cycle.contacts[index]) };
   }
 
-  let left = 0;
-  while (left + 1 < half && travel >= step.centers[left + 1]) left++;
-  const right = left + 1;
-  const atTransfer = right === half;
-  const rightCenter = atTransfer ? stride : step.centers[right];
-  const blend = (travel - step.centers[left]) / (rightCenter - step.centers[left]);
-  // Save the touchdown drawing of the next step for the actual transfer.
-  const phase = !atTransfer && blend >= .5 ? right : left;
+  const { left, right, blend, phase, correction, leftCorrection, rightCorrection } =
+    sampleWalkStep(step, travel, stride);
   const index = start + phase;
-  const leftCorrection = stepCorrection(step, left, step.centers[left], stride);
-  const rightCorrection = atTransfer ? 0 : stepCorrection(step, right, rightCenter, stride);
-  const tracking = leftCorrection + (rightCorrection - leftCorrection) * blend;
-  // Keep the sub-frame foot lock where the art agrees; regularize noisy sole
-  // measurements so that the whole torso doesn't snap at a drawing change.
-  const lock = stepCorrection(step, phase, travel, stride);
-  const correction = tracking + clamp(lock - tracking, -1.25, 1.25);
 
   // Move the shadow on a continuous track, independent of the discrete cel swap.
   const shadowLeft = soleMidpoint(cycle.contacts[start + left]) + leftCorrection;
