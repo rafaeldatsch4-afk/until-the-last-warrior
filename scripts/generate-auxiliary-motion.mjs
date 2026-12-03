@@ -2,9 +2,26 @@
 // Source atlas PNGs/JSON remain unchanged. No additional runtime canvas per fighter.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
+import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
 const out = new URL('../game/assets/fighter-motion-generated/', import.meta.url);
 const W = 192, H = 128;
+const walkReview = new Set(['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj']);
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+function walkScore(fighter, contacts) {
+  const cycle = createAtlasWalkCycle(fighter, contacts);
+  const [first, second] = cycle.strides;
+  let sum = 0, count = 0, jump = 0, previous = advanceWalkCycle(cycle, 0, 0);
+  for (let d = .02; d < first + second; d += .02) {
+    const q = advanceWalkCycle(cycle, 0, d);
+    const step = cycle.steps[d >= first ? 1 : 0];
+    const i = q.index - (d >= first ? cycle.steps[0].centers.length : 0);
+    const error = step.supports[i] + d - (d >= first ? first : 0) + q.correction - step.plant;
+    sum += error * error; count++;
+    jump = Math.max(jump, Math.abs(q.correction - previous.correction)); previous = q;
+  }
+  return { cycle, rms: Math.sqrt(sum/count), jump };
+}
 const files = (await readdir(src)).filter(f => f.endsWith('.json')).sort();
 await mkdir(out, { recursive: true });
 
@@ -63,10 +80,7 @@ for (const file of files) {
     return result;
   }
   const parts = [];
-  for (const [action, poses] of Object.entries(plans)) {
-    for (let i = 0; i < poses.length; i++) {
-      const p = poses[i], key = action + '-' + i;
-      const pixels = transform(cell(p.key), p.stretch, p.lean);
+  function packCell(key, pixels) {
       let x0 = W, y0 = H, x1 = -1, y1 = -1;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         if (pixels[(y * W + x) * 4 + 3] === 0) continue;
@@ -81,6 +95,60 @@ for (const file of files) {
         pixels.copy(trimmed, y * w * 4, start, start + w * 4);
       }
       parts.push({ key, w, h, x0, y0, pixels: trimmed });
+  }
+  const fighter = file.slice(0, -5);
+  if (walkReview.has(fighter)) {
+    const baseline = walkScore(fighter, atlas.walk);
+    let best = { rms: baseline.rms, contacts: atlas.walk, modified: new Map() };
+    // Only move the lowest pixels; sword, cape, armor and torso stay unchanged.
+    function shiftBoot(pixels, delta, ground) {
+      const result = Buffer.from(pixels);
+      for (let y = Math.max(0, ground - 12); y < H; y++) {
+        const shift = Math.round(delta * clamp((y-ground+12)/12, 0, 1));
+        if (!shift) continue;
+        const offset = y*W*4;
+        // Reject movement that would clip nontransparent edge pixels.
+        for (let x = 0; x < W; x++) if (pixels[offset+x*4+3] && (x+shift<0 || x+shift>=W)) return pixels;
+        result.fill(0, offset, offset+W*4);
+        for (let x=0;x<W;x++) if (x+shift>=0 && x+shift<W) {
+          pixels.copy(result,offset+(x+shift)*4,offset+x*4,offset+x*4+4);
+        }
+      }
+      return result;
+    }
+    for (const limit of [1,2,3]) {
+      const contacts = atlas.walk.map(p => [...p]);
+      const modified = new Map();
+      let offset = 0;
+      for (const step of baseline.cycle.steps) {
+        for (let i=1;i<step.centers.length;i++) {
+          const index = (offset+i+baseline.cycle.frameOffset)%contacts.length;
+          const delta = clamp(Math.round(step.plant-step.centers[i]-step.supports[i]),-limit,limit);
+          if (!delta) continue;
+          const key = 'walk-'+index;
+          const pixels = shiftBoot(cell(key),delta,atlas.walk[index][2]);
+          if (pixels.equals(cell(key))) continue;
+          const measured = measureFootContact(pixels,W,H);
+          if (measured[2] !== atlas.walk[index][2] || Math.abs(measured[0]-atlas.walk[index][0])>limit+1 ||
+              Math.abs(measured[1]-atlas.walk[index][1])>limit+1) continue;
+          contacts[index] = [...measured];
+          modified.set(key,pixels);
+        }
+        offset += step.centers.length;
+      }
+      if (!modified.size) continue;
+      const score = walkScore(fighter,contacts);
+      if (score.jump < 2.75 && score.rms < best.rms*.98) best = {rms:score.rms,contacts,modified};
+    }
+    for (const [key,pixels] of best.modified) packCell(key,pixels);
+    atlas.walk = best.contacts;
+    atlas.walkRefinement = { before: baseline.rms, after: best.rms, frames: [...best.modified.keys()] };
+    console.log(fighter + ' foot RMS: ' + baseline.rms.toFixed(3) + ' -> ' + best.rms.toFixed(3) + ' ('+best.modified.size+' refined cels)');
+  }
+  for (const [action, poses] of Object.entries(plans)) {
+    for (let i = 0; i < poses.length; i++) {
+      const p = poses[i], key = action + '-' + i;
+      packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
   // Shelf pack new trimmed drawings below the existing PNG.
