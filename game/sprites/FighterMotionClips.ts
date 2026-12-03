@@ -39,6 +39,21 @@ export const FIGHTER_MOTION_CLIPS: Record<string, MotionClip> = {
   castrecovery: { frames: strip('special', [52, 58], 4) },
 };
 
+// Preserve the original total duration and preparation/impact boundary.
+ // Change only the impact emphasis and the follow-through, so damage timers,
+ // combo windows and network action timing remain compatible.
+export function fighterMotionClip(fighter: string, action: string, clip: MotionClip): MotionClip {
+  if (!['punch', 'kick', 'attack'].includes(action) || clip.frames.length !== 6) return clip;
+  const base = fighter.replace(/_(ssj|ui)$/, '');
+  const heavy = ['optimus', 'minipekka', 'madara', 'itachi'].includes(base);
+  const agile = ['naruto', 'spiderman', 'cyberninja', 'leonardo'].includes(base);
+  const armored = /^(madara|itachi)_(ssj|ui)$/.test(fighter);
+  const emphasis = armored ? 12 : heavy ? 8 : agile ? -8 : 0;
+  if (!emphasis) return clip;
+  return { ...clip, frames: clip.frames.map(([frame, duration], index) =>
+    [frame, duration + (index === 3 ? emphasis : index === 4 ? -emphasis : 0)] as const) };
+}
+
 export const FIGHTER_GENKI_CLIPS: Record<string, MotionClip> = {
   genki: { frames: strip('genki', [65, 80, 100, 120]) },
   genkirelease: { frames: strip('genki', [155, 75], 4) },
