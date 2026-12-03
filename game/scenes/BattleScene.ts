@@ -1823,9 +1823,14 @@ export default class BattleScene extends Phaser.Scene {
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
     const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
-    if (sprite.anims.currentAnim?.key !== chargeAnim) {
-      sprite.play(chargeAnim);
+    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === chargeAnim) return;
+    if (current === entry) {
+      if (!sprite.anims.isPlaying) sprite.play(chargeAnim);
+      return;
     }
+    sprite.play(this.anims.exists(entry) ? entry : chargeAnim);
   }
 
   stopContinuousCharge(isPlayer: boolean) {
@@ -1844,7 +1849,17 @@ export default class BattleScene extends Phaser.Scene {
     const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
     const idleAnim = this.getAnimKey(data.key, transLevel, "idle");
 
-    if (sprite.anims.currentAnim?.key === chargeAnim) {
+    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
+    const recovery = chargeAnim.replace(/_charge$/, "_chargerecovery");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === chargeAnim || current === entry) {
+      const match = /^charge-([0-5])$/.exec(String(sprite.frame.name));
+      if (match && this.anims.exists(recovery)) {
+        sprite.play({ key: recovery, startFrame: 5 - Number(match[1]) });
+      } else {
+        sprite.play(idleAnim);
+      }
+    } else if (current === recovery && !sprite.anims.isPlaying) {
       sprite.play(idleAnim);
     }
   }
@@ -2104,7 +2119,10 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private isRecoveringCast(sprite: Phaser.GameObjects.Sprite): boolean {
-    return sprite.anims.isPlaying && !!sprite.anims.currentAnim?.key.endsWith("_castrecovery");
+    const key = sprite.anims.currentAnim?.key ?? "";
+    // Let stopContinuousCharge choose the exit drawing before idle replaces it.
+    if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
+    return sprite.anims.isPlaying && (key.endsWith("_castrecovery") || key.endsWith("_chargerecovery"));
   }
 
   private clearWalk(sprite: Phaser.GameObjects.Sprite) {
