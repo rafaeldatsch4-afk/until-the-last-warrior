@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { advanceWalkCycle, createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
 
 test('measures both soles and ignores detached particles below them', () => {
@@ -75,4 +75,47 @@ test('Goku’s atlas keeps foot drift small without snapping the torso at cel ch
     assert.ok(Math.abs(before.correction - at.correction) < .01, 'sprite snapped at the handoff');
     assert.ok(Math.abs(before.shadow - at.shadow) < .01, 'shadow snapped at the handoff');
   }
+});
+
+test('all generated walk atlases retain continuous handoffs and bounded torso corrections', () => {
+  const directory = new URL('../assets/fighter-motion/', import.meta.url);
+  const files = readdirSync(directory).filter(file => file.endsWith('.json'));
+  assert.ok(files.length >= 41);
+  const errors = new Map<string, number>();
+  for (const file of files) {
+    const { walk: contacts } = JSON.parse(readFileSync(new URL(file, directory), 'utf8')) as { walk: FootContact[] };
+    const cycle = createWalkCycle(contacts, file === 'optimus_ssj.json');
+    const [first, second] = cycle.strides;
+    const total = first + second;
+    let sum = 0;
+    let count = 0;
+    let previous = advanceWalkCycle(cycle, 0, 0);
+    for (let distance = .02; distance < total; distance += .02) {
+      const sample = advanceWalkCycle(cycle, 0, distance);
+      assert.ok(Number.isFinite(sample.correction) && Number.isFinite(sample.shadow), file);
+      assert.ok(sample.index >= 0 && sample.index < WALK_FRAME_COUNT, file);
+      assert.ok(Math.abs(sample.correction) <= 8.00001, file);
+      assert.ok(Math.abs(sample.correction - previous.correction) < 2.75, file + ': torso snap');
+      previous = sample;
+      if (!cycle.wheeled) {
+        const step = cycle.steps[distance >= first ? 1 : 0];
+        const error = step.supports[sample.index % (WALK_FRAME_COUNT / 2)]
+          + distance - (distance >= first ? first : 0) + sample.correction - step.plant;
+        sum += error ** 2;
+        count++;
+      }
+    }
+    for (const boundary of [first, total]) {
+      const before = advanceWalkCycle(cycle, 0, boundary - .001);
+      const after = advanceWalkCycle(cycle, 0, boundary);
+      assert.ok(Math.abs(before.correction - after.correction) < .01, file + ': handoff snap');
+      if (!cycle.wheeled) assert.ok(Math.abs(before.shadow - after.shadow) < .01, file + ': shadow snap');
+    }
+    if (count) errors.set(file, Math.sqrt(sum / count));
+  }
+  // This is a regression floor, not visual approval of the remaining atlas art.
+  assert.ok([...errors.values()].filter(error => error < 1.4).length >= 24);
+  assert.ok(errors.get('itachi_ssj.json')! < 2.4);
+  assert.ok(errors.get('optimus.json')! < 1.2);
+  assert.ok(errors.get('madara_ssj.json')! < 7.6);
 });
