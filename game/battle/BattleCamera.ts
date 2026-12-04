@@ -1,10 +1,17 @@
 import Phaser from "phaser";
 import type BattleScene from "../scenes/BattleScene";
+import { fillVignetteAlpha } from "./BattleVignette";
+import { hasAlignedIntegerUpscale } from "./BattleCanvasSampling";
+
+const VIGNETTE_TEXTURE = "battle:vignette";
+const VIGNETTE_WIDTH = 128;
+const VIGNETTE_HEIGHT = 72;
 
 export class BattleCamera {
   scene: BattleScene;
   camera: Phaser.Cameras.Scene2D.Camera;
   private lastShakeTime: number = 0;
+  private vignette?: Phaser.GameObjects.Image;
 
   constructor(scene: BattleScene) {
     this.scene = scene;
@@ -14,10 +21,53 @@ export class BattleCamera {
   setupCamera(mapWidth: number) {
     this.camera.setBounds(-500, -500, mapWidth + 1000, 1500);
 
-    const isPotato = this.scene.gameState?.settings?.lowPerformanceMode;
-    if (this.camera.postFX && !isPotato) {
-      this.camera.postFX.addVignette(0.5, 0.5, 0.9, 0.3);
+    if (this.scene.gameState?.settings?.lowPerformanceMode) return;
+    this.preserveCanvasSamples();
+    if (this.scene.game.renderer.type !== Phaser.WEBGL) return;
+
+    // Blend a small alpha texture over the scenery before drawing fighters
+    // and HUD. A camera post-pipeline samples the entire battle again.
+    const textures = this.scene.textures;
+    if (!textures.exists(VIGNETTE_TEXTURE)) {
+      const texture = textures.createCanvas(VIGNETTE_TEXTURE, VIGNETTE_WIDTH, VIGNETTE_HEIGHT);
+      if (!texture) return;
+      const ctx = texture.getContext();
+      const image = ctx.createImageData(VIGNETTE_WIDTH, VIGNETTE_HEIGHT);
+      fillVignetteAlpha(image.data, VIGNETTE_WIDTH, VIGNETTE_HEIGHT);
+      ctx.putImageData(image, 0, 0);
+      texture.refresh();
+      texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     }
+    this.vignette = this.scene.add.image(0, 0, VIGNETTE_TEXTURE).setScrollFactor(0).setDepth(-7);
+    this.scene.events.on(Phaser.Scenes.Events.PRE_RENDER, this.fitVignette, this);
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.fitVignette, this);
+      this.vignette = undefined;
+    });
+    this.fitVignette();
+  }
+
+  private fitVignette() {
+    const { width, height, zoomX, zoomY } = this.camera;
+    this.vignette?.setPosition(width / 2, height / 2).setDisplaySize(width / zoomX, height / zoomY);
+  }
+
+  private preserveCanvasSamples() {
+    const { canvas } = this.scene.game;
+    const previous = canvas.style.imageRendering;
+    const update = () => {
+      const bounds = canvas.getBoundingClientRect();
+      const aligned = hasAlignedIntegerUpscale(canvas.width, canvas.height, bounds, window.devicePixelRatio);
+      // Fractional sampling still needs interpolation for evenly spaced HUD
+      // strokes. At an aligned integer scale every rendered pixel can be kept.
+      canvas.style.imageRendering = aligned ? "pixelated" : previous;
+    };
+    this.scene.scale.on(Phaser.Scale.Events.RESIZE, update);
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scene.scale.off(Phaser.Scale.Events.RESIZE, update);
+      canvas.style.imageRendering = previous;
+    });
+    update();
   }
 
   updateZoomAndPan(playerX: number, enemyX: number) {
