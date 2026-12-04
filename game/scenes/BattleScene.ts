@@ -1,3 +1,4 @@
+import { fitJumpView } from "../utils/CombatView";
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
 import { advanceWalkCycle, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
@@ -1096,9 +1097,21 @@ export default class BattleScene extends Phaser.Scene {
       }
       targetZoom = Phaser.Math.Clamp(targetZoom, 0.6, 1.0);
 
-      this.cameras.main.setZoom(
-        Phaser.Math.Linear(this.cameras.main.zoom, targetZoom, 0.1),
-      );
+      const camera = this.cameras.main;
+      const zoom = Phaser.Math.Linear(camera.zoom, targetZoom, 0.1);
+      const centerY = Phaser.Math.Linear(camera.scrollY + camera.height / 2, camera.height / 2, 0.1);
+      const susanooJump = (this.isP1Jumping && this.playerData.key === "madara" && this.playerTransformLevel > 0)
+        || (this.isP2Jumping && this.enemyData.key === "madara" && this.enemyTransformLevel > 0);
+      if (susanooJump) {
+        const { displaySize, parentSize } = this.scale;
+        const height = camera.height * Math.min(1, parentSize.height / displaySize.height);
+        const top = Math.min(this.player.getBounds().top, this.enemy.getBounds().top);
+        const floor = Math.max(this.p1StartPos.y, this.p2StartPos.y) + (WALK_GROUND_Y - 64) * 3;
+        const view = fitJumpView(top, floor, height, zoom, centerY);
+        camera.setZoom(view.zoom).centerOnY(view.centerY);
+      } else {
+        camera.setZoom(zoom).centerOnY(centerY);
+      }
       this.cameras.main.centerOnX(
         Phaser.Math.Linear(this.cameras.main.midPoint.x, midX, 0.1),
       );

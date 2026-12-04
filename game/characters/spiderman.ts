@@ -1,4 +1,4 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
+import { webSegment } from "../utils/CombatView";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -134,15 +134,25 @@ export class SpidermanFighter extends Fighter {
 
     // Select the firing pose before sampling its wrist socket.
     bs.playFighterAnimation(attacker, transLevel, "special");
-    const hand = bs.getHandPosition(isPlayer);
-    const webLine = bs.add
-      .rectangle(hand.x, hand.y, 0, 4, webColor)
-      .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-      .setDepth(4);
+    const webLine = scene.add.graphics().setDepth(4);
+    const launch = { progress: 0 };
+    const drawWeb = () => {
+      const wrist = bs.getHandPosition(isPlayer);
+      const chest = target.getWorldTransformMatrix().transformPoint(
+        target.width / 2 - target.displayOriginX,
+        target.height * 0.72 - target.displayOriginY,
+      );
+      const tip = webSegment(wrist, chest, launch.progress);
+      webLine.clear().lineStyle(4, webColor).lineBetween(wrist.x, wrist.y, tip.x, tip.y);
+    };
+    scene.events.on(Phaser.Scenes.Events.POST_UPDATE, drawWeb);
+    webLine.once(Phaser.GameObjects.Events.DESTROY, () => {
+      scene.events.off(Phaser.Scenes.Events.POST_UPDATE, drawWeb);
+    });
 
     bs.tweens.add({
-      targets: webLine,
-      width: Math.abs(target.x - hand.x),
+      targets: launch,
+      progress: 1,
       duration: 150,
       onComplete: () => {
         if (!bs.scene.isActive()) return;
@@ -152,7 +162,6 @@ export class SpidermanFighter extends Fighter {
         bs.tweens.add({
           targets: target,
           x: attacker.x + (attacker.x < target.x ? 50 : -50),
-          onUpdate: () => webLine.setSize(Math.abs(target.x - hand.x), 4),
           duration: 200,
           ease: "Back.easeIn",
           onComplete: () => {
