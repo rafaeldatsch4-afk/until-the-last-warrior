@@ -43,3 +43,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm run test:rules
+      - name: Browser regression (selector-viewport)
+        run: |
+          python -m venv "$RUNNER_TEMP/selector-viewport"
+          source "$RUNNER_TEMP/selector-viewport/bin/activate"
+          pip install playwright==1.56.0 Pillow==11.3.0
+          python -m http.server 4174 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          GAME_URL=http://127.0.0.1:4174 python tests/selector-viewport.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selector-viewport
+          path: test-results/selector/
