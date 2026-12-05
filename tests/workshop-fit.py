@@ -25,11 +25,11 @@ def cell(image, frame):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"),
                                  executable_path=os.getenv("CHROME_PATH"),
-                                 args=["--enable-unsafe-swiftshader"])
+                                 args=["--disable-webgl"])
     page = browser.new_page(viewport={"width": 1363, "height": 936})
     page.goto(os.environ.get("GAME_URL", "http://127.0.0.1:4173"))
     page.wait_for_function("window.gameInstance?.scene.isActive('MenuScene')", timeout=90000)
-    page.evaluate("""() => gameInstance.scene.getScene('MenuScene').scene.start('CharacterCreatorScene')""")
+    page.evaluate("""() => { gameInstance.scene.getScene('MenuScene').scene.start('CharacterCreatorScene'); }""")
     page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
 
     def render(head, accessory, primary=0xff8800, secondary=0x1849dc):
@@ -46,7 +46,7 @@ with sync_playwright() as pw:
         }""", [head, accessory, primary, secondary])
         return Image.open(io.BytesIO(base64.b64decode(png.split(",")[1]))).convert("RGBA")
 
-    rows = []
+    original = None
     for head, accessory in [("jotaro", "none"), ("jotaro", "scarf"), ("jotaro", "sword"),
                             ("chapolim", "scarf"), ("goku", "headband"), ("chapolim", "straw_hat")]:
         atlas = render(head, accessory)
@@ -54,9 +54,10 @@ with sync_playwright() as pw:
         for i, frame in enumerate(frames):
             row.paste(cell(atlas, frame), (i * 384, 0))
         row.save(out / f"{head}-{accessory}.png")
-        rows.append(atlas)
+        if head == "jotaro" and accessory == "none":
+            original = atlas
 
-    original = rows[0]
+    assert original is not None
     secondary = render("jotaro", "none", secondary=0x00ff41)
     primary = render("jotaro", "none", primary=0xd415ff)
     boots = Image.open(assets / "feet-saitama.png")
