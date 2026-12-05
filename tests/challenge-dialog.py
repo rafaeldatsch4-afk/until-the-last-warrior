@@ -158,8 +158,9 @@ def verify_touch(page, width, height, original):
         for x,y in points:
             if rounds:
                 # Return to the selector only after the previous real battle started.
-                page.evaluate("""() => gameInstance.scene.getScene('BattleScene')
-                    .scene.start('CharacterSelectScene')""")
+                page.evaluate("""() => {
+                  gameInstance.scene.getScene('BattleScene').scene.start('CharacterSelectScene');
+                }""")
                 click(page,selector,"fight")
                 wait_board(page)
             before = page.evaluate("touchMetrics().cards")
