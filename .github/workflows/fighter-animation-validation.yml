@@ -26,6 +26,18 @@ jobs:
       - run: npm run test:mobile
       - run: npm run test:creator
       - run: npm run build
+      - name: Browser regression (workshop-fit)
+        run: |
+          python -m venv "$RUNNER_TEMP/workshop-fit"
+          source "$RUNNER_TEMP/workshop-fit/bin/activate"
+          pip install playwright==1.56.0 Pillow==11.3.0
+          python -m http.server 4173 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          python tests/workshop-fit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workshop-fit
+          path: test-results/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
