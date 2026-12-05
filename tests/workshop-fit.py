@@ -32,18 +32,23 @@ with sync_playwright() as pw:
     page.evaluate("""() => { gameInstance.scene.getScene('MenuScene').scene.start('CharacterCreatorScene'); }""")
     page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
 
+    defaults = page.evaluate("""() => {
+      const state = gameInstance.scene.getScene('CharacterCreatorScene').state;
+      return state.toCustomData('goku','goku');
+    }""")
+
     def render(head, accessory, primary=0xff8800, secondary=0x1849dc):
-        png = page.evaluate("""([head, accessory, primary, secondary]) => {
+        png = page.evaluate("""([defaults, head, accessory, primary, secondary]) => {
           const scene = gameInstance.scene.getScene('CharacterCreatorScene');
           const state = scene.state;
-          state.loadCustomData({...state.toCustomData('goku','goku'), part_head:head,
+          state.loadCustomData({...defaults, part_head:head,
             part_torso:'spiderman', part_legs:'goku', part_feet:'saitama',
             part_accessory:accessory, color_legs_1:primary, color_legs_2:secondary});
           scene.preview.updatePreviewImmediate(state, 0, 0, 'goku', 'goku');
           const tex = scene.preview.previewSprite.texture;
           if (tex.key !== 'custom_preview' || !tex.customWardrobeArt) throw Error('missing posed preview');
           return tex.getSourceImage().toDataURL();
-        }""", [head, accessory, primary, secondary])
+        }""", [defaults, head, accessory, primary, secondary])
         return Image.open(io.BytesIO(base64.b64decode(png.split(",")[1]))).convert("RGBA")
 
     original = None
@@ -76,4 +81,41 @@ with sync_playwright() as pw:
         print(f"frame {frame}: {spill} trouser pixels beyond shaft")
         assert spill == 0, (frame, spill)
     assert diff_count > 20, "secondary colour must affect visible Dogi pixels with Hero boots"
+    # Isolate the collar by toggling only the accessory. The central strip
+    # crosses the chin and the front of the neck, excluding the flying tails.
+    for head in ["chapolim", "jotaro"]:
+        def default_render(accessory):
+            return render(head, accessory, defaults["color_legs_1"], defaults["color_legs_2"])
+        bare = default_render("none")
+        wrapped = default_render("scarf")
+        detail = Image.new("RGBA", (len(frames) * 96, 160))
+        for column, frame in enumerate(frames):
+            x,y = (round(v*2) for v in anchors[frame]["neck"])
+            clean, scarf = cell(bare, frame), cell(wrapped, frame)
+            crop = (x-52,y-42,x+44,y+38)
+            detail.paste(clean.crop(crop), (column*96,0))
+            detail.paste(scarf.crop(crop), (column*96,80))
+            delta = ImageChops.difference(clean.convert("RGB"), scarf.convert("RGB"))
+            rows = [dy for dy in range(-22,28) for dx in range(-3,7)
+                    if max(delta.getpixel((x+dx,y+dy))) > 40]
+            assert rows, (head, frame, "collar missing")
+            # Units are double-resolution pixels relative to this pose's neck.
+            # Jotaro's painted chin reaches below the anchor; the hood sits higher.
+            low, high = (3, 15) if head == "jotaro" else (-3, 13)
+            assert low <= min(rows) <= low+6 and 3 <= max(rows) <= high, (head, frame, min(rows), max(rows))
+            print(head, frame, "collar rows", min(rows), max(rows))
+        detail.resize((detail.width*2,detail.height*2), Image.Resampling.NEAREST).save(out / f"collar-{head}.png")
+
+    # Jotaro with the scarf is the outfit currently displayed in the editor.
+    for pose in ["Parado","Andar","Soco","Chute","Defesa"]:
+        if pose != "Parado":
+            x,y = page.evaluate("""() => {
+              const s = gameInstance.scene.getScene('CharacterCreatorScene');
+              const b = s.poseButtonLabel.getBounds(), c = gameInstance.canvas.getBoundingClientRect();
+              return [c.left+b.centerX*c.width/s.cameras.main.width, c.top+b.centerY*c.height/s.cameras.main.height];
+            }""")
+            page.mouse.click(x,y)
+        page.wait_for_function("""pose => gameInstance.scene.getScene('CharacterCreatorScene').preview.poseLabel === pose""", arg=pose)
+        if pose != "Soco":
+            page.screenshot(path=out / f"editor-jotaro-{pose}.png")
     browser.close()
