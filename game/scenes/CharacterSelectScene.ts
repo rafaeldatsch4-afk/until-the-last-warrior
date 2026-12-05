@@ -236,7 +236,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
 
     // 2. Header Title (Centered, Safe From Back Button)
     this.headerText = this.add
-      .text(width / 2, bounds.top + 26, "", {
+      .text(0, 26, "", {
         fontSize: "24px",
         color: "#ffd54a",
         fontStyle: "900",
@@ -256,9 +256,10 @@ export default class CharacterSelectScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    const titleAnchor = this.add.container(width / 2, bounds.top, [this.headerText]);
     this.tweens.add({
       targets: this.headerText,
-      y: bounds.top + 24,
+      y: 24,
       duration: 1500,
       yoyo: true,
       repeat: -1,
@@ -274,6 +275,22 @@ export default class CharacterSelectScene extends Phaser.Scene {
     this.createTooltip();
 
     this.updateUI();
+
+    const resizeSelector = () => {
+      const safe = ResponsiveUtils.getSafeBounds(this);
+      backBtnContainer.setPosition(Math.max(68, safe.left + 54), Math.max(26, safe.top + 20));
+      titleAnchor.y = safe.top;
+      this.charContainer.y = safe.top + 68;
+      this.arenaSelectorContainer.y = safe.bottom - 74;
+      this.fightBtn.y = safe.bottom - 28;
+      this.tooltipContainer.y = safe.bottom - 100;
+      this.hideTooltip();
+      this.createCharacterSelector();
+    };
+    this.scale.on(Phaser.Scale.Events.RESIZE, resizeSelector);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, resizeSelector);
+    });
   }
 
   private infoDesc!: Phaser.GameObjects.Text;
