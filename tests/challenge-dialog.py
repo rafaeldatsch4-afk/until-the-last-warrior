@@ -73,6 +73,15 @@ def verify_touch(page, width, height, original):
         return {cards:b.list.filter(o=>o.type==='Container').map(o=>box(o.list.at(-1))),
           back:box(b.getByName('back')), titleRight:c.left+t.right*sx};
       };
+      window.leaked = [];
+      scene.input.on('gameobjectdown', (_pointer,object) => {
+        const board = scene.children.getByName('challenge');
+        if (!board || object.depth === 600) return;
+        for (let parent = object; parent; parent = parent.parentContainer) {
+          if (parent === board) return;
+        }
+        window.leaked.push(object.name || object.type);
+      });
       window.transitions = 0;
       const proceed = scene.proceedToBattle;
       scene.proceedToBattle = function() { ++window.transitions; return proceed.call(this); };
@@ -86,11 +95,26 @@ def verify_touch(page, width, height, original):
     }""")
     tap = page.touchscreen.tap
     for w,h in [(height,width),(width,height)]:
+        page.evaluate("""() => {
+          window.challengeResized = false;
+          gameInstance.scale.once('resize', () => { window.challengeResized = true; });
+        }""")
         page.set_viewport_size({"width":w,"height":h})
         page.get_by_role("heading", name="GIRE O CELULAR").wait_for(
             state="visible" if w<h else "hidden")
+        page.wait_for_function("challengeResized")
     page.wait_for_function("""([w,h]) => gameInstance.scale.parentSize.width===w &&
         gameInstance.scale.parentSize.height===h""",arg=[width,height])
+    # GameCanvas debounces refresh by 100 ms. Read final CSS coordinates after
+    # the canvas and the poster transform have both stopped changing.
+    page.wait_for_function("""() => {
+      const key = JSON.stringify(touchMetrics());
+      if (key !== window.lastPosterLayout) {
+        window.lastPosterLayout = key;
+        window.layoutSince = performance.now();
+      }
+      return performance.now()-window.layoutSince > 200;
+    }""")
     m = page.evaluate("touchMetrics()")
     cards, back = m["cards"], m["back"]
     assert len(cards) == 3
@@ -115,7 +139,7 @@ def verify_touch(page, width, height, original):
     }""")
     if under[1] > cards[0][3]:
         tap(*under)
-    assert page.evaluate("selectorDowns") == 0
+    assert page.evaluate("selectorDowns") == 0 and page.evaluate("leaked") == []
     # Tap the selector's Fight button through the shield where exposed.
     # Its own handler must never receive the event.
     assert page.evaluate("transitions") == 0 and state(page) == original
