@@ -23,6 +23,7 @@ with sync_playwright() as pw:
               m.scene.start('CharacterSelectScene');
             }""", mode)
             page.wait_for_function("gameInstance.scene.getScene('CharacterSelectScene').charContainer?.length")
+            back_at_width = {}
             for step in range(2 if mode == "local_pvp" else 1):
                 previous = page.evaluate("""() => {
                   const s = gameInstance.scene.getScene('CharacterSelectScene');
@@ -61,12 +62,14 @@ with sync_playwright() as pw:
                       return { cards:s.charContainer.list.map(c=>box(c.list.at(-1))),
                         ids:s.state.characters.filter(c=>c.unlocked).map(c=>c.id),
                         confirm:box(s.fightBtn.list.at(-1)), label:s.fightBtn.list[1].text,
+                        badgeBounds:s.charContainer.list.flatMap(c=>c.list.filter(o=>o.text==="P1"||o.text==="P2").map(box)),
                         markers:s.charContainer.list.flatMap(c=>c.list.map(o=>o.text)).filter(t=>t==='P1'||t==='P2'),
                         back:box(s.children.list.find(o=>o.list?.some(t=>t.text==='← VOLTAR')).list.at(-1)) };
                     }""")
                     assert len(layout["cards"]) == len(layout["ids"]) > 1
-                    for x1, y1, x2, y2 in [*layout["cards"], layout["confirm"]]:
+                    for x1, y1, x2, y2 in [*layout["cards"], *layout["badgeBounds"], layout["confirm"]]:
                         assert 0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height, (width, step, x1,y1,x2,y2)
+                    back_at_width[width] = layout["back"]
                     x1,y1,x2,y2 = layout["back"]
                     assert 0 < (x1+x2)/2 < width and 0 < (y1+y2)/2 < height
                     assert "P1" in layout["markers"]
@@ -103,7 +106,12 @@ with sync_playwright() as pw:
             # Check the other exit using the same back control as a player.
             page.evaluate("""() => { gameInstance.scene.getScene('BattleScene').scene.start('CharacterSelectScene'); }""")
             page.wait_for_function("gameInstance.scene.isActive('CharacterSelectScene')")
-            click_box(layout["back"])
+            if mode == "local_pvp":
+                click_box(layout["confirm"])
+                page.wait_for_function("gameInstance.scene.getScene('CharacterSelectScene').selectionStep === 1")
+            page.set_viewport_size({"width":844, "height":390})
+            page.wait_for_function("gameInstance.scale.parentSize.width === 844")
+            click_box(back_at_width[844])
             page.wait_for_function("gameInstance.scene.isActive('MenuScene')")
             page.close()
     browser.close()
