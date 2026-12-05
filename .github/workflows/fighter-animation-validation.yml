@@ -55,3 +55,14 @@ jobs:
         with:
           name: selector-viewport
           path: test-results/selector/
+
+      - name: Browser regression (challenge cards)
+        run: |
+          source "$RUNNER_TEMP/selector-viewport/bin/activate"
+          python -m http.server 4175 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          GAME_URL=http://127.0.0.1:4175 python tests/challenge-dialog.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: challenge-cards
+          path: test-results/challenge/
