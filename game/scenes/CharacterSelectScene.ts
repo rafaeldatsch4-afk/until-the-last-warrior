@@ -980,6 +980,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   selectCharacter(id: number) {
+    this.hideTooltip();
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
     if (this.state.gameMode !== "local_pvp") {
       this.state.p1CharacterId = id;

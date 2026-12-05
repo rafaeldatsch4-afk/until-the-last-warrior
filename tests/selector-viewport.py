@@ -41,13 +41,19 @@ with sync_playwright() as pw:
                 assert len(layout["cards"]) == len(layout["ids"]) > 1
                 for x1, y1, x2, y2 in [*layout["cards"], layout["confirm"]]:
                     assert 0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height, (width, step, x1,y1,x2,y2)
+                x1,y1,x2,y2 = layout["back"]
+                assert 0 < (x1+x2)/2 < width and 0 < (y1+y2)/2 < height
                 assert "P1" in layout["markers"]
                 if step:
                     assert "P2" in layout["markers"]
                 assert layout["label"] == ("LUTAR!" if mode == "training" else f"CONFIRMAR P{step+1}")
                 def click_box(box):
                     x1,y1,x2,y2 = box
-                    page.mouse.click((x1+x2)/2, (y1+y2)/2)
+                    x, y = (x1+x2)/2, (y1+y2)/2
+                    # An achievement toast can briefly cover the first card on a fresh save.
+                    page.wait_for_function("([x,y]) => document.elementFromPoint(x,y) === gameInstance.canvas",
+                                           arg=[x,y])
+                    page.mouse.click(x, y)
                 # Click both horizontal extremes. A partially clipped card may still have a clickable centre.
                 for rank in [min, max]:
                     i = rank(range(len(layout["cards"])), key=lambda i:layout["cards"][i][0])
@@ -60,5 +66,10 @@ with sync_playwright() as pw:
                 if mode == "local_pvp" and step == 0:
                     page.wait_for_function("gameInstance.scene.getScene('CharacterSelectScene').selectionStep === 1")
             page.wait_for_function("gameInstance.scene.isActive('BattleScene')")
+            # Check the other exit using the same back control as a player.
+            page.evaluate("""() => { gameInstance.scene.getScene('BattleScene').scene.start('CharacterSelectScene'); }""")
+            page.wait_for_function("gameInstance.scene.isActive('CharacterSelectScene')")
+            click_box(layout["back"])
+            page.wait_for_function("gameInstance.scene.isActive('MenuScene')")
             page.close()
     browser.close()
