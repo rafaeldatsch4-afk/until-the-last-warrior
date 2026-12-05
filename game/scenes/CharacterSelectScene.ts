@@ -212,6 +212,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
     backBtnContainer.add(backHit);
 
     const exitToMenu = () => {
+      if (this.challengeOpen) return;
       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
       transitionTo(this, "MenuScene");
     };
@@ -556,6 +557,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   handleConfirm() {
+    if (this.challengeOpen) return;
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
 
     if (this.state.gameMode === "local_pvp") {
