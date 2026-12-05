@@ -106,6 +106,8 @@ with sync_playwright() as pw:
             print(head, frame, "collar rows", min(rows), max(rows))
         detail.resize((detail.width*2,detail.height*2), Image.Resampling.NEAREST).save(out / f"collar-{head}.png")
 
+    # Refresh the piece labels after loading the representative outfit.
+    page.evaluate("""() => { gameInstance.scene.getScene('CharacterCreatorScene').ui.refresh(); }""")
     # Jotaro with the scarf is the outfit currently displayed in the editor.
     for pose in ["Parado","Andar","Soco","Chute","Defesa"]:
         if pose != "Parado":
