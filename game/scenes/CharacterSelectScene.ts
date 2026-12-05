@@ -758,20 +758,28 @@ export default class CharacterSelectScene extends Phaser.Scene {
     this.charContainer.removeAll(true);
     const unlockedChars = this.state.characters.filter((c) => c.unlocked);
 
-    const { width } = this.cameras.main;
+    const bounds = ResponsiveUtils.getSafeBounds(this);
+    const width = bounds.right - bounds.left;
+    this.charContainer.x = (bounds.left + bounds.right) / 2;
     const isSmall = width < 680;
     const cardW = isSmall ? 68 : 82;
     const cardH = isSmall ? 78 : 94;
     const gapX = isSmall ? 6 : 8;
     const gapY = isSmall ? 8 : 10;
 
-    let itemsPerRow = Math.floor((width - 60) / (cardW + gapX));
+    let itemsPerRow = Math.floor((width - 12 + gapX) / (cardW + gapX));
     if (itemsPerRow < 1) itemsPerRow = 1;
     if (itemsPerRow > 10) itemsPerRow = 10;
 
     const colsInRow = Math.min(unlockedChars.length, itemsPerRow);
     const totalWidth = colsInRow * cardW + Math.max(0, colsInRow - 1) * gapX;
     const startX = -(totalWidth / 2) + cardW / 2;
+
+    const rows = Math.max(1, Math.ceil(unlockedChars.length / itemsPerRow));
+    // Leave room for the arena label and the hover/selection animation.
+    const gridHeight = rows * cardH + (rows - 1) * gapY;
+    const availableHeight = bounds.bottom - 114 - this.charContainer.y;
+    this.charContainer.setScale(Math.min(1, availableHeight / gridHeight));
 
     unlockedChars.forEach((char, index) => {
       const col = index % itemsPerRow;
