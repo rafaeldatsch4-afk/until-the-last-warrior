@@ -56,7 +56,7 @@ function illustrate(g: Phaser.GameObjects.Graphics, tier: typeof tiers[number]) 
 }
 
 export function openChallenge(scene: Phaser.Scene, choose: (level: number) => void, closed: () => void) {
-  const backdrop = scene.add.rectangle(0,0,1,1,0x080b10,0.97).setOrigin(0).setDepth(600).setInteractive();
+  const backdrop = scene.add.rectangle(0,0,scene.cameras.main.width,scene.cameras.main.height,0x080b10,0.97).setOrigin(0).setDepth(600).setInteractive();
   const board = scene.add.container(0,0).setDepth(601).setName("challenge");
   const label = (x: number, y: number, str: string, size: number, color = "#f8f4e9", bold = true) =>
     scene.add.text(x,y,str,{ fontFamily: "Arial, sans-serif", fontSize: size, color,
@@ -78,9 +78,14 @@ export function openChallenge(scene: Phaser.Scene, choose: (level: number) => vo
   };
   const back = scene.add.rectangle(707,24,86,44,0x262c35).setInteractive({useHandCursor:true}).setName("back");
   board.add([back,label(677,15,"VOLTAR",16)]);
-  back.on("pointerover", () => back.setFillStyle(0x484f59))
-      .on("pointerout", () => back.setFillStyle(0x262c35))
-      .on("pointerup", cancel);
+  let backPointer: number | undefined;
+  back.on("pointerdown", (p: Phaser.Input.Pointer) => {
+        backPointer = p.id;
+        back.setFillStyle(0x657080);
+      })
+      .on("pointerover", () => back.setFillStyle(0x484f59))
+      .on("pointerout", () => { backPointer = undefined; back.setFillStyle(0x262c35); })
+      .on("pointerup", (p: Phaser.Input.Pointer) => { if (p.id === backPointer) cancel(); });
 
   tiers.forEach((tier, i) => {
     const card = scene.add.container(i*253,68);
@@ -97,14 +102,20 @@ export function openChallenge(scene: Phaser.Scene, choose: (level: number) => vo
       .setName("level-" + tier.value).setInteractive({useHandCursor:true});
     hit.setStrokeStyle(1,tier.ink,0.55);
     card.add(hit);
-    let armed = false;
+    let pressedPointer: number | undefined;
     hit.on("pointerover", () => hit.setStrokeStyle(3,tier.ink))
-       .on("pointerout", () => { armed = false; card.y = 68; hit.setStrokeStyle(1,tier.ink,0.55); })
-       .on("pointerdown", () => { if (!settled) { armed = true; card.y = 70; } })
-       .on("pointerup", () => {
-         if (!armed || settled) return;
+       .on("pointerout", () => {
+         pressedPointer = undefined;
+         hit.setFillStyle(0xffffff,0).setStrokeStyle(1,tier.ink,0.55);
+       })
+       .on("pointerdown", (p: Phaser.Input.Pointer) => {
+         if (settled) return;
+         pressedPointer = p.id;
+         hit.setFillStyle(tier.ink,0.16).setStrokeStyle(3,tier.ink);
+       })
+       .on("pointerup", (p: Phaser.Input.Pointer) => {
+         if (p.id !== pressedPointer || settled) return;
          settled = true;
-         card.y = 68;
          // Keep the shield over the selector until the battle transition completes.
          choose(tier.value);
        });
@@ -113,6 +124,10 @@ export function openChallenge(scene: Phaser.Scene, choose: (level: number) => vo
     const b = ResponsiveUtils.getSafeBounds(scene);
     const scale = Math.min((b.width-16)/750,(b.height-16)/344,1.16);
     board.setScale(scale).setPosition(b.centerX-375*scale,b.centerY-172*scale);
+    // Back shares the poster scale visually, but needs a finger-sized target
+    // even when Phaser crops or scales its logical canvas to a small viewport.
+    const cssPerUnit = scene.game.canvas.getBoundingClientRect().height / scene.cameras.main.height;
+    back.setScale(1, Math.max(1, 49 / (44 * scale * cssPerUnit)));
     backdrop.setSize(scene.cameras.main.width,scene.cameras.main.height);
   }
   layout();
