@@ -1,4 +1,5 @@
 import { transitionTo } from "../utils/sceneTransition";
+import { openChallenge } from "../ui/ChallengeDialog";
 import Phaser from "phaser";
 import { GameState, isOnlineMode } from "../types";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
@@ -17,6 +18,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
   declare cache: Phaser.Cache.CacheManager;
   declare make: Phaser.GameObjects.GameObjectCreator;
 
+  private challengeOpen = false;
   private state!: GameState;
   private charContainer!: Phaser.GameObjects.Container;
   private selectionStep: number = 0; // 0 = P1, 1 = P2
@@ -210,6 +212,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
     backBtnContainer.add(backHit);
 
     const exitToMenu = () => {
+      if (this.challengeOpen) return;
       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
       transitionTo(this, "MenuScene");
     };
@@ -554,6 +557,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   handleConfirm() {
+    if (this.challengeOpen) return;
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
 
     if (this.state.gameMode === "local_pvp") {
@@ -593,114 +597,14 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   showDifficultyDialog() {
-    const width = this.cameras.main.width;
-    const height = this.cameras.main.height;
-
-    const overlay = this.add
-      .rectangle(0, 0, width, height, 0x000000, 0.85)
-      .setOrigin(0, 0)
-      .setDepth(100)
-      .setScrollFactor(0)
-      .setInteractive();
-
-    const dialog = this.add.container(width / 2, height / 2).setDepth(101);
-
-    const cardW = 420;
-    const cardH = 320;
-    const halfW = cardW / 2;
-    const halfH = cardH / 2;
-
-    const bg = this.add.graphics();
-    bg.lineStyle(3, 0x38bdf8, 1);
-    bg.fillStyle(0x0f172a, 0.98);
-    bg.fillRoundedRect(-halfW, -halfH, cardW, cardH, 16);
-    bg.strokeRoundedRect(-halfW, -halfH, cardW, cardH, 16);
-
-    // Inner subtle border
-    bg.lineStyle(1, 0x1e293b, 1);
-    bg.strokeRoundedRect(-halfW + 4, -halfH + 4, cardW - 8, cardH - 8, 12);
-
-    const title = this.add
-      .text(0, -halfH + 45, "SELECIONE A DIFICULDADE", {
-        fontSize: "20px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        color: "#ffffff",
-        fontStyle: "bold",
-        resolution: 3,
-      })
-      .setOrigin(0.5);
-
-    dialog.add([bg, title]);
-
-    const difficulties = [
-      { label: "FÁCIL", value: 0, color: 0x10b981, desc: "Inimigos mais lentos e com menor agressividade" },
-      { label: "NORMAL", value: 1, color: 0xf59e0b, desc: "Equilíbrio padrão de combate e combos da IA" },
-      { label: "DIFÍCIL", value: 2, color: 0xef4444, desc: "IA avançada com parries rápidos e combos mortais" },
-    ];
-
-    difficulties.forEach((diff, i) => {
-      const btnY = -25 + i * 62;
-      const btnW = 280;
-      const btnH = 46;
-
-      const btnBg = this.add
-        .rectangle(0, btnY, btnW, btnH, diff.color)
-        .setStrokeStyle(1.5, 0xffffff, 0.6)
-        .setInteractive({ useHandCursor: true });
-
-      const btnText = this.add
-        .text(0, btnY, diff.label, {
-          fontSize: "16px",
-          fontFamily: "'Plus Jakarta Sans', -apple-system, sans-serif",
-          color: "#000000",
-          fontStyle: "bold",
-          resolution: 3,
-        })
-        .setOrigin(0.5);
-
-      btnBg
-        .on("pointerover", () => {
-          btnBg.setAlpha(0.85);
-          btnBg.setScale(1.03);
-          btnText.setScale(1.03);
-        })
-        .on("pointerout", () => {
-          btnBg.setAlpha(1);
-          btnBg.setScale(1);
-          btnText.setScale(1);
-        })
-        .on("pointerdown", () => {
-          if (this.cache.audio.exists("sfx_select"))
-            this.sound.play("sfx_select");
-          this.state.difficulty = diff.value;
-          this.registry.set("gameState", this.state);
-          dialog.destroy();
-          overlay.destroy();
-          this.proceedToBattle();
-        });
-
-      dialog.add([btnBg, btnText]);
-    });
-
-    const closeBtn = this.add
-      .text(halfW - 30, -halfH + 30, "✕", {
-        fontSize: "20px",
-        fontFamily: "'Plus Jakarta Sans', -apple-system, sans-serif",
-        color: "#ef4444",
-        fontStyle: "bold",
-        resolution: 3,
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-
-    closeBtn.on("pointerover", () => closeBtn.setScale(1.2));
-    closeBtn.on("pointerout", () => closeBtn.setScale(1));
-    closeBtn.on("pointerdown", () => {
+    if (this.challengeOpen) return;
+    this.challengeOpen = true;
+    openChallenge(this, (level) => {
       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-      dialog.destroy();
-      overlay.destroy();
-    });
-    dialog.add(closeBtn);
+      this.state.difficulty = level;
+      this.registry.set("gameState", this.state);
+      this.proceedToBattle();
+    }, () => { this.challengeOpen = false; });
   }
 
   proceedToBattle() {
