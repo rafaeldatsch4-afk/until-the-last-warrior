@@ -56,8 +56,8 @@ function illustrate(g: Phaser.GameObjects.Graphics, tier: typeof tiers[number]) 
 }
 
 export function openChallenge(scene: Phaser.Scene, choose: (level: number) => void, closed: () => void) {
-  const backdrop = scene.add.rectangle(0,0,1,1,0x080b10,0.97).setOrigin(0).setDepth(100).setInteractive();
-  const board = scene.add.container(0,0).setDepth(101).setName("challenge");
+  const backdrop = scene.add.rectangle(0,0,1,1,0x080b10,0.97).setOrigin(0).setDepth(600).setInteractive();
+  const board = scene.add.container(0,0).setDepth(601).setName("challenge");
   const label = (x: number, y: number, str: string, size: number, color = "#f8f4e9", bold = true) =>
     scene.add.text(x,y,str,{ fontFamily: "Arial, sans-serif", fontSize: size, color,
       fontStyle: bold ? "bold" : "normal", resolution: 2 });
