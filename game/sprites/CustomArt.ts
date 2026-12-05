@@ -207,7 +207,10 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
   ];
   // A wrap from one outfit can trail behind a narrower boot from another.
   // Below the ankles, keep the cuff only inside the selected foot silhouette.
-  if ((data.part_legs || 'goku') !== (data.part_feet || 'goku')) {
+  const legs = data.part_legs || 'goku';
+  const feet = data.part_feet || 'goku';
+  if (legs !== feet) {
+    const heroBootsWithGi = legs === 'goku' && feet === 'saitama';
     const fitted = document.createElement('canvas');
     fitted.width = layers[2].width; fitted.height = layers[2].height;
     const mask = fitted.getContext('2d')!;
@@ -216,8 +219,20 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
     mask.fillRect(0, 0, fitted.width / scale, fitted.height / scale);
     for (const [f, pose] of posedAnchors.entries()) {
       const x = f % 4 * 192, y = Math.floor(f / 4) * 128;
-      mask.clearRect(x, y + pose.ankleY, 192, 128 - pose.ankleY);
-      if (f === 9) mask.clearRect(x + 138, y, 54, 77);
+      // The Hero boot shaft covers the last eleven units of the Dogi cuff.
+      const cuffY = pose.ankleY - (heroBootsWithGi ? 11 : 0);
+      mask.clearRect(x, y + cuffY, 192, 128 - cuffY);
+      if (heroBootsWithGi) {
+        const edge = mask.createLinearGradient(0, y + cuffY, 0, y + cuffY + 4);
+        edge.addColorStop(0, '#fff');
+        edge.addColorStop(1, 'transparent');
+        mask.fillStyle = edge;
+        mask.fillRect(x, y + cuffY, 192, 4);
+      }
+      if (f === 9) {
+        const raisedCuffX = heroBootsWithGi ? 130 : 138;
+        mask.clearRect(x + raisedCuffX, y, 192 - raisedCuffX, 77);
+      }
     }
     mask.setTransform(1, 0, 0, 1, 0, 0);
     mask.drawImage(layers[1], 0, 0); // exposed ankle
@@ -259,7 +274,10 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
       ctx.drawImage(accessory, -width / 2, 0, width, height); ctx.restore();
     }
     // The scarf wraps the neck just under the chin (the anchor), not the chest below it.
-    const collar = [neck[0] + 1 - 6.5, neck[1] - 3, 13, 13 * 126 / 221] as const;
+    const jotaro = data.part_head === 'jotaro';
+    const collarWidth = jotaro ? 11.5 : 13;
+    const collar = [neck[0] + 1 - collarWidth / 2, neck[1] - (jotaro ? .4 : 3),
+      collarWidth, collarWidth * 126 / 221] as const;
     if (accessory && accessoryId === 'scarf') {
       drawTails(ctx, tails, 'scarf', state, collar[0] + collar[2] * RING.scarf.knot[0], collar[1] + collar[3] * RING.scarf.knot[1], SCARF_TAIL_SWING[state], .9);
       drawRing(ctx, accessory, collar, RING.scarf, 'back');
