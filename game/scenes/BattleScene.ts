@@ -1009,7 +1009,7 @@ export default class BattleScene extends Phaser.Scene {
         !this.tweens.isTweening(this.enemy) &&
         !this.isP2Jumping
       ) {
-        // Artificial Intelligence controls movement
+        // CPU movement follows AI state only; P2 keyboard input belongs to the local player.
         let moveL = this.aiMoveDir === -1;
         let moveR = this.aiMoveDir === 1;
 
@@ -1022,7 +1022,7 @@ export default class BattleScene extends Phaser.Scene {
         let moveSpeed = 6 * frameScale;
         let isMoving = false;
 
-        if (this.enemyDefending || (this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (this.enemyDefending) {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         } else if (moveL) {
           this.enemy.x -= moveSpeed;
@@ -1036,7 +1036,7 @@ export default class BattleScene extends Phaser.Scene {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         }
 
-        if (isMoving && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (isMoving && !this.enemyDefending) {
           const walkAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
@@ -1058,14 +1058,6 @@ export default class BattleScene extends Phaser.Scene {
             this.p2StartPos.y,
             0.2,
           );
-        }
-
-        if (
-          !this.enemyDefending &&
-          this.battleInput && this.battleInput.checkActionDown("up", false) &&
-          !this.isP2Jumping
-        ) {
-          this.performJump(false);
         }
 
         // Cannot cross the player
