@@ -45,7 +45,7 @@ export class GohanFighter extends Fighter {
             core.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0xffff00);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 18 : 10) *
@@ -187,7 +187,7 @@ export class GohanFighter extends Fighter {
           onComplete: () => {
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             // Massive Shockwave rings
             for (let i = 0; i < 6; i++) {

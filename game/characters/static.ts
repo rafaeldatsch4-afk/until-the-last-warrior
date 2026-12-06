@@ -66,7 +66,7 @@ export class StaticFighter extends Fighter {
             bolt.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 18 : 8) * bs.getDamageMultiplier(transLevel),
@@ -120,7 +120,7 @@ export class StaticFighter extends Fighter {
 
         bs.cameras.main.shake(150, 0.02);
         bs.createImpactEffect(target.x, target.y + 120, 0x00ffff, "beam");
-        bs.takeDamage(!isPlayer, dmg);
+        bs.takeRangedDamage(!isPlayer, dmg);
 
         // Zaps
         for (let i = 0; i < 8; i++) {
@@ -200,7 +200,7 @@ export class StaticFighter extends Fighter {
       }
 
       bs.createImpactEffect(target.x, target.y + 120, 0xffffff, "beam");
-      bs.takeDamage(!isPlayer, dmg);
+      bs.takeRangedDamage(!isPlayer, dmg);
 
       bs.time.delayedCall(500, () => {
         if (!bs.scene.isActive()) return;

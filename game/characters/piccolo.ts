@@ -65,7 +65,7 @@ export class PiccoloFighter extends Fighter {
         });
 
         bs.createImpactEffect(target.x, target.y + 120, 0xff0000);
-        bs.takeDamage(
+        bs.takeRangedDamage(
           !isPlayer,
           Math.floor(
             (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transformLevel),
@@ -226,7 +226,7 @@ export class PiccoloFighter extends Fighter {
             bs.createScreenFlash(0xffaa00, 500, 1);
             bs.cameras.main.shake(800, 0.08);
             bs.createImpactEffect(endX, hand.y, 0xffaa00, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             // Shockwave rings at impact
             for (let i = 0; i < 5; i++) {
@@ -391,7 +391,7 @@ export class PiccoloFighter extends Fighter {
               }
 
               bs.createImpactEffect(target.x, target.y + 120, 0xffff00, "beam");
-              bs.takeDamage(!isPlayer, dmg);
+              bs.takeRangedDamage(!isPlayer, dmg);
               bs.onSpecialComplete(isPlayer);
             }
 

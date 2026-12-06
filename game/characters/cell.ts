@@ -48,7 +48,7 @@ export class CellFighter extends Fighter {
         });
 
         bs.createImpactEffect(target.x, target.y + 120, 0xffff00);
-        bs.takeDamage(
+        bs.takeRangedDamage(
           !isPlayer,
           Math.floor(
             (isComboFinisher ? 18 : 10) *

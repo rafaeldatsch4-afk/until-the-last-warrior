@@ -43,7 +43,7 @@ export class GojoFighter extends Fighter {
             orb.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, orbColor);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 20 : 10) *
@@ -196,7 +196,7 @@ export class GojoFighter extends Fighter {
             });
 
             bs.createImpactEffect(target.x, target.y + 120, 0x8a2be2, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             // Shockwave rings
             for (let i = 0; i < 4; i++) {
@@ -494,7 +494,7 @@ export class GojoFighter extends Fighter {
               });
 
               bs.createImpactEffect(target.x, target.y + 120, 0x8a2be2, "beam");
-              bs.takeDamage(!isPlayer, dmg);
+              bs.takeRangedDamage(!isPlayer, dmg);
 
               bs.tweens.add({
                 targets: darkOverlay,

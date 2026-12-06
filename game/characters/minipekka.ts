@@ -47,7 +47,7 @@ export class MiniPekkaFighter extends Fighter {
             pancake.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0xd2b48c);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel),
@@ -334,7 +334,7 @@ export class MiniPekkaFighter extends Fighter {
             } catch (e) {}
 
             bs.createImpactEffect(target.x, target.y + 120, 0xd35400, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             bs.tweens.add({
               targets: attacker,

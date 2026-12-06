@@ -58,7 +58,7 @@ export class ItachiFighter extends Fighter {
 
             if (bs.soundManager) bs.soundManager.playExplosion(true);
             bs.createImpactEffect(target.x, target.y + 120, fireballColor);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 20 : 10) *
@@ -107,7 +107,7 @@ export class ItachiFighter extends Fighter {
     bs.time.delayedCall(1000, () => {
       if (!bs.scene.isActive()) return;
       if (bs.soundManager) bs.soundManager.playExplosion(true);
-      bs.takeDamage(!isPlayer, dmg);
+      bs.takeRangedDamage(!isPlayer, dmg);
       bs.cameras.main.shake(160, 0.006);
       bs.time.delayedCall(300, () => {
         if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);

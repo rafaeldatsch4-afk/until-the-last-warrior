@@ -44,7 +44,7 @@ export class MadaraFighter extends Fighter {
             core.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, kiColor);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(12 * bs.getDamageMultiplier(transformLevel)),
             );
@@ -169,7 +169,7 @@ export class MadaraFighter extends Fighter {
           });
         }
 
-        bs.takeDamage(!isPlayer, dmg);
+        bs.takeRangedDamage(!isPlayer, dmg);
 
         bs.createScreenFlash(0xff4500, 500, 1);
         bs.createImpactEffect(target.x, target.y + 120, 0xff4500, "beam");
@@ -261,7 +261,7 @@ export class MadaraFighter extends Fighter {
 
         if (!bs.scene.isActive()) return;
 
-        bs.takeDamage(!isPlayer, dmg);
+        bs.takeRangedDamage(!isPlayer, dmg);
         bs.createScreenFlash(0xffffff, 1000, 1);
         bs.cameras.main.shake(1500, 0.2);
         if (bs.soundManager) bs.soundManager.playExplosion(true);

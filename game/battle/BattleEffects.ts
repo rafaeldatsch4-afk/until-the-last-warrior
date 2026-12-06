@@ -728,8 +728,8 @@ export class BattleEffects {
           onComplete: () => {
             if (!this.scene.scene.isActive()) return;
 
-            this.createImpactEffect(endX, hand.y, col, "beam");
-            this.scene.takeDamage(!isP, dmg);
+            const intercepted = this.scene.takeRangedDamage(!isP, dmg);
+            if (!intercepted) this.createImpactEffect(endX, hand.y, col, "beam");
             if (particles) {
               try {
                 if (particles.stop) particles.stop();
@@ -737,7 +737,7 @@ export class BattleEffects {
             }
 
             // Shockwave rings at impact
-            for (let i = 0; i < 3; i++) {
+            for (let i = 0; !intercepted && i < 3; i++) {
               const ring = this.borrowCircle(endX, hand.y, 20);
               ring.isFilled = false;
               ring.setStrokeStyle(4 + size * 2, col);
@@ -760,7 +760,7 @@ export class BattleEffects {
               targets: [beamOuter, beamMain, beamCore, beamHead, beamHeadGlow],
               alpha: 0,
               scaleY: 0,
-              duration: 300,
+              duration: intercepted ? 75 : 300,
               onComplete: () => {
                 this.rectPool.killAndHide(beamOuter);
                 this.rectPool.killAndHide(beamMain);

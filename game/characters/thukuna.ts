@@ -55,7 +55,7 @@ export class ThukunaFighter extends Fighter {
             arrow.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0xff4500);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 25 : 15) *
@@ -176,7 +176,7 @@ export class ThukunaFighter extends Fighter {
         });
 
         bs.createImpactEffect(target.x, target.y + 120, 0xff0000, "beam");
-        bs.takeDamage(!isPlayer, dmg);
+        bs.takeRangedDamage(!isPlayer, dmg);
         bs.onSpecialComplete(isPlayer);
       },
     });

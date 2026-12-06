@@ -51,7 +51,7 @@ export class ObitoFighter extends Fighter {
             orb.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, orbColor);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 25 : 15) *
@@ -284,7 +284,7 @@ export class ObitoFighter extends Fighter {
             bs.cameras.main.shake(600, 0.07);
 
             bs.createImpactEffect(target.x, target.y + 120, 0xcc0000, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             bs.tweens.add({
               targets: [beamOuter, beamCore],

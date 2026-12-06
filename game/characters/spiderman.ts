@@ -48,7 +48,7 @@ export class SpidermanFighter extends Fighter {
             webBall.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, webColor);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 15 : 10) *
