@@ -51,7 +51,7 @@ export class ChapolimFighter extends Fighter {
             heart.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0xffff00);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel),
@@ -291,7 +291,7 @@ export class ChapolimFighter extends Fighter {
                 });
               }
 
-              bs.takeDamage(!isPlayer, dmg);
+              bs.takeRangedDamage(!isPlayer, dmg);
               bs.onSpecialComplete(isPlayer);
             }
           },

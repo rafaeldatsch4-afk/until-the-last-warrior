@@ -57,7 +57,7 @@ export class CyberNinjaFighter extends Fighter {
                 target.y + 120 + (i * 10 - 10),
                 0xaaaaaa,
               );
-              bs.takeDamage(
+              bs.takeRangedDamage(
                 !isPlayer,
                 Math.floor(8 * bs.getDamageMultiplier(transLevel)),
               );

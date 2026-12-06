@@ -447,7 +447,7 @@ export class NarutoFighter extends Fighter {
             });
 
             bs.createImpactEffect(target.x, target.y + 120, color, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
             shuriken.destroy();
             bs.time.delayedCall(400, () => wind.destroy());
 

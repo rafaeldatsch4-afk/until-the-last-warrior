@@ -45,7 +45,7 @@ export class GokuFighter extends Fighter {
                 target.y + 120 + (Math.random() * 20 - 10),
                 0x00ffff,
               );
-              bs.takeDamage(
+              bs.takeRangedDamage(
                 !isPlayer,
                 Math.floor(5 * bs.getDamageMultiplier(transformLevel)),
               );
@@ -123,9 +123,15 @@ export class GokuFighter extends Fighter {
           ease: "Power2",
           onComplete: () => {
             if (!bs.scene.isActive()) return;
+            const cancelled = bs.takeRangedDamage(!isPlayer, dmg);
+            if (cancelled) {
+              beam.destroy();
+              core.destroy();
+              bs.onSpecialComplete(isPlayer);
+              return;
+            }
             bs.cameras.main.shake(300, 0.02);
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-            bs.takeDamage(!isPlayer, dmg);
 
             bs.tweens.add({
               targets: [beam, core],
@@ -225,7 +231,7 @@ export class GokuFighter extends Fighter {
             if (!bs.scene.isActive()) return;
             bs.cameras.main.shake(500, 0.04);
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             bs.tweens.add({
               targets: [bomb, bombGlow],

@@ -1,3 +1,4 @@
+import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
@@ -215,6 +216,10 @@ export default class BattleScene extends Phaser.Scene {
   public debugCirclesDestroyed: boolean = false;
   public p1Aura!: Phaser.GameObjects.Shape;
   public p2Aura!: Phaser.GameObjects.Shape;
+  private signatureInk: (Phaser.GameObjects.Graphics | undefined)[] = [];
+  private signatureGuardPress = [-Infinity, -Infinity];
+  private signatureGuardUse = [-Infinity, -Infinity];
+  private signaturePose = [0, 0];
   public p1Shield!: Phaser.GameObjects.Arc;
   public p2Shield!: Phaser.GameObjects.Arc;
 
@@ -301,6 +306,10 @@ export default class BattleScene extends Phaser.Scene {
     this.p2LastBlockTime = 0;
     this.p1StunnedUntil = 0;
     this.p2StunnedUntil = 0;
+    this.signatureInk = [];
+    this.signatureGuardPress = [-Infinity, -Infinity];
+    this.signatureGuardUse = [-Infinity, -Infinity];
+    this.signaturePose = [0, 0];
     this.p1DefendStartTime = 0;
     this.p2DefendStartTime = 0;
     this.p1WasDefending = false;
@@ -1504,6 +1513,11 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
 
+    }
+
+    if (!isOnlineMode(this.gameState.gameMode)) {
+      this.drawSignatureGuard(true);
+      this.drawSignatureGuard(false);
     }
 
     // Both host and guest must update the remote fighter independently of
@@ -3147,7 +3161,7 @@ export default class BattleScene extends Phaser.Scene {
                         baseDamage * this.getDamageMultiplier(transLevel, isPlayer),
                       );
 
-                      this.takeDamage(!isPlayer, damage);
+                      this.takeRangedDamage(!isPlayer, damage);
                       this.modifyKi(isPlayer, 5);
 
                       // Visual Impact
@@ -4840,7 +4854,104 @@ export default class BattleScene extends Phaser.Scene {
     this.anims.resumeAll();
   }
 
-  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false) {
+  private getSignatureGuardStyle(isP: boolean) {
+    const data = isP ? this.playerData : this.enemyData;
+    const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+    return guardStyle(data.key, level, data.customData?.part_accessory);
+  }
+
+  private drawSignatureGuard(isP: boolean) {
+    const index = isP ? 0 : 1;
+    const target = isP ? this.player : this.enemy;
+    const rival = isP ? this.enemy : this.player;
+    let ink = this.signatureInk[index];
+    ink?.clear();
+    if (!target?.active || !rival?.active || this.isBattleOver ||
+        !(isP ? this.playerDefending : this.enemyDefending) ||
+        (isP ? this.isP1Jumping : this.isP2Jumping) ||
+        this.time.now < (isP ? this.p1StunnedUntil : this.p2StunnedUntil)) return;
+    const style = this.getSignatureGuardStyle(isP);
+    const timeLeft = this.signaturePose[index] - this.time.now;
+    const impact = timeLeft > 0;
+    const close = Math.abs(target.x - rival.x) <= CLOSE_GUARD_RANGE;
+    if (!(style === "shield" || style === "absorb" || style === "dodge" ||
+        ((close || impact) && (style === "staff" || style === "cross" || style === "blade")))) return;
+    (isP ? this.p1Shield : this.p2Shield)?.setVisible(false);
+    ink ??= this.signatureInk[index] = this.add.graphics().setDepth(3);
+    const hand = this.getHandPosition(isP);
+    const side = rival.x >= target.x ? 1 : -1;
+    const x = Phaser.Math.Clamp(hand.x, target.x - 56, target.x + 56) + side * 12;
+    const y = Phaser.Math.Clamp(hand.y, target.y + 8, target.y + 92);
+    const stroke = (x1: number, y1: number, x2: number, y2: number, w: number, color: number) =>
+      ink!.lineStyle(w, color, .95).lineBetween(x1, y1, x2, y2);
+    if (style === "shield") {
+      const sx = target.x + 82 * side, sy = target.y + 57;
+      const points = [[0,-66],[24,-47],[24,38],[0,67],[-24,38],[-24,-47]]
+        .map(([dx,dy])=>new Phaser.Geom.Point(sx + dx * side, sy + dy));
+      ink.fillStyle(0x106da6, .39).fillPoints(points, true);
+      ink.lineStyle(impact ? 6 : 4, 0x9bf5ff, .92).strokePoints(points, true);
+      stroke(sx - 19 * side, sy - 19, sx + 19 * side, sy - 19, 2, 0x9bf5ff);
+      stroke(sx - 19 * side, sy + 14, sx + 19 * side, sy + 14, 2, 0x9bf5ff);
+    } else if (style === "absorb" || style === "dodge") {
+      if (impact) {
+        const color = style === "absorb" ? 0xf57aff : 0xe6fbff;
+        ink.lineStyle(3, color, .8).strokeEllipse(target.x, target.y + 63, 108, 145);
+      }
+    } else {
+      const phase = impact ? 1 - Phaser.Math.Clamp(timeLeft / 260, 0, 1) : 0;
+      // Open the weapon guard through contact and retract it once, rather than looping a swing.
+      const swing = impact ? Math.sin(Math.PI * phase) : 0;
+      const weapon = (dir: number, second = false) => {
+        const a = Phaser.Math.DegToRad(-49 + swing * (style === "staff" ? 129 : 98));
+        const reach = style === "staff" ? 69 : 60;
+        const dx = dir * Math.cos(a) * reach, dy = Math.sin(a) * reach;
+        const px = x + side * swing * 26 + (second ? -side * swing * 13 : 0);
+        const py = y - swing * 10 + (second ? swing * 13 : 0);
+        stroke(px - dx, py - dy, px + dx, py + dy, 10, 0x241b27);
+        stroke(px - dx, py - dy, px + dx, py + dy, 6, style === "staff" ? 0xba8150 : 0xcfe7f9);
+        if (style === "staff") {
+          ink!.fillStyle(0xd6b695, .9).fillCircle(px + dx, py + dy, 5);
+        } else {
+          const hx = px - dx * .53, hy = py - dy * .53;
+          stroke(hx - dy * .18, hy + dx * .18, hx + dy * .18, hy - dx * .18, 5, 0xdaa748);
+        }
+      };
+      weapon(side);
+      if (style === "cross") weapon(-side, true);
+    }
+  }
+
+  private playSignatureGuardImpact(isP: boolean, reaction: GuardReaction) {
+    const target = isP ? this.player : this.enemy;
+    const rival = isP ? this.enemy : this.player;
+    const direction = rival.x >= target.x ? 1 : -1;
+    const time = this.time.now;
+    this.signaturePose[isP ? 0 : 1] = time + 260;
+    const color = reaction === "absorb" ? 0xf57aff : reaction === "staff-break" ? 0xffc382 : 0xbaefff;
+    const x = target.x + direction * 54;
+    const y = target.y + 58;
+    this.createImpactEffect(x, y, color, "block");
+    if (reaction === "dodge") {
+      const ghost = this.add.sprite(target.x, target.y, target.texture.key, target.frame.name)
+        .setOrigin(target.originX, target.originY).setScale(target.scaleX, target.scaleY)
+        .setFlipX(target.flipX).setDepth(target.depth + 1).setTintFill(color).setAlpha(.65);
+      this.tweens.add({ targets: ghost, x: target.x - direction * 55, angle: -direction * 15,
+        alpha: 0, duration: 230, onComplete: () => ghost.destroy() });
+    }
+    const label: Partial<Record<GuardReaction, string>> = {
+      "staff-break": "PODER REBATIDO", "blade-break": "PODER CORTADO",
+      dodge: "ESQUIVA", absorb: "KI ABSORVIDO", shield: "ESCUDO",
+    };
+    this.battleUI?.showLog(label[reaction] ?? "");
+    this.soundManager?.playBlock();
+  }
+
+  // True means the incoming cast was negated. Callers can skip their normal impact.
+  takeRangedDamage(isP: boolean, baseDmg: number): boolean {
+    return this.takeDamage(isP, baseDmg, false, true) === true;
+  }
+
+  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false) {
     if (this.isBattleOver || !this.scene.isActive()) return;
     
     // Check for successful dodge (dashing i-frames)
@@ -4858,6 +4969,28 @@ export default class BattleScene extends Phaser.Scene {
        } else {
            return;
        }
+    }
+
+    const guardTarget = isP ? this.player : this.enemy;
+    const guardRival = isP ? this.enemy : this.player;
+    const signatureIndex = isP ? 0 : 1;
+    const guardStart = isP ? this.p1DefendStartTime : this.p2DefendStartTime;
+    const now = this.time.now;
+    const guarding = (isP ? this.playerDefending : this.enemyDefending) &&
+      now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
+    const signature = guarding && !isOnlineMode(this.gameState.gameMode)
+      ? guardReaction({ style: this.getSignatureGuardStyle(isP),
+          distance: Math.abs(guardTarget.x - guardRival.x), ranged,
+          grounded: !(isP ? this.isP1Jumping : this.isP2Jumping),
+          guardAge: now - guardStart,
+          sinceUse: now - this.signatureGuardUse[signatureIndex],
+          alreadyUsed: this.signatureGuardPress[signatureIndex] === guardStart })
+      : "standard";
+    if (signature === "staff-break" || signature === "blade-break" || signature === "dodge") {
+      this.signatureGuardUse[signatureIndex] = now;
+      this.signatureGuardPress[signatureIndex] = guardStart;
+      this.playSignatureGuardImpact(isP, signature);
+      return true;
     }
 
     let dmg = baseDmg;
@@ -4961,7 +5094,9 @@ export default class BattleScene extends Phaser.Scene {
       // Base parry window: 220ms. In Story Mode, defense stat expands parry window (+10ms per point, up to 360ms)
       const parryWindow = (isStoryMode && isP) ? Math.min(360, 220 + defStat * 10) : 200;
       const defendStartTime = isP ? this.p1DefendStartTime : this.p2DefendStartTime;
-      const isParry = (this.time.now - defendStartTime) < parryWindow;
+      const rangedSignature = ranged && !isOnlineMode(this.gameState.gameMode) &&
+        ["staff", "cross", "blade", "dodge", "absorb"].includes(this.getSignatureGuardStyle(isP));
+      const isParry = !rangedSignature && (this.time.now - defendStartTime) < parryWindow;
 
       if (isParry) {
         // Successful parry completely resets defender's posture and consecutive block pressure
@@ -5137,7 +5272,7 @@ export default class BattleScene extends Phaser.Scene {
         }
 
         const blocks = isP ? this.p1ConsecutiveBlocks : this.p2ConsecutiveBlocks;
-        const postureDmg = Math.max(26, Math.floor(baseDmg * 1.5 + blocks * 8));
+        const postureDmg = Math.max(26, Math.floor(baseDmg * (signature === "shield" ? 1 : 1.5) + blocks * 8));
 
         if (isP) {
           this.p1GuardGauge = Math.min(100, this.p1GuardGauge + postureDmg);
@@ -5153,20 +5288,28 @@ export default class BattleScene extends Phaser.Scene {
           return;
         }
 
-        dmg = Math.floor(baseDmg * 0.3);
+        if (signature === "absorb") {
+          const split = splitAbsorption(baseDmg);
+          dmg = split.damage;
+          this.modifyKi(isP, split.ki);
+          this.playSignatureGuardImpact(isP, signature);
+        } else {
+          dmg = Math.floor(baseDmg * (signature === "shield" ? 0.15 : 0.3));
+          if (signature === "shield") this.playSignatureGuardImpact(isP, signature);
+        }
       }
 
       const currentGuard = isP ? this.p1GuardGauge : this.p2GuardGauge;
       const isGuardStrained = currentGuard >= 60;
 
-      // Block effect
-      this.createImpactEffect(
+      // Special reactions already drew their impact: avoid doubling the sparks.
+      if (signature !== "absorb" && signature !== "shield") this.createImpactEffect(
         target.x,
         target.y + 40,
         isGuardStrained ? 0xff4400 : 0x3498db,
         "block",
       ); // Blue shield spark or red strained spark
-      if (this.soundManager) {
+      if (this.soundManager && signature !== "absorb" && signature !== "shield") {
         if (isGuardStrained) {
           this.soundManager.playMetalSparks();
         } else {
@@ -5312,6 +5455,7 @@ export default class BattleScene extends Phaser.Scene {
       if (isP) this.playerHp = this.playerData.maxHp;
     }
 
+    if (signature === "absorb" || signature === "shield") return;
     if (target.active) {
       // The single local impact already communicates a hit. Keep the
       // read on the character itself without a second critical particle cloud.
@@ -5520,6 +5664,7 @@ export default class BattleScene extends Phaser.Scene {
 
     if (this.p1Shield) this.p1Shield.setVisible(false);
     if (this.p2Shield) this.p2Shield.setVisible(false);
+    this.signatureInk.forEach(ink => ink?.clear());
     if (this.p1Aura) this.p1Aura.setVisible(false);
     if (this.p2Aura) this.p2Aura.setVisible(false);
     if (this.p1DebugCircle) this.p1DebugCircle.setVisible(false);

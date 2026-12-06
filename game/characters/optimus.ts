@@ -47,7 +47,7 @@ export class OptimusFighter extends Fighter {
             blast.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 20 : 12) *
@@ -155,7 +155,7 @@ export class OptimusFighter extends Fighter {
             }
 
             bs.createImpactEffect(targetX, targetY, 0xffaa00);
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             // Shockwave ring
             const ring = bs.add
@@ -311,7 +311,7 @@ export class OptimusFighter extends Fighter {
           onComplete: () => {
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x00eaff, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             // Massive Shockwave rings
             for (let i = 0; i < 6; i++) {

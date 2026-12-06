@@ -99,7 +99,7 @@ export class SaitamaFighter extends Fighter {
                 bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
                 bs.cameras.main.shake(100, 0.03);
 
-                bs.takeDamage(
+                bs.takeRangedDamage(
                   !isPlayer,
                   Math.floor(
                     (isComboFinisher ? 15 : 20) *

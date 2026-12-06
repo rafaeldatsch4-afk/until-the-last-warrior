@@ -49,7 +49,7 @@ export class LeonardoFighter extends Fighter {
             shuriken.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x00ff00);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel),

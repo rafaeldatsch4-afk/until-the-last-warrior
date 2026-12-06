@@ -53,7 +53,7 @@ export class FrierenFighter extends Fighter {
         });
 
         bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-        bs.takeDamage(
+        bs.takeRangedDamage(
           !isPlayer,
           Math.floor(
             (isComboFinisher ? 20 : 12) * bs.getDamageMultiplier(transLevel),
@@ -170,7 +170,7 @@ export class FrierenFighter extends Fighter {
 
         bs.createImpactEffect(target.x, hand.y, 0x000000, "beam");
         bs.createImpactEffect(target.x, target.y + 120, 0xffffff, "beam");
-        bs.takeDamage(!isPlayer, dmg); // Buffed dmg
+        bs.takeRangedDamage(!isPlayer, dmg); // Buffed dmg
 
         // Massive Shockwave rings
         for (let i = 0; i < 3; i++) {
@@ -347,7 +347,7 @@ export class FrierenFighter extends Fighter {
             });
 
             bs.createImpactEffect(target.x, target.y + 120, 0x9b59b6, "beam");
-            bs.takeDamage(!isPlayer, dmg);
+            bs.takeRangedDamage(!isPlayer, dmg);
 
             bs.tweens.add({
               targets: [hole, ring, aura],

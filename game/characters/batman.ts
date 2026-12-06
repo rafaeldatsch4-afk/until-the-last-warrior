@@ -62,7 +62,7 @@ export class BatmanFighter extends Fighter {
             batarang.destroy();
             if (!bs.scene.isActive()) return;
             bs.createImpactEffect(target.x, target.y + 120, 0x333333);
-            bs.takeDamage(
+            bs.takeRangedDamage(
               !isPlayer,
               Math.floor(
                 (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel),
@@ -204,7 +204,7 @@ export class BatmanFighter extends Fighter {
 
             if (i === 4) {
               bs.cameras.main.shake(300, 0.02);
-              bs.takeDamage(!isPlayer, dmg);
+              bs.takeRangedDamage(!isPlayer, dmg);
               bs.onSpecialComplete(isPlayer);
             }
           },
