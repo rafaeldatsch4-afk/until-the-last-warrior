@@ -28,61 +28,7 @@ export class ObitoFighter extends Fighter {
     const startY = attacker.y;
 
     if (attackType === "melee") {
-      // Obito Melee: Staff strike (Paulada)
-      bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch");
-
-      // Dash forward
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        ease: "Power2",
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-
-          // Visual effect for the staff hit
-          const hitColor = transformLevel === 1 ? 0x000000 : 0xffaa00;
-          const hitLine = bs.add
-            .rectangle(target.x, target.y + 120, 60, 6, hitColor)
-            .setRotation(isPlayer ? 0.5 : -0.5)
-            .setDepth(6);
-          bs.tweens.add({
-            targets: hitLine,
-            alpha: 0,
-            scaleX: 1.5,
-            duration: 150,
-            onComplete: () => hitLine.destroy(),
-          });
-
-          bs.createImpactEffect(target.x, target.y + 120, hitColor);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 22 : 12) *
-                bs.getDamageMultiplier(transformLevel),
-            ),
-          );
-          bs.cameras.main.shake(150, 0.02);
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-
-            // Dash back
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              ease: "Power2",
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transformLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Obito Ki: Fireball / Truth-Seeking Orb
       bs.playFighterAnimation(attacker, transformLevel, "punch");

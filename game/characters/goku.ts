@@ -22,7 +22,7 @@ export class GokuFighter extends Fighter {
     const bs = scene as any;
 
     if (attackType === "melee") {
-      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount, isComboFinisher, isComboFinisher ? 20 : 10);
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Goku Ki: Rapid small blasts
       bs.playFighterAnimation(attacker, transformLevel, "punch");

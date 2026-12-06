@@ -3,6 +3,9 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import addCell from './combo-art/cell.mjs';
+import addLeonardo from './combo-art/leonardo.mjs';
+import addGear from './combo-art/gear.mjs';
 import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
 const out = new URL('../game/assets/fighter-motion-generated/', import.meta.url);
@@ -191,6 +194,10 @@ for (const file of files) {
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
+  const comboContext = { fighter, cell, packCell, W, H, atlas };
+  addCell(comboContext);
+  addLeonardo(comboContext);
+  addGear(comboContext);
   // Shelf pack new trimmed drawings below the existing PNG.
   const width = Math.max(info.width, W);
   let x = 0, y = info.height + 1, rowHeight = 0;

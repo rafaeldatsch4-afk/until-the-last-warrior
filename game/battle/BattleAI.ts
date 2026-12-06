@@ -1,4 +1,4 @@
-import { plantedReach, usesPlantedCombat } from "../sprites/PlantedCombat";
+import { strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 export class BattleAI {
   scene: any;
@@ -197,11 +197,11 @@ export class BattleAI {
 
   private meleeInRange(distance: number, normalReach = 150) {
     const { enemyData, enemy, player } = this.scene;
-    const key = enemyData?.key === "custom_999" ? enemyData.baseKey : enemyData?.key;
+    const key = enemyData?.key;
     if (!key || !usesPlantedCombat(key)) return distance < normalReach;
-    // Use the shorter jab's reach so both the next punch and the next kick
-    // are viable. Keep approaching rather than throwing attacks into air.
-    return distance <= plantedReach(key, "punch", enemy?.scaleX) && Math.abs((enemy?.y ?? 0) - (player?.y ?? 0)) <= 68;
+    const form = key + (this.scene.enemyTransformLevel === 1 ? "_ssj" : this.scene.enemyTransformLevel === 2 ? "_ui" : "");
+    const minimum = Math.min(...([0,1,2] as const).map(i => strikeProperties(form, i, enemy?.scaleX).reach));
+    return distance <= minimum && Math.abs((enemy?.y ?? 0) - (player?.y ?? 0)) <= 68;
   }
 
   private guard(duration: number, alpha: number, scale: number) {

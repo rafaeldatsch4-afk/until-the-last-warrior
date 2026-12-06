@@ -26,47 +26,7 @@ export class SpidermanFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // Swift kick/punch combo
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-
-          const hits = isComboFinisher ? 3 : 1;
-          for (let i = 0; i < hits; i++) {
-            bs.time.delayedCall(i * 100, () => {
-              bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-              bs.takeDamage(
-                !isPlayer,
-                Math.floor(
-                  (isComboFinisher ? 8 : 12) *
-                    bs.getDamageMultiplier(transLevel),
-                ),
-              );
-              target.x += attacker.x < target.x ? 5 : -5;
-              bs.cameras.main.shake(100, 0.01);
-            });
-          }
-
-          bs.time.delayedCall(hits * 100 + 100, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Ki Blast: Web Ball
       bs.playFighterAnimation(attacker, transLevel, "punch");

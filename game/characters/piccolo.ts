@@ -24,44 +24,7 @@ export class PiccoloFighter extends Fighter {
     const startY = attacker.y;
 
     if (attackType === "melee") {
-      // Piccolo Melee: Stretchy arm
-      bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch");
-
-      const hand = bs.getHandPosition(isPlayer);
-      const arm = bs.add
-        .rectangle(hand.x, hand.y, 0, 8, 0x228b22)
-        .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-        .setDepth(4);
-
-      bs.tweens.add({
-        targets: arm,
-        width: Math.abs(target.x - attacker.x) - 20,
-        duration: 100,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 18 : 10) *
-                bs.getDamageMultiplier(transformLevel),
-            ),
-          );
-
-          bs.tweens.add({
-            targets: arm,
-            width: 0,
-            duration: 100,
-            delay: 50,
-            onComplete: () => {
-              arm.destroy();
-              bs.playFighterAnimation(attacker, transformLevel, "idle");
-              bs.setActionState(isPlayer, false);
-            },
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Piccolo Ki: Eye laser
       bs.playFighterAnimation(attacker, transformLevel, "punch");

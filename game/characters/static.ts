@@ -25,56 +25,7 @@ export class StaticFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-
-          const hits = isComboFinisher ? 3 : 1;
-          for (let i = 0; i < hits; i++) {
-            bs.time.delayedCall(i * 100, () => {
-              bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-              bs.takeDamage(
-                !isPlayer,
-                Math.floor(
-                  (isComboFinisher ? 15 : 10) *
-                    bs.getDamageMultiplier(transLevel),
-                ),
-              );
-
-              // Zap visual
-              const zap = bs.add.graphics();
-              zap.lineStyle(2, 0x00ffff, 1);
-              zap.beginPath();
-              zap.moveTo(attacker.x, attacker.y + 100);
-              zap.lineTo(
-                target.x + (Math.random() * 20 - 10),
-                target.y + 120 + (Math.random() * 20 - 10),
-              );
-              zap.strokePath();
-              bs.time.delayedCall(50, () => zap.destroy());
-            });
-          }
-
-          bs.time.delayedCall(hits * 100 + 100, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Ki Blast: Electric Bolt
       bs.playFighterAnimation(attacker, transLevel, "punch");

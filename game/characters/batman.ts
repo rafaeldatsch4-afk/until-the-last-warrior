@@ -26,48 +26,7 @@ export class BatmanFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // Batman melee: lunging punch
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        y: target.y + 20,
-        rotation: 0, // the punch pose is drawn upright; tilting would distort it
-        duration: 150,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 18 : 10) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-          target.y -= 20; // Knock up slightly
-          bs.tweens.add({
-            targets: target,
-            y: target.y + 20,
-            duration: 100,
-            ease: "Bounce.easeOut",
-          });
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              y: startY,
-              rotation: 0,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Batman Ki: Batarang throw
       bs.playFighterAnimation(attacker, transLevel, "punch");

@@ -104,7 +104,8 @@ export function registerFighterAnimations(
       createTimedAnimation(`${baseKey}_${action}`, atlas, definitionToUse.frames, definitionToUse.repeat, definitionToUse.yoyo);
     }
     // Only the dedicated fighter sheets carry a full, character-specific set.
-    for (const [action, frames] of Object.entries(plantedClips(texKey))) {
+    for (const [action, frames] of Object.entries(plantedClips(texKey, frame => atlas.has(frame),
+      !!(tex as Phaser.Textures.Texture & { customMotionSword?: boolean }).customMotionSword))) {
       if (frames.every(([frame]) => atlas.has(frame))) {
         createTimedAnimation(`${baseKey}_${action}`, atlas, frames);
       }

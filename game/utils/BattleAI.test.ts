@@ -39,13 +39,13 @@ for (const difficulty of [0,1,2]) {
       s.enemyHp = state === "lowCPU" ? 10 : 100;
       s.playerKi = state === "highPlayerKi" ? 85 : 0;
       for (const [ki, expected] of [[49,"basic"],[50,"special"],[99,"basic"],[100,"super"]] as const) {
-        for (const distance of [120,390]) {
+        for (const distance of [90,120,390]) {
           // High player KI normally chooses a regular special on the [0.4,0.6) roll.
           roll = state === "highPlayerKi" ? 0.5 : 0.3;
           s.enemyKi=ki; s.enemy.x=distance; calls.length=0;
           ai.enemyDecide();
           const intended = state === "highPlayerKi" && ki >= 50 ? "special" : expected;
-          assert.deepEqual(calls,[intended === "basic" ? (distance < 150 ? "melee" : "ki") : intended],state);
+          assert.deepEqual(calls,[intended === "basic" ? (distance <= 105 ? "melee" : "ki") : intended],state);
         }
       }
     }

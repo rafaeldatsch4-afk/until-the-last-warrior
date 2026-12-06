@@ -24,44 +24,7 @@ export class LeonardoFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 150,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playSwordSlash(isComboFinisher);
-
-          // Minecraft Java Style Sword Sweep Slash Trail
-          if (bs.createSwordSweepSlash) {
-            bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0x2ecc71, 1.25);
-          } else if (bs.effects?.createSwordSweepSlash) {
-            bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0x2ecc71, 1.25);
-          }
-
-          bs.createImpactEffect(target.x, target.y + 60, 0x2ecc71, "melee");
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 20 : 12) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {

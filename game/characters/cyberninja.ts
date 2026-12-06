@@ -25,65 +25,7 @@ export class CyberNinjaFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // CyberNinja Melee: Katana dash
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-
-      // Dash line
-      const dashLine = bs.add.graphics().setDepth(5);
-      dashLine.lineStyle(2, 0x00ffff, 0.8);
-      dashLine.lineBetween(
-        attacker.x,
-        attacker.y + 120,
-        target.x + (attacker.x < target.x ? 40 : -40),
-        target.y + 120,
-      );
-      bs.tweens.add({
-        targets: dashLine,
-        alpha: 0,
-        duration: 200,
-        onComplete: () => dashLine.destroy(),
-      });
-
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? 40 : -40),
-        duration: 100, // Dash through
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playSwordSlash(isComboFinisher);
-
-          // Minecraft Java Style Sword Sweep Slash Trail
-          const bladeColor = transLevel > 0 ? 0xff0055 : 0x00eaff;
-          if (bs.createSwordSweepSlash) {
-            bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, bladeColor, 1.3);
-          } else if (bs.effects?.createSwordSweepSlash) {
-            bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, bladeColor, 1.3);
-          }
-
-          bs.createImpactEffect(target.x, target.y + 60, bladeColor, "melee");
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 22 : 12) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            attacker.setFlipX(!attacker.flipX); // Face back
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                attacker.setFlipX(isPlayer ? false : true); // Reset flip
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // CyberNinja Ki: Shuriken throw
       bs.playFighterAnimation(attacker, transLevel, "punch");

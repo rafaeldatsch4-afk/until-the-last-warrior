@@ -24,45 +24,7 @@ export class VegetaFighter extends Fighter {
     const startY = attacker.y;
 
     if (attackType === "melee") {
-      // Vegeta Melee: Rapid aggressive punches
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
-          const hits = isComboFinisher ? 4 : 2;
-          for (let i = 0; i < hits; i++) {
-            bs.time.delayedCall(i * 100, () => {
-              if (!bs.scene.isActive()) return;
-              if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-              bs.createImpactEffect(
-                target.x + (Math.random() * 20 - 10),
-                target.y + 120 + (Math.random() * 20 - 10),
-                0xffffff,
-              );
-              bs.takeDamage(
-                !isPlayer,
-                Math.floor(5 * bs.getDamageMultiplier(transformLevel)),
-              );
-              bs.modifyKi(isPlayer, 2);
-            });
-          }
-          bs.time.delayedCall(hits * 100, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transformLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Vegeta Ki: Continuous energy bullets (Lucora Gun)
       bs.playFighterAnimation(attacker, transformLevel, "punch");

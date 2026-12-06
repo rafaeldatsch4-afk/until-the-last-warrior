@@ -24,43 +24,7 @@ export class GohanFighter extends Fighter {
     const startY = attacker.y;
 
     if (attackType === "melee") {
-      // Gohan Melee: High kick
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -30 : 30),
-        y: target.y - 30,
-        duration: 150,
-        ease: "Sine.easeOut",
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
-
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 20 : 12) *
-                bs.getDamageMultiplier(transformLevel),
-            ),
-          );
-
-          bs.time.delayedCall(150, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              y: startY,
-              duration: 200,
-              ease: "Sine.easeIn",
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transformLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Gohan Ki: Quick Masenko blast
       bs.playFighterAnimation(attacker, transformLevel, "punch");

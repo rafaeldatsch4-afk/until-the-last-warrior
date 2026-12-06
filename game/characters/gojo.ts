@@ -24,7 +24,7 @@ export class GojoFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount, isComboFinisher, isComboFinisher ? 22 : 12);
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {

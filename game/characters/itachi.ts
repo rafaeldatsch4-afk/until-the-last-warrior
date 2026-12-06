@@ -26,56 +26,7 @@ export class ItachiFighter extends Fighter {
     const startX = attacker.x;
 
     if (attackType === "melee") {
-      // Itachi Melee: Totsuka slash (Susanoo) or Kunai slash (Base)
-      bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "attack");
-
-      // Dash forward
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        ease: "Power2",
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-
-          if (bs.soundManager) bs.soundManager.playSwordSlash(isComboFinisher);
-
-          const hitColor = transformLevel === 1 ? 0xff4500 : 0xcccccc; // Susanoo sword or kunai
-          
-          // Minecraft Java Style Sword/Kunai Sweep Trail
-          if (bs.createSwordSweepSlash) {
-            bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, hitColor, transformLevel === 1 ? 1.4 : 1.15);
-          } else if (bs.effects?.createSwordSweepSlash) {
-            bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, hitColor, transformLevel === 1 ? 1.4 : 1.15);
-          }
-
-          bs.createImpactEffect(target.x, target.y + 60, hitColor, "melee");
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 22 : 12) *
-                bs.getDamageMultiplier(transformLevel),
-            ),
-          );
-          bs.cameras.main.shake(100, 0.01);
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-
-            // Dash back
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              ease: "Power2",
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transformLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Itachi Ki: Fireball (Katon)
       bs.playFighterAnimation(attacker, transformLevel, "punch");

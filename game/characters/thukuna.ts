@@ -24,41 +24,7 @@ export class ThukunaFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // Thukuna Melee: Cleave (invisible slashes)
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
-
-      const slashCount = isComboFinisher ? 5 : 2;
-      for (let i = 0; i < slashCount; i++) {
-        bs.time.delayedCall(i * 100, () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-
-          // Draw slash lines on target
-          const slash = bs.add.graphics().setDepth(10);
-          slash.lineStyle(4, 0xffffff, 1);
-          const ox = target.x + (Math.random() * 40 - 20);
-          const oy = target.y + 120 + (Math.random() * 40 - 20);
-          slash.lineBetween(ox - 20, oy - 20, ox + 20, oy + 20);
-
-          bs.tweens.add({
-            targets: slash,
-            alpha: 0,
-            duration: 150,
-            onComplete: () => slash.destroy(),
-          });
-          bs.createImpactEffect(ox, oy, 0xff0000);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(6 * bs.getDamageMultiplier(transLevel)),
-          );
-        });
-      }
-
-      bs.time.delayedCall(slashCount * 100 + 200, () => {
-        if (!bs.scene.isActive()) return;
-        bs.playFighterAnimation(attacker, transLevel, "idle");
-        bs.setActionState(isPlayer, false);
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Thukuna Ki: Fire Arrow
       bs.playFighterAnimation(attacker, transLevel, "punch");
