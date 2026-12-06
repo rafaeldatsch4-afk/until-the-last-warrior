@@ -1458,13 +1458,16 @@ export default class BattleScene extends Phaser.Scene {
 
           if (isAttack) {
             this.performAttack(false, "melee");
-            this.p2AttackBuffer = 0;
+            if (useP1Controls) this.p1AttackBuffer = 0;
+            else this.p2AttackBuffer = 0;
           } else if (isKiBlast) {
             this.performAttack(false, "ki");
-            this.p2KiBlastBuffer = 0;
+            if (useP1Controls) this.p1KiBlastBuffer = 0;
+            else this.p2KiBlastBuffer = 0;
           } else if (isTransform) {
             this.performTransform(false);
-            this.p2TransformBuffer = 0;
+            if (useP1Controls) this.p1TransformBuffer = 0;
+            else this.p2TransformBuffer = 0;
           }
 
           if (!this.p2ActionActive) {
