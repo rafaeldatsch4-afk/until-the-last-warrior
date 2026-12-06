@@ -21,43 +21,10 @@ export class GojoFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
-    const startY = attacker ? attacker.y : isPlayer ? bs.player.y : bs.enemy.y;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      attacker.setAlpha(0);
-      bs.createImpactEffect(attacker.x, attacker.y + 120, 0x00ffff);
-
-      bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
-        attacker.setAlpha(1);
-        attacker.x = target.x + (attacker.x < target.x ? -30 : 30);
-        bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
-
-        if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-        bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-        bs.takeDamage(
-          !isPlayer,
-          Math.floor(
-            (isComboFinisher ? 22 : 12) * bs.getDamageMultiplier(transLevel),
-          ),
-        );
-
-        bs.time.delayedCall(200, () => {
-          if (!bs.scene.isActive()) return;
-          attacker.setAlpha(0);
-          bs.createImpactEffect(attacker.x, attacker.y + 120, 0x00ffff);
-
-          bs.time.delayedCall(100, () => {
-            if (!bs.scene.isActive()) return;
-            attacker.setAlpha(1);
-            attacker.x = startX;
-            bs.playFighterAnimation(attacker, transLevel, "idle");
-            bs.setActionState(isPlayer, false);
-          });
-        });
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount, isComboFinisher, isComboFinisher ? 22 : 12);
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {

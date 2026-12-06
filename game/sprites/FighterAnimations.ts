@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
 import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey } from "./FighterMotionClips";
+import { plantedClips } from "./PlantedCombat";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 import { previewMotionResolution } from "../creator/PreviewResolution";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
@@ -101,6 +102,12 @@ export function registerFighterAnimations(
         ? clip : action === "idle" ? clips.idle : undefined;
       if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, definitionToUse.frames, definitionToUse.repeat, definitionToUse.yoyo);
+    }
+    // Only the dedicated fighter sheets carry a full, character-specific set.
+    for (const [action, frames] of Object.entries(plantedClips(texKey))) {
+      if (frames.every(([frame]) => atlas.has(frame))) {
+        createTimedAnimation(`${baseKey}_${action}`, atlas, frames);
+      }
     }
   };
 

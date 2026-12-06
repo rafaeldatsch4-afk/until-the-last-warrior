@@ -1,7 +1,5 @@
 import { getAttackDirection } from "../sprites/CombatPoses";
 import Phaser from "phaser";
-import { motionTextureKey } from "../sprites/FighterMotionClips";
-import { isOnlineMode } from "../types";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -22,80 +20,9 @@ export class GokuFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker.x;
-    const startY = attacker.y;
 
     if (attackType === "melee") {
-      // Goku Melee: Teleport strike
-      const punch = bs.getSpriteAnimKey(attacker, transformLevel, "punch");
-      const fluidBase = transformLevel === 0 && !isOnlineMode(bs.gameState.gameMode)
-        && bs.anims.get(punch)?.frames[0]?.textureKey === motionTextureKey("goku");
-      const vanish = () => {
-        if (!bs.scene.isActive()) return;
-        if (bs.createGhostingAfterimage) {
-          bs.createGhostingAfterimage(attacker, {
-            color: 0x00ffff, alpha: 0.75, duration: fluidBase ? 140 : 280,
-          });
-        }
-        attacker.setAlpha(0);
-        bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff);
-      };
-      if (fluidBase) {
-        bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", false, true);
-        bs.time.delayedCall(76, vanish);
-      } else {
-        vanish();
-      }
-
-      bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
-        attacker.setAlpha(1);
-        attacker.x = target.x + (attacker.x < target.x ? -40 : 40);
-        attacker.y = target.y - (isComboFinisher ? 50 : 0); // Attack from above on finisher
-        if (bs.createGhostingAfterimage) {
-          bs.createGhostingAfterimage(attacker, { color: 0xffa500, alpha: 0.65, duration: 220 });
-        }
-        bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
-
-        if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-        bs.takeDamage(
-          !isPlayer,
-          Math.floor(
-            (isComboFinisher ? 20 : 10) *
-              bs.getDamageMultiplier(transformLevel),
-          ),
-        );
-        bs.modifyKi(isPlayer, 5);
-        bs.createImpactEffect(target.x, target.y + 120, 0xffa500);
-        bs.cameras.main.shake(
-          isComboFinisher ? 200 : 100,
-          isComboFinisher ? 0.02 : 0.01,
-        );
-
-        bs.tweens.add({
-          targets: target,
-          x: target.x + (attacker.x < target.x ? 50 : -50),
-          duration: 100,
-          yoyo: true,
-        });
-
-        bs.time.delayedCall(200, () => {
-          if (!bs.scene.isActive()) return;
-          if (fluidBase) bs.time.delayedCall(72, vanish);
-          else {
-            attacker.setAlpha(0);
-            bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff);
-          }
-          bs.time.delayedCall(100, () => {
-            if (!bs.scene.isActive()) return;
-            attacker.setAlpha(1);
-            attacker.x = startX;
-            attacker.y = startY;
-            bs.playFighterAnimation(attacker, transformLevel, "idle");
-            bs.setActionState(isPlayer, false);
-          });
-        });
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount, isComboFinisher, isComboFinisher ? 20 : 10);
     } else {
       // Goku Ki: Rapid small blasts
       bs.playFighterAnimation(attacker, transformLevel, "punch");

@@ -1,3 +1,4 @@
+import { guardReleaseFrame, inPlantedReach, plantedReach, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
@@ -524,6 +525,8 @@ export default class BattleScene extends Phaser.Scene {
               ? /^charge-([0-5])$/.exec(String(target.frame.name)) : null;
             if (chargePose) {
               target.play({ key: fullAnimKey, startFrame: 5 - Number(chargePose[1]) });
+            } else if (animSuffix === "guardrecovery") {
+              target.play({ key: fullAnimKey, startFrame: guardReleaseFrame(String(target.frame.name)) });
             } else {
               target.play(fullAnimKey, true);
             }
@@ -1308,11 +1311,7 @@ export default class BattleScene extends Phaser.Scene {
           this.playerDefending = true;
           // Play defend animation if not charging
           if (!isCharging) {
-              const transLevel = this.playerTransformLevel;
-              const defAnim = this.getAnimKey(this.playerData.key, transLevel, "defend");
-              if (this.player.anims.currentAnim?.key !== defAnim) {
-                this.player.play(defAnim);
-              }
+            this.raiseGuard(true);
           }
           this.p1SpecialHoldTime = 0;
           this.clearChargeIndicator(true);
@@ -1322,6 +1321,7 @@ export default class BattleScene extends Phaser.Scene {
           this.p1AttackBuffer = 0;
           this.p1KiBlastBuffer = 0;
         } else {
+          if (this.playerDefending && !isCharging) this.releaseGuard(true);
           this.playerDefending = false;
         }
 
@@ -1424,11 +1424,7 @@ export default class BattleScene extends Phaser.Scene {
           if (!this.enemyDefending) this.p2DefendStartTime = this.time.now;
           this.enemyDefending = true;
           if (!isCharging) {
-              const transLevel = this.enemyTransformLevel;
-              const defAnim = this.getAnimKey(this.enemyData.key, transLevel, "defend");
-              if (this.enemy.anims.currentAnim?.key !== defAnim) {
-                this.enemy.play(defAnim);
-              }
+            this.raiseGuard(false);
           }
           this.p2SpecialHoldTime = 0;
           this.clearChargeIndicator(false);
@@ -1446,6 +1442,7 @@ export default class BattleScene extends Phaser.Scene {
             this.p2KiBlastBuffer = 0;
           }
         } else {
+          if (this.enemyDefending && !isCharging) this.releaseGuard(false);
           this.enemyDefending = false;
 
 
@@ -2174,7 +2171,7 @@ export default class BattleScene extends Phaser.Scene {
     const key = sprite.anims.currentAnim?.key ?? "";
     // Let stopContinuousCharge choose the exit drawing before idle replaces it.
     if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
-    return sprite.anims.isPlaying && /_(castrecovery|chargerecovery|land|hit)$/.test(key);
+    return sprite.anims.isPlaying && /_(castrecovery|chargerecovery|guardrecovery|land|hit)$/.test(key);
   }
 
   private clearWalk(sprite: Phaser.GameObjects.Sprite, settle = false) {
@@ -2280,7 +2277,7 @@ export default class BattleScene extends Phaser.Scene {
 
   playMeleeAnimation(
     attacker: Phaser.GameObjects.Sprite, level: number, combo: number,
-    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false, holdBeforeImpact = false,
+    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false,
   ) {
     const kick = this.getSpriteAnimKey(attacker, level, "kick");
     const texture = this.anims.get(kick)?.frames[0]?.textureKey;
@@ -2289,12 +2286,89 @@ export default class BattleScene extends Phaser.Scene {
     const key = this.getSpriteAnimKey(attacker, level, action);
     const startFrame = alreadyAtImpact ? (newArt ? 3 : 2) : 0;
     attacker.play({ key, startFrame });
-    if (holdBeforeImpact && newArt) {
-      // Teleport strikes show anticipation, but only the impact callback can
-      // play the contact cel. Do not signal a hit early on a fast display.
-      const preparation = attacker.anims.currentAnim?.frames[2];
-      if (preparation) attacker.anims.stopOnFrame(preparation);
+  }
+
+  playPlantedMelee(isPlayer: boolean, level: number, combo: number, finisher: boolean, baseDamage: number) {
+    const attacker = isPlayer ? this.player : this.enemy;
+    const target = isPlayer ? this.enemy : this.player;
+    const data = isPlayer ? this.playerData : this.enemyData;
+    const fighter = data.key === "custom_999" ? data.baseKey ?? data.key : data.key;
+    const move = finisher || combo % 2 === 0 ? "kick" : "punch";
+    const preferred = this.getSpriteAnimKey(attacker, level, "close" + move);
+    const key = this.anims.exists(preferred) ? preferred : this.getSpriteAnimKey(attacker, level, move);
+    const clip = this.anims.get(key);
+    if (!clip) {
+      this.setActionState(isPlayer, false);
+      return;
     }
+    const impact = clip.frames.find(frame => frame.frame.name === move + "-3")
+      ?? clip.frames[isFighterMotionTexture(clip.frames[0].textureKey) ? 3 : 2];
+    const facing = target.x < attacker.x ? -1 : 1;
+    attacker.setFlipX(facing < 0);
+    let resolved = false;
+    const acting = () => isPlayer ? this.p1ActionActive : this.p2ActionActive;
+    const eventTicket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const events = Phaser.Animations.Events;
+    const cleanup = () => {
+      attacker.off(events.ANIMATION_UPDATE, onFrame);
+      attacker.off(events.ANIMATION_COMPLETE, onComplete);
+      attacker.off(events.ANIMATION_STOP, onStop);
+    };
+    const onFrame = (animation: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (animation !== clip || frame !== impact || resolved) return;
+      resolved = true;
+      if (!this.scene.isActive() || this.isBattleOver || !acting()) return;
+      if (!inPlantedReach(target.x - attacker.x, target.y - attacker.y, facing,
+        plantedReach(fighter, move, attacker.scaleX))) {
+        this.soundManager?.playMeleeWhiff();
+        return;
+      }
+      this.takeDamage(!isPlayer, Math.floor(baseDamage * this.getDamageMultiplier(level)));
+      if (fighter === "goku") this.modifyKi(isPlayer, 5);
+    };
+    const onComplete = (animation: Phaser.Animations.Animation) => {
+      if (animation !== clip) return;
+      cleanup();
+      // Finish in ready stance. A buffered attack starts immediately from
+      // the same cel, without flashing a separate idle animation in between.
+      if (this.scene.isActive() && !this.isBattleOver && acting()) this.setActionState(isPlayer, false);
+    };
+    const onStop = (animation: Phaser.Animations.Animation) => {
+      if (animation !== clip) return;
+      cleanup();
+      this.time.delayedCall(0, () => {
+        const currentTicket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+        if (!this.scene.isActive() || this.isBattleOver || !acting() || currentTicket !== eventTicket) return;
+        if (isOnlineMode(this.gameState.gameMode) && isPlayer !== (this.localPlayerIndex === 1)) return;
+        this.setActionState(isPlayer, false);
+      });
+    };
+    attacker.play({ key, repeat: 0, yoyo: false, skipMissedFrames: false });
+    attacker.on(events.ANIMATION_UPDATE, onFrame);
+    attacker.on(events.ANIMATION_COMPLETE, onComplete);
+    attacker.on(events.ANIMATION_STOP, onStop);
+  }
+
+  raiseGuard(isPlayer: boolean) {
+    const sprite = isPlayer ? this.player : this.enemy;
+    const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+    const key = this.getSpriteAnimKey(sprite, level, "defend");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === key) return;
+    if (current?.endsWith("_guardrecovery")) {
+      sprite.play({ key, startFrame: 3 - guardReleaseFrame(String(sprite.frame.name)) });
+    } else {
+      sprite.play(key);
+    }
+  }
+
+  releaseGuard(isPlayer: boolean) {
+    const sprite = isPlayer ? this.player : this.enemy;
+    if (!sprite.anims.currentAnim?.key.endsWith("_defend")) return;
+    const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+    const recovery = this.getSpriteAnimKey(sprite, level, "guardrecovery");
+    if (!this.anims.exists(recovery)) return;
+    sprite.play({ key: recovery, startFrame: guardReleaseFrame(String(sprite.frame.name)) });
   }
 
   performWhiffMelee(isPlayer: boolean) {
@@ -2351,7 +2425,8 @@ export default class BattleScene extends Phaser.Scene {
 
     const dist = Math.abs(attacker.x - target.x);
     const yDist = Math.abs((attacker.y || 0) - (target.y || 0));
-    if (attackType === "melee" && (dist > 250 || yDist > 100)) {
+    const plantedFighter = attackerData.key === "custom_999" ? attackerData.baseKey : attackerData.key;
+    if (attackType === "melee" && !usesPlantedCombat(plantedFighter ?? "") && (dist > 250 || yDist > 100)) {
       this.performWhiffMelee(isPlayer);
       return;
     }
