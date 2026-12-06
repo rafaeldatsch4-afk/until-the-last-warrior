@@ -644,7 +644,12 @@ export default class BattleScene extends Phaser.Scene {
     if (this.battleInput) this.battleInput.update();
 
     // Impact freeze: controls keep tracking above, the fight resumes in a few ms
-    if (this.isHitStopped) return;
+    if (this.isHitStopped) {
+      if (this.gameState.gameMode === "local_pvp" && this.p2ActionActive) {
+        this.battleInput?.checkActionJustUp("special", false);
+      }
+      return;
+    }
 
     if (this.isBattleOver || !this.keys || !this.scene.isActive()) return;
 
@@ -1139,15 +1144,15 @@ export default class BattleScene extends Phaser.Scene {
       this.p1TransformBuffer = this.BUFFER_MS;
     }
 
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_attack)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_attack)) {
       this.p2BufferedAttack = true;
       this.p2AttackBuffer = this.BUFFER_MS;
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast)) {
       this.p2BufferedKiBlast = true;
       this.p2KiBlastBuffer = this.BUFFER_MS;
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_transform)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_transform)) {
       this.p2BufferedTransform = true;
       this.p2TransformBuffer = this.BUFFER_MS;
     }
@@ -1389,6 +1394,11 @@ export default class BattleScene extends Phaser.Scene {
       this.gameState.gameMode === "local_pvp" ||
       (isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2);
     if (isP2Local) {
+      // Consume the local release on this frame, even when busy or guarding.
+      // Otherwise Phaser leaves it queued until recovery, firing a stale move.
+      const localKeyboard = this.gameState.gameMode === "local_pvp";
+      const localSpecialReleased = localKeyboard &&
+        this.battleInput?.checkActionJustUp("special", false);
       if (this.p2ActionActive) {
         this.stopContinuousCharge(false);
         this.enemyDefending = false;
@@ -1472,7 +1482,9 @@ export default class BattleScene extends Phaser.Scene {
             let isSpecialJustUp = false;
             if (this.battleInput) {
                 isSpecialDown = this.battleInput.checkActionDown("special", useP1Controls);
-                isSpecialJustUp = this.battleInput.checkActionJustUp("special", useP1Controls);
+                isSpecialJustUp = localKeyboard
+                  ? !!localSpecialReleased && !isCharging
+                  : this.battleInput.checkActionJustUp("special", useP1Controls);
             }
 
             if (isSpecialDown) {
