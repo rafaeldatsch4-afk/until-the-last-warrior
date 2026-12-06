@@ -1,5 +1,7 @@
 import { getAttackDirection } from "../sprites/CombatPoses";
 import Phaser from "phaser";
+import { motionTextureKey } from "../sprites/FighterMotionClips";
+import { isOnlineMode } from "../types";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -25,11 +27,25 @@ export class GokuFighter extends Fighter {
 
     if (attackType === "melee") {
       // Goku Melee: Teleport strike
-      if (bs.createGhostingAfterimage) {
-        bs.createGhostingAfterimage(attacker, { color: 0x00ffff, alpha: 0.75, duration: 280 });
+      const punch = bs.getSpriteAnimKey(attacker, transformLevel, "punch");
+      const fluidBase = transformLevel === 0 && !isOnlineMode(bs.gameState.gameMode)
+        && bs.anims.get(punch)?.frames[0]?.textureKey === motionTextureKey("goku");
+      const vanish = () => {
+        if (!bs.scene.isActive()) return;
+        if (bs.createGhostingAfterimage) {
+          bs.createGhostingAfterimage(attacker, {
+            color: 0x00ffff, alpha: 0.75, duration: fluidBase ? 140 : 280,
+          });
+        }
+        attacker.setAlpha(0);
+        bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff);
+      };
+      if (fluidBase) {
+        bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", false, true);
+        bs.time.delayedCall(76, vanish);
+      } else {
+        vanish();
       }
-      attacker.setAlpha(0);
-      bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff); // Teleport poof
 
       bs.time.delayedCall(100, () => {
         if (!bs.scene.isActive()) return;
@@ -65,8 +81,11 @@ export class GokuFighter extends Fighter {
 
         bs.time.delayedCall(200, () => {
           if (!bs.scene.isActive()) return;
-          attacker.setAlpha(0);
-          bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff);
+          if (fluidBase) bs.time.delayedCall(72, vanish);
+          else {
+            attacker.setAlpha(0);
+            bs.createImpactEffect(attacker.x, attacker.y + 120, 0xffffff);
+          }
           bs.time.delayedCall(100, () => {
             if (!bs.scene.isActive()) return;
             attacker.setAlpha(1);

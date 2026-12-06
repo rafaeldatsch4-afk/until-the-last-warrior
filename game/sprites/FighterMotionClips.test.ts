@@ -157,7 +157,7 @@ test('generated auxiliary atlases include every new phase without changing sourc
     assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
     const refined = new Set<string>(atlas.walkRefinement?.frames ?? []);
     assert.deepEqual(atlas.motions, original.motions);
-    const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj'].includes(file.slice(0,-5));
+    const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj','goku'].includes(file.slice(0,-5));
     if (atlas.walkRefinement) {
       assert.ok(approved && atlas.walkRefinement.after <= atlas.walkRefinement.before);
     }
@@ -195,7 +195,7 @@ test('generated auxiliary atlases include every new phase without changing sourc
       assert.ok(Math.abs(q.correction-prev.correction) < (atlas.smoothWalk ? .25 : 2.75), file + ': generated walk snap');
       prev=q;
     }
-    if (file === 'madara_ssj.json') {
+    if (file === 'madara_ssj.json' || file === 'goku.json') {
       assert.ok(atlas.smoothWalk);
       assert.ok(Math.sqrt(squared / samples) < 1.4);
       for (const boundary of [first, first + second]) {

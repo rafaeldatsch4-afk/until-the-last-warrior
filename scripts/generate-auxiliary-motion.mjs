@@ -7,7 +7,7 @@ import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../g
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
 const out = new URL('../game/assets/fighter-motion-generated/', import.meta.url);
 const W = 192, H = 128;
-const walkReview = new Set(['jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj']);
+const walkReview = new Set(['jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj','goku']);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 function walkScore(fighter, contacts, smooth = false) {
   const cycle = createAtlasWalkCycle(fighter, contacts, smooth);
@@ -135,7 +135,9 @@ for (const file of files) {
     console.log(fighter + ' foot RMS: ' + baseline.rms.toFixed(3) + ' -> ' + score.rms.toFixed(3) + ', maximum 0.02 px sample jump: ' + score.jump.toFixed(3));
   } else if (walkReview.has(fighter)) {
     const baseline = walkScore(fighter, atlas.walk);
-    let best = { rms: baseline.rms, contacts: atlas.walk, modified: new Map() };
+    const smooth = fighter === 'goku';
+    const comparison = smooth ? walkScore(fighter, atlas.walk, true) : baseline;
+    let best = { rms: comparison.rms, contacts: atlas.walk, modified: new Map() };
     // Only move the lowest pixels; sword, cape, armor and torso stay unchanged.
     function shiftBoot(pixels, delta, ground) {
       const result = Buffer.from(pixels);
@@ -152,13 +154,13 @@ for (const file of files) {
       }
       return result;
     }
-    for (const limit of [1,2,3]) {
+    for (const limit of smooth ? [1,2,3,4,5,6,7,8] : [1,2,3]) {
       const contacts = atlas.walk.map(p => [...p]);
       const modified = new Map();
       let offset = 0;
-      for (const step of baseline.cycle.steps) {
+      for (const step of comparison.cycle.steps) {
         for (let i=1;i<step.centers.length;i++) {
-          const index = (offset+i+baseline.cycle.frameOffset)%contacts.length;
+          const index = (offset+i+comparison.cycle.frameOffset)%contacts.length;
           const delta = clamp(Math.round(step.plant-step.centers[i]-step.supports[i]),-limit,limit);
           if (!delta) continue;
           const key = 'walk-'+index;
@@ -173,9 +175,11 @@ for (const file of files) {
         offset += step.centers.length;
       }
       if (!modified.size) continue;
-      const score = walkScore(fighter,contacts);
-      if (score.jump < 2.75 && score.rms < best.rms*.98) best = {rms:score.rms,contacts,modified};
+      const score = walkScore(fighter,contacts,smooth);
+      if (score.jump < (smooth ? .25 : 2.75) && score.rms < best.rms*.98) best = {rms:score.rms,contacts,modified};
     }
+    if (smooth && best.rms > baseline.rms) throw Error('Goku walk contact regressed');
+    if (smooth) atlas.smoothWalk = true;
     for (const [key,pixels] of best.modified) packCell(key,pixels);
     atlas.walk = best.contacts;
     atlas.walkRefinement = { before: baseline.rms, after: best.rms, frames: [...best.modified.keys()] };

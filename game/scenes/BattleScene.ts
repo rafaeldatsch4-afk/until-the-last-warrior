@@ -2280,7 +2280,7 @@ export default class BattleScene extends Phaser.Scene {
 
   playMeleeAnimation(
     attacker: Phaser.GameObjects.Sprite, level: number, combo: number,
-    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false,
+    finisher: boolean, original: "punch" | "attack", alreadyAtImpact = false, holdBeforeImpact = false,
   ) {
     const kick = this.getSpriteAnimKey(attacker, level, "kick");
     const texture = this.anims.get(kick)?.frames[0]?.textureKey;
@@ -2289,6 +2289,12 @@ export default class BattleScene extends Phaser.Scene {
     const key = this.getSpriteAnimKey(attacker, level, action);
     const startFrame = alreadyAtImpact ? (newArt ? 3 : 2) : 0;
     attacker.play({ key, startFrame });
+    if (holdBeforeImpact && newArt) {
+      // Teleport strikes show anticipation, but only the impact callback can
+      // play the contact cel. Do not signal a hit early on a fast display.
+      const preparation = attacker.anims.currentAnim?.frames[2];
+      if (preparation) attacker.anims.stopOnFrame(preparation);
+    }
   }
 
   performWhiffMelee(isPlayer: boolean) {
