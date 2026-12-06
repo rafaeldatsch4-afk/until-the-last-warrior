@@ -1,3 +1,4 @@
+import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
@@ -644,7 +645,12 @@ export default class BattleScene extends Phaser.Scene {
     if (this.battleInput) this.battleInput.update();
 
     // Impact freeze: controls keep tracking above, the fight resumes in a few ms
-    if (this.isHitStopped) return;
+    if (this.isHitStopped) {
+      if (this.gameState.gameMode === "local_pvp" && this.p2ActionActive) {
+        this.battleInput?.checkActionJustUp("special", false);
+      }
+      return;
+    }
 
     if (this.isBattleOver || !this.keys || !this.scene.isActive()) return;
 
@@ -1009,7 +1015,7 @@ export default class BattleScene extends Phaser.Scene {
         !this.tweens.isTweening(this.enemy) &&
         !this.isP2Jumping
       ) {
-        // Artificial Intelligence controls movement
+        // CPU movement follows AI state only; P2 keyboard input belongs to the local player.
         let moveL = this.aiMoveDir === -1;
         let moveR = this.aiMoveDir === 1;
 
@@ -1022,7 +1028,7 @@ export default class BattleScene extends Phaser.Scene {
         let moveSpeed = 6 * frameScale;
         let isMoving = false;
 
-        if (this.enemyDefending || (this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (this.enemyDefending) {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         } else if (moveL) {
           this.enemy.x -= moveSpeed;
@@ -1036,7 +1042,7 @@ export default class BattleScene extends Phaser.Scene {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         }
 
-        if (isMoving && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (isMoving && !this.enemyDefending) {
           const walkAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
@@ -1058,14 +1064,6 @@ export default class BattleScene extends Phaser.Scene {
             this.p2StartPos.y,
             0.2,
           );
-        }
-
-        if (
-          !this.enemyDefending &&
-          this.battleInput && this.battleInput.checkActionDown("up", false) &&
-          !this.isP2Jumping
-        ) {
-          this.performJump(false);
         }
 
         // Cannot cross the player
@@ -1139,15 +1137,15 @@ export default class BattleScene extends Phaser.Scene {
       this.p1TransformBuffer = this.BUFFER_MS;
     }
 
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_attack)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_attack)) {
       this.p2BufferedAttack = true;
       this.p2AttackBuffer = this.BUFFER_MS;
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast)) {
       this.p2BufferedKiBlast = true;
       this.p2KiBlastBuffer = this.BUFFER_MS;
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.p2_transform)) {
+    if (this.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_transform)) {
       this.p2BufferedTransform = true;
       this.p2TransformBuffer = this.BUFFER_MS;
     }
@@ -1389,6 +1387,11 @@ export default class BattleScene extends Phaser.Scene {
       this.gameState.gameMode === "local_pvp" ||
       (isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2);
     if (isP2Local) {
+      // Consume the local release on this frame, even when busy or guarding.
+      // Otherwise Phaser leaves it queued until recovery, firing a stale move.
+      const localKeyboard = this.gameState.gameMode === "local_pvp";
+      const localSpecialReleased = localKeyboard &&
+        this.battleInput?.checkActionJustUp("special", false);
       if (this.p2ActionActive) {
         this.stopContinuousCharge(false);
         this.enemyDefending = false;
@@ -1472,7 +1475,9 @@ export default class BattleScene extends Phaser.Scene {
             let isSpecialJustUp = false;
             if (this.battleInput) {
                 isSpecialDown = this.battleInput.checkActionDown("special", useP1Controls);
-                isSpecialJustUp = this.battleInput.checkActionJustUp("special", useP1Controls);
+                isSpecialJustUp = localKeyboard
+                  ? !!localSpecialReleased && !isCharging
+                  : this.battleInput.checkActionJustUp("special", useP1Controls);
             }
 
             if (isSpecialDown) {
@@ -3109,18 +3114,7 @@ export default class BattleScene extends Phaser.Scene {
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
 
-    // Check max transformation level
-    let maxLevel = 1;
-    if (
-      data.key === "goku" ||
-      data.key === "vegeta" ||
-      data.key === "naruto" ||
-      data.key === "gohan" ||
-      (data.key === 'custom_999' && ['goku','vegeta','naruto','gohan'].includes(data.baseKey || 'goku'))
-    )
-      maxLevel = 2; // Goku, Vegeta, Naruto, Gohan have 2 transformations
-
-    if (!data.transformAvailable || currentLevel >= maxLevel || ki < 100)
+    if (!data.transformAvailable || currentLevel >= maxTransformLevel(data) || ki < 100)
       return;
 
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
@@ -3613,7 +3607,7 @@ export default class BattleScene extends Phaser.Scene {
   performSpecial(isPlayer: boolean, isSuper: boolean) {
     if (this.isBattleOver) return;
     const ki = isPlayer ? this.playerKi : this.enemyKi;
-    const cost = isSuper ? 100 : 50;
+    const cost = specialKiCost(isSuper);
 
     if (ki < cost) {
       if (isPlayer)

@@ -1,6 +1,9 @@
+import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 export class BattleAI {
   scene: any;
   aiMovementTimer?: Phaser.Time.TimerEvent;
+
+  private guardTimer?: Phaser.Time.TimerEvent;
 
   constructor(scene: any) {
     this.scene = scene;
@@ -87,10 +90,10 @@ export class BattleAI {
     // TACTICAL PUNISH: If Player's Guard is broken, capitalize immediately with a Charged/Special attack!
     if (s.time.now < s.p1StunnedUntil) {
       if (s.enemyKi >= 80) {
-        s.performSpecial(false, true); // Devastating Super Punish!
+        this.specialOrBasic(true, dist); // Devastating Super Punish!
         return;
       } else if (s.enemyKi >= 40) {
-        s.performSpecial(false, false); // Special Attack Punish!
+        this.specialOrBasic(false, dist); // Special Attack Punish!
         return;
       } else {
         s.performAttack(false, dist < 200 ? "melee" : "ki");
@@ -103,31 +106,14 @@ export class BattleAI {
 
     // 1. Reactive Guard: If player is attacking and close, chance to block
     if (playerIsAttacking && dist < 300 && r < 0.7) {
-      s.enemyDefending = true;
-      s.p2Aura.setVisible(true).setAlpha(0.4).setScale(1.1);
-      const defAnim = s.getAnimKey(s.enemyData.key, s.enemyTransformLevel, "defend");
-      if (s.enemy.anims.currentAnim?.key !== defAnim) s.enemy.play(defAnim);
-      s.time.delayedCall(800, () => {
-        if (s.scene.isActive()) {
-          s.enemyDefending = false;
-          s.p2Aura.setVisible(false);
-        }
-      });
+      this.guard(800, 0.4, 1.1);
       return;
     }
 
     // 2. Transform if available and have enough Ki
-    let maxLevel = 1;
-    if (
-      s.enemyData.key === "goku" ||
-      s.enemyData.key === "vegeta" ||
-      s.enemyData.key === "naruto"
-    )
-      maxLevel = 2;
-
     if (
       s.enemyKi >= 100 &&
-      s.enemyTransformLevel < maxLevel &&
+      s.enemyTransformLevel < maxTransformLevel(s.enemyData) &&
       s.enemyData.transformAvailable
     ) {
       s.performTransform(false);
@@ -137,9 +123,9 @@ export class BattleAI {
     // 2. If player is low on HP, prioritize finishing them off
     if (playerHpPct <= 0.3) {
       if (s.enemyKi >= 80 && r < 0.8) {
-        s.performSpecial(false, true);
+        this.specialOrBasic(true, dist);
       } else if (s.enemyKi >= 40 && r < 0.7) {
-        s.performSpecial(false, false);
+        this.specialOrBasic(false, dist);
       } else if (r < 0.6) {
         s.performAttack(false, Math.random() > 0.5 ? "melee" : "ki");
       } else {
@@ -151,9 +137,9 @@ export class BattleAI {
     // 3. If enemy is low on HP, play aggressively with specials or charge to get them
     if (enemyHpPct <= 0.4) {
       if (s.enemyKi >= 80) {
-        s.performSpecial(false, true);
+        this.specialOrBasic(true, dist);
       } else if (s.enemyKi >= 40 && r < 0.6) {
-        s.performSpecial(false, false);
+        this.specialOrBasic(false, dist);
       } else if (s.enemyKi < 40 && r < 0.8) {
         s.performCharge(false);
       } else {
@@ -166,19 +152,10 @@ export class BattleAI {
     if (s.playerKi >= 80) {
       if (r < 0.4) {
         // Defend for 1.2 seconds against potential super
-        s.enemyDefending = true;
-        s.p2Aura.setVisible(true).setAlpha(0.6).setScale(1.2);
-        const defAnim = s.getAnimKey(s.enemyData.key, s.enemyTransformLevel, "defend");
-        if (s.enemy.anims.currentAnim?.key !== defAnim) s.enemy.play(defAnim);
-        s.time.delayedCall(1200, () => {
-          if (s.scene.isActive()) {
-            s.enemyDefending = false;
-            s.p2Aura.setVisible(false);
-          }
-        });
+        this.guard(1200, 0.6, 1.2);
         return;
       } else if (s.enemyKi >= 40 && r < 0.6) {
-        s.performSpecial(false, false);
+        this.specialOrBasic(false, dist);
         return;
       } else if (r < 0.8) {
         s.performAttack(false, dist < 200 ? "melee" : "ki");
@@ -193,13 +170,13 @@ export class BattleAI {
     if (s.enemyKi >= 80) {
       // High Ki: Favor Super or Strategic Attack
       if (r < 0.5) {
-        if (dist < 400 || r < 0.3) s.performSpecial(false, true);
+        if (dist < 400 || r < 0.3) this.specialOrBasic(true, dist);
         else s.performCharge(false);
-      } else if (r < 0.8) s.performSpecial(false, false);
+      } else if (r < 0.8) this.specialOrBasic(false, dist);
       else s.performAttack(false, dist < 150 ? "melee" : "ki");
     } else if (s.enemyKi >= 40) {
       // Medium Ki: Mix of Special, Attack, and Charge
-      if (r < 0.4) s.performSpecial(false, false);
+      if (r < 0.4) this.specialOrBasic(false, dist);
       else if (r < 0.7) s.performAttack(false, dist < 150 ? "melee" : "ki");
       else s.performCharge(false);
     } else {
@@ -209,7 +186,33 @@ export class BattleAI {
     }
   }
 
+  // The KI bands above choose the tactic. A near-full meter can still be
+  // short of the actual cost; spend this decision on one legal basic attack.
+  private specialOrBasic(isSuper: boolean, distance: number) {
+    const s = this.scene;
+    if (s.enemyKi >= specialKiCost(isSuper)) s.performSpecial(false, isSuper);
+    else s.performAttack(false, distance < 150 ? "melee" : "ki");
+  }
+
+  private guard(duration: number, alpha: number, scale: number) {
+    const s = this.scene;
+    this.guardTimer?.remove();
+    s.enemyDefending = true;
+    s.p2Aura.setVisible(true).setAlpha(alpha).setScale(scale);
+    const anim = s.getAnimKey(s.enemyData.key, s.enemyTransformLevel, "defend");
+    if (s.enemy.anims.currentAnim?.key !== anim) s.enemy.play(anim);
+    this.guardTimer = s.time.delayedCall(duration, () => {
+      this.guardTimer = undefined;
+      if (s.scene.isActive()) {
+        s.enemyDefending = false;
+        s.p2Aura.setVisible(false);
+      }
+    });
+  }
+
   public destroy() {
+    this.guardTimer?.remove();
+    this.guardTimer = undefined;
     if (this.aiMovementTimer) {
       this.aiMovementTimer.remove();
       this.aiMovementTimer = undefined;

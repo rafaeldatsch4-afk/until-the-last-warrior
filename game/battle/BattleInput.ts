@@ -56,6 +56,7 @@ export class BattleInput {
   enableJoyDragFn: ((enable: boolean) => void) | null = null;
 
   private mobileButtons = new MobileButtonInput();
+  private localP2Cleanup: (() => void)[] = [];
   private mobileCleanup: (() => void)[] = [];
 
   private listenMobile(emitter: Phaser.Events.EventEmitter, event: string, handler: (...args: any[]) => void) {
@@ -190,19 +191,19 @@ export class BattleInput {
             this.scene.p2BufferedAttack = false;
             return true;
           }
-          return Phaser.Input.Keyboard.JustDown(this.keys.p2_attack);
+          return this.scene.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_attack);
         case "kiblast":
           if (this.scene.p2BufferedKiBlast) {
             this.scene.p2BufferedKiBlast = false;
             return true;
           }
-          return Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast);
+          return this.scene.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_kiblast);
         case "transform":
           if (this.scene.p2BufferedTransform) {
             this.scene.p2BufferedTransform = false;
             return true;
           }
-          return Phaser.Input.Keyboard.JustDown(this.keys.p2_transform);
+          return this.scene.gameState.gameMode !== "local_pvp" && Phaser.Input.Keyboard.JustDown(this.keys.p2_transform);
         case "left": return Phaser.Input.Keyboard.JustDown(this.keys.p2_left);
         case "right": return Phaser.Input.Keyboard.JustDown(this.keys.p2_right);
         case "up": return Phaser.Input.Keyboard.JustDown(this.keys.p2_up);
@@ -245,6 +246,38 @@ export class BattleInput {
 
       pause: Phaser.Input.Keyboard.KeyCodes.ESC,
     }) as unknown as BattleKeys;
+
+    if (this.scene.gameState.gameMode === "local_pvp") {
+      // Polling JustDown loses very short taps when down and up share a frame.
+      const scene = this.scene;
+      const bind = (key: Phaser.Input.Keyboard.Key, press: () => void) => {
+        key.on("down", press);
+        this.localP2Cleanup.push(() => key.off("down", press));
+      };
+      const bufferMs = 120; // Keep end-of-recovery inputs, discard older presses.
+      bind(this.keys.p2_attack, () => {
+        scene.p2BufferedAttack = true;
+        scene.p2AttackBuffer = bufferMs;
+      });
+      bind(this.keys.p2_kiblast, () => {
+        scene.p2BufferedKiBlast = true;
+        scene.p2KiBlastBuffer = bufferMs;
+      });
+      bind(this.keys.p2_transform, () => {
+        scene.p2BufferedTransform = true;
+        scene.p2TransformBuffer = bufferMs;
+      });
+      const clear = () => {
+        scene.p2BufferedAttack = scene.p2BufferedKiBlast = scene.p2BufferedTransform = false;
+        scene.p2AttackBuffer = scene.p2KiBlastBuffer = scene.p2TransformBuffer = 0;
+        scene.p2SpecialHoldTime = 0;
+        Phaser.Input.Keyboard.JustUp(this.keys.p2_special);
+      };
+      for (const [emitter, event] of [[scene.events, "pause"], [scene.game.events, "blur"]] as const) {
+        emitter.on(event, clear);
+        this.localP2Cleanup.push(() => emitter.off(event, clear));
+      }
+    }
 
     // Pause handler
     this.scene.input.keyboard.on("keydown-ESC", () => {
@@ -884,6 +917,7 @@ export class BattleInput {
   }
 
   public destroy() {
+    this.localP2Cleanup.splice(0).forEach(cleanup => cleanup());
     if (this.mobileCleanup.length) this.resetMobile();
     this.mobileCleanup.splice(0).forEach(cleanup => cleanup());
     if (this.mobileControls && this.mobileControls.length > 0) {
