@@ -1,3 +1,4 @@
+import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
 import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
@@ -3109,18 +3110,7 @@ export default class BattleScene extends Phaser.Scene {
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
 
-    // Check max transformation level
-    let maxLevel = 1;
-    if (
-      data.key === "goku" ||
-      data.key === "vegeta" ||
-      data.key === "naruto" ||
-      data.key === "gohan" ||
-      (data.key === 'custom_999' && ['goku','vegeta','naruto','gohan'].includes(data.baseKey || 'goku'))
-    )
-      maxLevel = 2; // Goku, Vegeta, Naruto, Gohan have 2 transformations
-
-    if (!data.transformAvailable || currentLevel >= maxLevel || ki < 100)
+    if (!data.transformAvailable || currentLevel >= maxTransformLevel(data) || ki < 100)
       return;
 
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
@@ -3613,7 +3603,7 @@ export default class BattleScene extends Phaser.Scene {
   performSpecial(isPlayer: boolean, isSuper: boolean) {
     if (this.isBattleOver) return;
     const ki = isPlayer ? this.playerKi : this.enemyKi;
-    const cost = isSuper ? 100 : 50;
+    const cost = specialKiCost(isSuper);
 
     if (ki < cost) {
       if (isPlayer)
