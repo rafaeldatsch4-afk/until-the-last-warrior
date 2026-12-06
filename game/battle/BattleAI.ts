@@ -1,3 +1,4 @@
+import { strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 export class BattleAI {
   scene: any;
@@ -59,7 +60,7 @@ export class BattleAI {
           // Has Ki, ready to attack. If far, approach!
           if (dist > 300) {
             targetDir = isLeftOfPlayer ? 1 : -1; // approach
-          } else if (dist < 150) {
+          } else if (this.meleeInRange(dist, 150)) {
             // very close, jitter a bit
             targetDir = Math.random() < 0.3 ? (isLeftOfPlayer ? -1 : 1) : 0;
           } else {
@@ -96,7 +97,7 @@ export class BattleAI {
         this.specialOrBasic(false, dist); // Special Attack Punish!
         return;
       } else {
-        s.performAttack(false, dist < 200 ? "melee" : "ki");
+        s.performAttack(false, this.meleeInRange(dist, 200) ? "melee" : "ki");
         return;
       }
     }
@@ -127,7 +128,7 @@ export class BattleAI {
       } else if (s.enemyKi >= 40 && r < 0.7) {
         this.specialOrBasic(false, dist);
       } else if (r < 0.6) {
-        s.performAttack(false, Math.random() > 0.5 ? "melee" : "ki");
+        s.performAttack(false, Math.random() > 0.5 && this.meleeInRange(dist, Infinity) ? "melee" : "ki");
       } else {
         s.performCharge(false);
       }
@@ -143,7 +144,7 @@ export class BattleAI {
       } else if (s.enemyKi < 40 && r < 0.8) {
         s.performCharge(false);
       } else {
-        s.performAttack(false, Math.random() > 0.5 ? "melee" : "ki");
+        s.performAttack(false, Math.random() > 0.5 && this.meleeInRange(dist, Infinity) ? "melee" : "ki");
       }
       return;
     }
@@ -158,7 +159,7 @@ export class BattleAI {
         this.specialOrBasic(false, dist);
         return;
       } else if (r < 0.8) {
-        s.performAttack(false, dist < 200 ? "melee" : "ki");
+        s.performAttack(false, this.meleeInRange(dist, 200) ? "melee" : "ki");
         return;
       } else {
         s.performCharge(false);
@@ -173,16 +174,16 @@ export class BattleAI {
         if (dist < 400 || r < 0.3) this.specialOrBasic(true, dist);
         else s.performCharge(false);
       } else if (r < 0.8) this.specialOrBasic(false, dist);
-      else s.performAttack(false, dist < 150 ? "melee" : "ki");
+      else s.performAttack(false, this.meleeInRange(dist) ? "melee" : "ki");
     } else if (s.enemyKi >= 40) {
       // Medium Ki: Mix of Special, Attack, and Charge
       if (r < 0.4) this.specialOrBasic(false, dist);
-      else if (r < 0.7) s.performAttack(false, dist < 150 ? "melee" : "ki");
+      else if (r < 0.7) s.performAttack(false, this.meleeInRange(dist) ? "melee" : "ki");
       else s.performCharge(false);
     } else {
       // Low Ki: Favor Charging or distancing
       if (r < 0.7) s.performCharge(false);
-      else s.performAttack(false, dist < 150 ? "melee" : "ki");
+      else s.performAttack(false, this.meleeInRange(dist) ? "melee" : "ki");
     }
   }
 
@@ -191,7 +192,16 @@ export class BattleAI {
   private specialOrBasic(isSuper: boolean, distance: number) {
     const s = this.scene;
     if (s.enemyKi >= specialKiCost(isSuper)) s.performSpecial(false, isSuper);
-    else s.performAttack(false, distance < 150 ? "melee" : "ki");
+    else s.performAttack(false, this.meleeInRange(distance) ? "melee" : "ki");
+  }
+
+  private meleeInRange(distance: number, normalReach = 150) {
+    const { enemyData, enemy, player } = this.scene;
+    const key = enemyData?.key;
+    if (!key || !usesPlantedCombat(key)) return distance < normalReach;
+    const form = key + (this.scene.enemyTransformLevel === 1 ? "_ssj" : this.scene.enemyTransformLevel === 2 ? "_ui" : "");
+    const minimum = Math.min(...([0,1,2] as const).map(i => strikeProperties(form, i, enemy?.scaleX).reach));
+    return distance <= minimum && Math.abs((enemy?.y ?? 0) - (player?.y ?? 0)) <= 68;
   }
 
   private guard(duration: number, alpha: number, scale: number) {
@@ -199,11 +209,16 @@ export class BattleAI {
     this.guardTimer?.remove();
     s.enemyDefending = true;
     s.p2Aura.setVisible(true).setAlpha(alpha).setScale(scale);
-    const anim = s.getAnimKey(s.enemyData.key, s.enemyTransformLevel, "defend");
-    if (s.enemy.anims.currentAnim?.key !== anim) s.enemy.play(anim);
+    if (s.raiseGuard) {
+      s.raiseGuard(false);
+    } else {
+      const anim = s.getAnimKey(s.enemyData.key, s.enemyTransformLevel, "defend");
+      if (s.enemy.anims.currentAnim?.key !== anim) s.enemy.play(anim);
+    }
     this.guardTimer = s.time.delayedCall(duration, () => {
       this.guardTimer = undefined;
       if (s.scene.isActive()) {
+        s.releaseGuard?.(false);
         s.enemyDefending = false;
         s.p2Aura.setVisible(false);
       }

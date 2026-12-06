@@ -26,40 +26,7 @@ export class OptimusFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // Optimus Melee: Heavy punch
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 200,
-        ease: "Power2",
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch", true);
-
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(target.x, target.y + 120, 0xffaa00);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 25 : 15) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-          bs.cameras.main.shake(200, 0.02);
-
-          bs.time.delayedCall(250, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 200,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Optimus Ki: Ion Blaster
       bs.playFighterAnimation(attacker, transLevel, "punch");

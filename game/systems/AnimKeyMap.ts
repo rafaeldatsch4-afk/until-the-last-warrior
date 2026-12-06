@@ -1,5 +1,5 @@
 const ANIM_KEYS = [
-  "idle", "walk", "attack", "special", "defend", "transform", "jump", "hit", "ko", "charge", "punch", "kick", "genki", "dash", "castwindup", "castrelease", "castrecovery", "genkirelease", "chargestart", "chargerecovery", "fall", "land"
+  "idle", "walk", "attack", "special", "defend", "transform", "jump", "hit", "ko", "charge", "punch", "kick", "genki", "dash", "castwindup", "castrelease", "castrecovery", "genkirelease", "chargestart", "chargerecovery", "fall", "land", "closepunch", "closekick", "guardrecovery", "combo1", "combo2", "combo3"
 ];
 
 export function animKeyToId(key: string): number {

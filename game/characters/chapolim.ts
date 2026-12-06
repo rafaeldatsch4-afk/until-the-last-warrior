@@ -26,51 +26,7 @@ export class ChapolimFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -30 : 30),
-        y: target.y - 30,
-        duration: 150,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-
-          const hammer = bs.add
-            .rectangle(target.x, target.y + 120, 20, 10, 0xff0000)
-            .setDepth(6);
-          bs.tweens.add({
-            targets: hammer,
-            alpha: 0,
-            y: target.y + 120,
-            duration: 150,
-            onComplete: () => hammer.destroy(),
-          });
-
-          bs.createImpactEffect(target.x, target.y + 120, 0xffff00);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 25 : 15) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-          bs.cameras.main.shake(100, 0.02);
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              y: startY,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {

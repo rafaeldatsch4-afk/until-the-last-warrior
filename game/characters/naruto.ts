@@ -26,57 +26,7 @@ export class NarutoFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // Naruto Melee: Shadow Clone combo
-      bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-
-      // Spawn clone
-      const clone = bs.add
-        .sprite(
-          target.x + (attacker.x < target.x ? 40 : -40),
-          target.y + 120,
-          attacker.texture.key,
-          attacker.frame.name,
-        )
-        .setScale(3)
-        .setFlipX(!attacker.flipX)
-        .setAlpha(0)
-        .setTint(0xaaaaaa);
-
-      bs.createImpactEffect(clone.x, clone.y + 120, 0xffffff); // Poof
-      clone.setAlpha(1);
-
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 150,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 20 : 12) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(clone.x, clone.y + 120, 0xffffff);
-            clone.destroy();
-
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 150,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Naruto Ki: Rasengan thrust
       bs.playFighterAnimation(attacker, transLevel, "punch");

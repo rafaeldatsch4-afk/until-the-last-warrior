@@ -25,47 +25,7 @@ export class MiniPekkaFighter extends Fighter {
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
-      // MiniPekka Melee: Heavy sword slash
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -30 : 30),
-        duration: 150,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          bs.playMeleeAnimation(attacker, transLevel, params.comboCount, isComboFinisher, "punch");
-
-          if (bs.soundManager) bs.soundManager.playSwordSlash(true);
-
-          // Minecraft Java Style Heavy Sword Sweep Slash Trail
-          if (bs.createSwordSweepSlash) {
-            bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0xecf0f1, 1.45);
-          } else if (bs.effects?.createSwordSweepSlash) {
-            bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0xecf0f1, 1.45);
-          }
-
-          bs.createImpactEffect(target.x, target.y + 60, 0xffffff, "melee");
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(
-              (isComboFinisher ? 30 : 15) * bs.getDamageMultiplier(transLevel),
-            ),
-          );
-          bs.cameras.main.shake(150, 0.02);
-
-          bs.time.delayedCall(200, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              duration: 200,
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // MiniPekka Ki: Pancake throw
       bs.playFighterAnimation(attacker, transLevel, "punch");

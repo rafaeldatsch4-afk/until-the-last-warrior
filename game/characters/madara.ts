@@ -23,49 +23,7 @@ export class MadaraFighter extends Fighter {
     const startY = attacker.y;
 
     if (attackType === "melee") {
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x + (attacker.x < target.x ? -40 : 40),
-        duration: 100,
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          bs.playMeleeAnimation(attacker, transformLevel, params.comboCount, isComboFinisher, "punch", true);
-          const hits = isComboFinisher ? 4 : 2;
-          for (let i = 0; i < hits; i++) {
-            bs.time.delayedCall(i * 100, () => {
-              if (!bs.scene.isActive()) return;
-              if (bs.soundManager) bs.soundManager.playSwordSlash(i === hits - 1);
-              
-              const bladeColor = transformLevel > 0 ? 0x3b82f6 : 0xff4500;
-              if (bs.createSwordSweepSlash) {
-                bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, bladeColor, transformLevel > 0 ? 1.4 : 1.15);
-              } else if (bs.effects?.createSwordSweepSlash) {
-                bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, bladeColor, transformLevel > 0 ? 1.4 : 1.15);
-              }
-
-              bs.createImpactEffect(target.x, target.y + 60, bladeColor, "melee");
-              bs.takeDamage(
-                !isPlayer,
-                Math.floor(6 * bs.getDamageMultiplier(transformLevel)),
-              );
-            });
-          }
-          bs.time.delayedCall(hits * 100 + 100, () => {
-            if (!bs.scene.isActive()) return;
-            bs.tweens.add({
-              targets: attacker,
-              x: startX,
-              y: startY,
-              duration: 200,
-              ease: "Power2",
-              onComplete: () => {
-                bs.playFighterAnimation(attacker, transformLevel, "idle");
-                bs.setActionState(isPlayer, false);
-              },
-            });
-          });
-        },
-      });
+      bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(100, () => {
