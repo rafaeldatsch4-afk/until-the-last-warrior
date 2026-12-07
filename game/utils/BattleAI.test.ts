@@ -13,6 +13,8 @@ function fight(difficulty: number) {
   }
   const aura = { setVisible() {return this;}, setScale() {return this;}, setAlpha() {return this;} };
   const scene = {
+    frozen: false,
+    isDioActionLocked() { return this.frozen; },
     gameState: {difficulty, gameMode: "single"}, scene: {isActive: () => true},
     time: {now: 700, addEvent: (e: {delay: number; callback: () => void}) => timer(e.delay,e.callback), delayedCall: timer},
     player: {x: 0}, enemy: {x: 100, anims: {}, play() {}}, p2Aura: aura, getAnimKey: () => "guard",
@@ -74,4 +76,14 @@ test("combat costs and existing transformation caps", () => {
   assert.equal(maxTransformLevel({key:"batman"}),1);
   assert.equal(maxTransformLevel({key:"custom_999",baseKey:"batman"}),1);
   assert.equal(maxTransformLevel({key:"custom_999",baseKey:"gohan"}),2);
+});
+
+test("an opponent under DIO's time stop cannot decide or start a new move", () => {
+  const { ai, scene, calls, events } = fight(2);
+  scene.frozen = true;
+  scene.enemyKi = 100;
+  ai.startAILoop();
+  events[0].callback();
+  events[1].callback();
+  assert.deepEqual(calls, []);
 });

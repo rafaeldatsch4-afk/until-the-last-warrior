@@ -7,6 +7,7 @@ import addCell from './combo-art/cell.mjs';
 import addLeonardo from './combo-art/leonardo.mjs';
 import addGear from './combo-art/gear.mjs';
 import addPowerLaunch from './combo-art/power-launch.mjs';
+import { rebuildAlternatingGait } from '../game/sprites/AlternatingGait.ts';
 import { kiChargeProfile } from '../game/sprites/KiChargeProfiles.ts';
 import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
@@ -140,7 +141,7 @@ for (const file of files) {
     console.log(fighter + ' foot RMS: ' + baseline.rms.toFixed(3) + ' -> ' + score.rms.toFixed(3) + ', maximum 0.02 px sample jump: ' + score.jump.toFixed(3));
   } else if (walkReview.has(fighter)) {
     const baseline = walkScore(fighter, atlas.walk);
-    const smooth = fighter === 'goku';
+    const smooth = fighter === 'goku' || fighter === 'gojo';
     const comparison = smooth ? walkScore(fighter, atlas.walk, true) : baseline;
     let best = { rms: comparison.rms, contacts: atlas.walk, modified: new Map() };
     // Only move the lowest pixels; sword, cape, armor and torso stay unchanged.
@@ -159,7 +160,7 @@ for (const file of files) {
       }
       return result;
     }
-    for (const limit of smooth ? [1,2,3,4,5,6,7,8] : [1,2,3]) {
+    for (const limit of smooth ? (fighter === 'gojo' ? [1,2,3,4,5] : [1,2,3,4,5,6,7,8]) : [1,2,3]) {
       const contacts = atlas.walk.map(p => [...p]);
       const modified = new Map();
       let offset = 0;
@@ -183,7 +184,7 @@ for (const file of files) {
       const score = walkScore(fighter,contacts,smooth);
       if (score.jump < (smooth ? .25 : 2.75) && score.rms < best.rms*.98) best = {rms:score.rms,contacts,modified};
     }
-    if (smooth && best.rms > baseline.rms) throw Error('Goku walk contact regressed');
+    if (smooth && best.rms > baseline.rms) throw Error(fighter + ' walk contact regressed');
     if (smooth) atlas.smoothWalk = true;
     for (const [key,pixels] of best.modified) packCell(key,pixels);
     atlas.walk = best.contacts;
@@ -193,7 +194,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
-      if (fighter.startsWith('minipekka') && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
+      if (/^(minipekka|dio)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
@@ -215,9 +216,12 @@ for (const file of files) {
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
-  addPowerLaunch(comboContext);
+  if (!/^dio(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
+  atlas.contactGait = locomotion.cycle;
+  for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
   // Shelf pack new trimmed drawings below the existing PNG.
-  const width = Math.max(info.width, W);
+  const width = Math.max(info.width, fighter === "itachi_ssj" ? 1280 : 1024);
   let x = 0, y = info.height + 1, rowHeight = 0;
   for (const p of parts) {
     if (x + p.w > width) { x = 0; y += rowHeight + 1; rowHeight = 0; }

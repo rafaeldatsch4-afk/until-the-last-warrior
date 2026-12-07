@@ -34,6 +34,7 @@ const profiles: Record<string, Profile> = {
   gojo:       fighter(["punch","kick","power"], [12,12,22], [24,29,42], 22,30,29,[34,36,38]),
   obito:      fighter(["kick","punch","power"], [12,12,22], [36,40,50], 32,39,39,[38,36,39]),
   itachi:     fighter(["punch","power","kick"], [12,12,22], [30,40,49], 28,38,36,[35,38,40]),
+  dio:        fighter(["punch","punch","power"], [12,12,21], [33,35,52], 26,38,38,[38,38,42]),
   jotaro:     fighter(["punch","power","kick"], [15,15,25], [36,29,50], 24,38,41,[38,38,40]),
   spiderman:  fighter(["kick","punch","power"], [12,12,24], [27,29,43], 22,29,30,[39,35,40]),
   saitama:    fighter(["punch","power","kick"], [18,18,35], [24,39,55], 25,43,34,[37,40,42]),

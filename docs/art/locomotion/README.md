@@ -1,0 +1,12 @@
+# Locomoção alternada
+Cada forma tem um clip próprio de 24 poses-base, com duas metades de 12. O ponto de apoio troca de lado entre as metades e recua com a distância real do lutador, para ficar fixo no chão. A outra perna cruza e levanta durante a passagem. Cada cel é reconstruído a partir da pintura original da própria forma, com contra-balanço de tronco e seleção cronológica dos braços. Armaduras e acessórios largos usam deformação contínua da silhueta; o caminhão do Optimus conserva a locomoção sobre rodas.
+
+A lógica só troca os quadros de caminhada. No bloqueio contra rival ou parede e ao soltar o controle, o lutador conclui a pisada e volta ao repouso. Velocidade, colisão, dano e animações de golpe não foram alterados. As poses do elenco são geradas no build; formas procedurais, Batman, Homem-Aranha e o lutador da Oficina recebem a mesma regra no atlas montado em memória.
+
+A revisão de suavidade intercala um desenho intermediário entre cada par de poses-base usando movimento local da silhueta. A ordem anatômica dos braços e pernas avança sem retroceder; a entrada parte de uma pose mais próxima do repouso. Nas duas formas do Gojo, as pernas foram separadas: cada uma mantém sua identidade ao cruzar a outra, com o mesmo tempo de apoio e balanço para ambos os lados. Os pés chegam ao chão na mesma altura, sem mexer na velocidade do personagem. São 48 cels no clip final e a textura continua limitada a 2048 px em cada dimensão.
+
+No refinamento das duas formas do Gojo, a bota inclina no retorno e fica plana no apoio. O punho da calça prolonga o tornozelo no encontro com a bota. Um teste lê os pixels de todos os 96 desenhos para detectar partes soltas e conferir que há contato no chão.
+
+A costura entre a jaqueta e a calça do Gojo mantém a pintura dos punhos e usa uma sobreposição suave na cintura; não há corte em uma única linha entre o tronco e as pernas.
+
+Quando a varredura identificou defeitos em uma forma do elenco, a caminhada passou a preservar a pintura inteira do quadro de origem. As poses desenhadas seguem em ordem; quadros intermediários das sequências curtas só entram se mantiverem a silhueta. O apoio vem da bota pintada e a cintura limita o balanço do tronco. Nas botas finas do Homem-Aranha existe um limite extra de deformação para não alongá-las. As duas formas do Gojo continuam no caminho articulado dedicado, as rodas do Optimus mantêm seu ciclo original, e a aura do Naruto não é descartada como fragmento.

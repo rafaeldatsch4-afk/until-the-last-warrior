@@ -37,6 +37,7 @@ export const CHARGE_STYLES = {
   gojo:       profile("orbit",   "forward",[0x528fff,0xf5e5ff], .61, .78,[s(0),s(0),s(1),s(0),s(1)], [1,1,.99,1], [1,0,1,0], [119,138,119,139]),
   obito:      profile("warp",    "core",   [0xbc8af9,0xf6e6fe], .96, .92,[c(1),s(0),s(0),c(5),s(0)], [.99,1,.99,1], [1,-2,1,-1], [92,112,74,120]),
   itachi:     profile("embers", "forward",[0xff595f,0xffd39a], .83, .83,[s(0),s(1),s(1),s(0),s(1)], [.99,1,1,.99], [-1,0,1,0], [104,126,96,125]),
+  dio:        profile("stand",   "core",  [0xffcd64,0x97cf86], .74, .94,[c(1),c(0),s(0),c(0),s(1)], [1,.995,1,1], [0,-1,0,-1], [118,138,104,134]),
   jotaro:     profile("stand",   "core",   [0xcaa9ff,0xffe27f], .71, .94,[c(1),c(0),s(0),c(0),s(1)], [1,.995,1,1], [0,-1,0,-1], [120,144,108,132]),
   spiderman:  profile("web",     "forward",[0xd3efff,0xfaffff], 1.31, .74,[c(2),c(3),c(4),c(3),c(2)], [.95,.965,.99,.97], [2,0,2,1], [78,92,68,103]),
   saitama:    profile("breeze",  "feet",   [0xd9d7c4,0xfff1b8], .58, .61,[c(0),c(1),c(0),c(1),c(0)], [1,1,.99,1], [0,0,0,0], [144,166,145,137]),

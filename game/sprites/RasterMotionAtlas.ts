@@ -1,4 +1,6 @@
+import { prefersIntactWalk } from "./IntactGait";
 import type Phaser from "phaser";
+import { GAIT_CELS, rebuildAlternatingGait } from "./AlternatingGait";
 import { getCombatPose } from "./CombatPoses";
 import { kiChargeProfile } from "./KiChargeProfiles";
 import { motionTextureKey } from "./FighterMotionClips";
@@ -276,6 +278,7 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
 
   const names: { key: string; x: number; y: number }[] = [];
   const contacts: FootContact[] = [];
+  const gaitKeys: Uint8ClampedArray[] = [];
   const hands = source.customFrameHands ?? guardianHandTracks[source.key];
   const frameHands: Record<string, Hand> = {};
   let row = 0;
@@ -299,6 +302,7 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
           pixels = contactContext.getImageData(0, 0, width, height).data;
         }
         contacts.push(measureFootContact(pixels, width, height));
+        gaitKeys.push(image.data);
       }
       const key = action + "-" + column;
       const progress = adjusted.progress ?? 0;
@@ -318,11 +322,37 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
   const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
   if (!atlas) return;
   for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, frameW, frameH);
+  let gaitTexture: Phaser.Textures.Texture | undefined;
+  if (gaitKeys.length === WALK_FRAME_COUNT) {
+    const gaitSource = guardianHandTracks[source.key] && prefersIntactWalk(source.key)
+      ? [4,5,6,7].map(readFrame) : gaitKeys;
+    const gait = rebuildAlternatingGait(source.key, gaitSource, frameW, frameH);
+    const walkCanvas = document.createElement("canvas");
+    walkCanvas.width = frameW * columns;
+    walkCanvas.height = frameH * Math.ceil(GAIT_CELS / columns);
+    const draw = walkCanvas.getContext("2d");
+    if (draw) {
+      gait.cels.forEach((pixels,i) => {
+        const im=draw.createImageData(frameW,frameH);
+        im.data.set(pixels);
+        draw.putImageData(im,(i%columns)*frameW,Math.floor(i/columns)*frameH);
+      });
+      const gaitKey=motionTextureKey(source.key)+":stride";
+      if (scene.textures.exists(gaitKey)) scene.textures.remove(gaitKey);
+      const tex=scene.textures.addCanvas(gaitKey,walkCanvas);
+      if (tex) {
+        gait.cels.forEach((_,i)=>tex.add("stride-"+i,0,(i%columns)*frameW,Math.floor(i/columns)*frameH,frameW,frameH));
+        Object.assign(tex,{contactGait:gait.cycle, ...(density > 1 ? { previewResolution: density } : {})});
+        gaitTexture=tex;
+      }
+    }
+  }
   const hand = profile?.hand ?? [128, 84];
   const cast = profile?.cast ?? [110, 92];
   Object.assign(atlas, {
     ...(density > 1 ? { previewResolution: density } : {}),
-    walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj"),
+    gaitTexture,
+    walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj", 0, contacts.length / 2, true),
     motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast, frames: frameHands },
   });
   return atlas;

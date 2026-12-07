@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { GAIT_CELS } from "./AlternatingGait";
 import { getCombatPose } from "./CombatPoses";
 import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
 import { plantedClips } from "./PlantedCombat";
@@ -92,6 +93,10 @@ export function registerFighterAnimations(
     if (transformation.every(([frame]) => atlas.has(frame))) {
       createTimedAnimation(baseKey + "_transform", atlas, transformation);
     }
+    const roller = [84, 110, 140, 190, 180, 350].map((duration, i) => ["roller-" + i, duration] as const);
+    if (texKey === "dio_ssj" && roller.every(([frame]) => atlas.has(frame))) {
+      createTimedAnimation(baseKey + "_roller", atlas, roller);
+    }
     const clips = {
       ...FIGHTER_MOTION_CLIPS,
       ...(key === "goku" || modular ? FIGHTER_GENKI_CLIPS : {}),
@@ -104,6 +109,9 @@ export function registerFighterAnimations(
       if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, definitionToUse.frames, definitionToUse.repeat, definitionToUse.yoyo);
     }
+    const walkArt = (atlas as Phaser.Textures.Texture & { gaitTexture?: Phaser.Textures.Texture }).gaitTexture || atlas;
+    const stride = Array.from({length: GAIT_CELS}, (_, i) => ["stride-"+i, 20] as const);
+    if (stride.every(([name])=>walkArt.has(name))) createTimedAnimation(baseKey+"_walk", walkArt, stride, -1);
     for (const [action, clip] of Object.entries(powerLaunchClips(texKey))) {
       if (clip.frames.every(([frame]) => atlas.has(frame))) {
         createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames);

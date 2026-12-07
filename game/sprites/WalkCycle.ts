@@ -56,7 +56,7 @@ export function measureFootContact(
 // These atlas-specific touchdown offsets were selected from the measured
 // sole trajectories. A rotation preserves every drawing and its cyclic order.
 const ATLAS_TOUCHDOWN: Readonly<Record<string, number>> = {
-  frieren_ssj: 2, gojo: 7, gojo_ssj: 3, goku_ui: 17,
+  frieren_ssj: 2, gojo: 9, gojo_ssj: 3, goku_ui: 17,
   itachi_ssj: 9, jotaro_ssj: 3, leonardo: 7, madara: 5,
   madara_ssj: 17, thukuna: 6,
   naruto_ssj: 2, naruto_ui: 17, static_ssj: 3,
@@ -197,4 +197,13 @@ export function advanceWalkCycle(cycle: WalkCycle, previous: number, distance: n
     ground: cycle.contacts[index][2], correction,
     shadow: shadowLeft + (shadowRight - shadowLeft) * blend,
   };
+}
+
+/** Stop/release is measured after collision, not from the pressed direction. */
+export const WALK_STOP_MS = 76;
+export function settleWalkProgress(elapsed: number): number {
+  return clamp(elapsed / WALK_STOP_MS, 0, 1);
+}
+export function shouldSettleWalk(movingIntent: boolean, actualForward: number): boolean {
+  return !movingIntent || actualForward < .001;
 }
