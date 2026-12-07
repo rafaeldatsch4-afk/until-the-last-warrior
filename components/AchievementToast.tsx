@@ -15,15 +15,15 @@ function playCelebrationSound() {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
 
-    let sfxVol = 0.6;
-    try {
-      const state = (window as any).UTLW?.state;
-      if (state?.settings?.sfxVolume !== undefined) {
-        sfxVol = Math.max(0, Math.min(1, state.settings.sfxVolume * 0.6));
-      }
-    } catch {}
-
-    const ctx = new AudioCtx();
+    const game = window.UTLW?.game;
+    const sound = game?.sound as {context?: AudioContext; destination?: AudioNode; mute?: boolean} | undefined;
+    if (sound?.mute || window.UTLW?.state.settings?.audioMuted) return;
+    const sfxVol = Math.max(0, Math.min(1, (game?.registry.get("sfxVolume")
+      ?? window.UTLW?.state.settings?.sfxVolume ?? 1) * .6));
+    if (sfxVol <= 0) return;
+    const ownContext = !sound?.context;
+    const ctx = sound?.context ?? new AudioCtx();
+    const destination = sound?.destination ?? ctx.destination;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
@@ -58,13 +58,14 @@ function playCelebrationSound() {
       gainNode.gain.exponentialRampToValueAtTime(0.0001, endTime);
 
       osc.connect(gainNode);
-      gainNode.connect(ctx.destination);
+      gainNode.connect(destination);
+      osc.onended = () => { osc.disconnect(); gainNode.disconnect(); };
 
       osc.start(startTime);
       osc.stop(endTime + 0.05);
     });
 
-    setTimeout(() => {
+    if (ownContext) setTimeout(() => {
       try {
         if (ctx.state !== 'closed') {
           ctx.close();

@@ -1,3 +1,4 @@
+import type { TouchHudConfig } from "./utils/TouchHudLayout";
 import Phaser from "phaser";
 
 export interface CharacterData {
@@ -129,15 +130,13 @@ export interface GameState {
   equippedTitle?: string;
   settings?: {
     lowPerformanceMode?: boolean;
+    bgmVolume?: number;
+    bgmEnabled?: boolean;
+    audioMuted?: boolean;
+    sfxVolume?: number;
     auraColor?: string | number;
     auraMode?: "p1" | "all";
-    hudConfig?: {
-      dpadPos?: { x: number, y: number };
-      dpadScale?: number;
-      buttonsPos?: { x: number, y: number };
-      buttonsScale?: number;
-      opacity?: number;
-    };
+    hudConfig?: TouchHudConfig;
   };
 }
 

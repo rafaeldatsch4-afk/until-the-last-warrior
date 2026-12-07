@@ -84,187 +84,12 @@ export class PiccoloFighter extends Fighter {
   }
 
   performSpecial(params: AttackParams): AttackResult {
-    const {
-      scene,
-      attacker,
-      defender: target,
-      isPlayer,
-      transformLevel,
-    } = params;
+    const { scene, attacker, defender: target, isPlayer, transformLevel } = params;
     const bs = scene as any;
-
-    // specialMakanko(isPlayer, false)
-    const baseDmg = 45;
-    const dmg = Math.floor(baseDmg * bs.getDamageMultiplier(transformLevel));
-    const hand = bs.getHandPosition(isPlayer);
-    const endX = target.x;
-    const distance = Math.abs(endX - hand.x) + 50;
-
-    bs.log("MAKANKOSAPPO!");
-
-    // Charge Effect
-    const chargeCore = bs.add.circle(hand.x, hand.y, 2, 0xffffff).setDepth(16);
-    const chargeGlow = bs.add
-      .circle(hand.x, hand.y, 5, 0xffaa00)
-      .setDepth(15)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    bs.cameras.main.shake(400, 0.01);
-
-    // Gathering particles
-    const gatherParticles = bs.add
-      .particles(0, 0, "particle", {
-        x: hand.x,
-        y: hand.y,
-        speed: { min: -100, max: 100 },
-        scale: { start: 0.6, end: 0 },
-        blendMode: "ADD",
-        lifespan: 300,
-        tint: 0xffaa00,
-        gravityY: 0,
-      })
-      .setDepth(14);
-
-    bs.tweens.add({
-      targets: [chargeCore, chargeGlow],
-      scale: 10,
-      alpha: { start: 1, end: 0.8 },
-      duration: 400,
-      yoyo: true,
-      repeat: 0,
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        chargeCore.destroy();
-        chargeGlow.destroy();
-        gatherParticles.destroy();
-
-        bs.createScreenFlash(0xffaa00, 200, 0.6);
-        bs.cameras.main.shake(300, 0.03);
-
-        const originX = 0;
-
-        // Thicker central beam
-        const coreGlow = bs.add
-          .rectangle(hand.x, hand.y, 0, 20, 0xffaa00)
-          .setOrigin(originX, 0.5)
-          .setDepth(4)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.6);
-        const core = bs.add
-          .rectangle(hand.x, hand.y, 0, 10, 0xffff00)
-          .setOrigin(originX, 0.5)
-          .setDepth(5)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        coreGlow.scaleX = getAttackDirection(attacker);
-        core.scaleX = getAttackDirection(attacker);
-
-        // Two separate graphics for the double helix
-        const spiral1 = bs.add
-          .graphics()
-          .setDepth(6)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        const spiral2 = bs.add
-          .graphics()
-          .setDepth(6)
-          .setBlendMode(Phaser.BlendModes.ADD);
-
-        const muzzle = bs.add
-          .circle(hand.x, hand.y, 30, 0xffff00)
-          .setDepth(7)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        bs.tweens.add({
-          targets: muzzle,
-          scale: 2,
-          alpha: 0,
-          duration: 200,
-          repeat: 1,
-        });
-
-        if (bs.soundManager) bs.soundManager.playBeamFire();
-
-        bs.tweens.add({
-          targets: [core, coreGlow],
-          width: distance,
-          duration: 250,
-          onUpdate: () => {
-            if (!bs.scene.isActive()) return;
-
-            spiral1.clear();
-            spiral2.clear();
-            spiral1.lineStyle(6, 0xffaa00, 0.9); // Orange tint
-            spiral2.lineStyle(6, 0xffd700, 0.9); // Gold tint
-
-            const currentW = core.width;
-
-            // Double Helix Math
-            const freq = 0.08;
-            const amp = 25;
-            const speed = bs.time.now * 0.03;
-
-            spiral1.beginPath();
-            spiral2.beginPath();
-
-            for (let i = 0; i < currentW; i += 5) {
-              const angle = i * freq + speed;
-              const sx = hand.x + getAttackDirection(attacker) * i;
-
-              // Spiral 1 (Sine)
-              const sy1 = hand.y + Math.sin(angle) * amp;
-              if (i === 0) spiral1.moveTo(sx, sy1);
-              else spiral1.lineTo(sx, sy1);
-
-              // Spiral 2 (Cosine / Opposite)
-              const sy2 = hand.y + Math.sin(angle + Math.PI) * amp; // Phase shift PI
-              if (i === 0) spiral2.moveTo(sx, sy2);
-              else spiral2.lineTo(sx, sy2);
-            }
-            spiral1.strokePath();
-            spiral2.strokePath();
-          },
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-            bs.createScreenFlash(0xffaa00, 500, 1);
-            bs.cameras.main.shake(800, 0.08);
-            bs.createImpactEffect(endX, hand.y, 0xffaa00, "beam");
-            bs.takeRangedDamage(!isPlayer, dmg);
-
-            // Shockwave rings at impact
-            for (let i = 0; i < 5; i++) {
-              const ring = bs.add
-                .circle(endX, hand.y, 40, 0xffaa00)
-                .setStrokeStyle(10, 0xffaa00)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 10 + i * 5,
-                alpha: { start: 1, end: 0 },
-                duration: 400 + i * 100,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
-
-            bs.tweens.add({
-              targets: [core, coreGlow, spiral1, spiral2, muzzle],
-              alpha: 0,
-              duration: 250,
-              onComplete: () => {
-                if (bs.scene.isActive()) {
-                  core.destroy();
-                  coreGlow.destroy();
-                  spiral1.destroy();
-                  spiral2.destroy();
-                  muzzle.destroy();
-                  bs.onSpecialComplete(isPlayer);
-                }
-              },
-            });
-          },
-        });
-      },
+    const damage = Math.floor(45 * bs.getDamageMultiplier(transformLevel));
+    bs.effects.playDrawnBeam({
+      isPlayer, fighter:"piccolo", color:0xffc633, damage,
+      halfHeight:19, extend:250, fade:250, reach:50,
     });
 
     return null as any;
@@ -283,7 +108,6 @@ export class PiccoloFighter extends Fighter {
     // specialHellzoneGrenade
     const dmg = Math.floor(105 * bs.getDamageMultiplier(transformLevel));
 
-    bs.log("HELLZONE GRENADE!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     const orbs: any[] = [];
@@ -325,8 +149,6 @@ export class PiccoloFighter extends Fighter {
     bs.time.delayedCall(1200, () => {
       if (!bs.scene.isActive()) return;
 
-      bs.cameras.main.shake(400, 0.03);
-
       orbs.forEach((o, i) => {
         bs.tweens.killTweensOf([o.orb, o.orbGlow]); // Stop orbiting
 
@@ -365,30 +187,8 @@ export class PiccoloFighter extends Fighter {
             });
 
             bs.createImpactEffect(o.orb.x, o.orb.y, 0xffff00, "melee");
-            bs.cameras.main.shake(100, 0.02);
 
             if (i === orbs.length - 1) {
-              bs.createScreenFlash(0xffff00, 400, 0.9);
-              bs.cameras.main.shake(800, 0.08);
-
-              // Shockwave rings
-              for (let j = 0; j < 5; j++) {
-                const ring = bs.add
-                  .circle(target.x, target.y + 120, 40, 0xffff00)
-                  .setStrokeStyle(10, 0xffff00)
-                  .setDepth(20)
-                  .setAlpha(0)
-                  .setBlendMode(Phaser.BlendModes.ADD);
-                ring.isFilled = false;
-                bs.tweens.add({
-                  targets: ring,
-                  scale: 8 + j * 4,
-                  alpha: { start: 1, end: 0 },
-                  duration: 400 + j * 120,
-                  ease: "Cubic.easeOut",
-                  onComplete: () => ring.destroy(),
-                });
-              }
 
               bs.createImpactEffect(target.x, target.y + 120, 0xffff00, "beam");
               bs.takeRangedDamage(!isPlayer, dmg);

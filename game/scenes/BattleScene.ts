@@ -1,8 +1,11 @@
+import { KiChargeEffects, isKiChargeAnimation } from "../battle/KiChargeEffects";
+import { kiChargeRecoveryIndex } from "../sprites/KiChargeProfiles";
+import { drawPowerAccent } from "../battle/vfx/PowerArt";
 import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
-import { getAttackSocket, getAttackDirection } from "../sprites/CombatPoses";
+import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
 import { advanceWalkCycle, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { transitionTo } from "../utils/sceneTransition";
@@ -56,7 +59,8 @@ export default class BattleScene extends Phaser.Scene {
   private isMatchPaused: boolean = false;
   private lastSentState: string = "";
   private lastSentTime: number = 0;
-  private chargeParticleAt = new WeakMap<Phaser.GameObjects.Sprite, number>();
+  private kiChargeEffects!: KiChargeEffects;
+  private chargeBurst: [boolean, boolean] = [false, false];
   private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
     animation: Phaser.Animations.Animation;
     flipX: boolean;
@@ -398,6 +402,8 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     this.createFighterSprites();
+    this.kiChargeEffects = new KiChargeEffects(this);
+    this.chargeBurst = [false, false];
     const isStoryMode = this.gameState.gameMode === "story";
     const storyStats = isStoryMode ? this.gameState.storyState?.stats : null;
     const healthBonus = storyStats ? StoryStatsMath.getHealthBonus(storyStats.health) : 0;
@@ -530,10 +536,10 @@ export default class BattleScene extends Phaser.Scene {
             this.anims.exists(fullAnimKey) &&
             target.anims.currentAnim?.key !== fullAnimKey
           ) {
-            const chargePose = animSuffix === "chargerecovery"
-              ? /^charge-([0-5])$/.exec(String(target.frame.name)) : null;
-            if (chargePose) {
-              target.play({ key: fullAnimKey, startFrame: 5 - Number(chargePose[1]) });
+            const releaseIndex = animSuffix === "chargerecovery"
+              ? kiChargeRecoveryIndex(String(target.frame.name)) : undefined;
+            if (releaseIndex !== undefined) {
+              target.play({ key: fullAnimKey, startFrame: releaseIndex });
             } else if (animSuffix === "guardrecovery") {
               target.play({ key: fullAnimKey, startFrame: guardReleaseFrame(String(target.frame.name)) });
             } else {
@@ -1520,17 +1526,19 @@ export default class BattleScene extends Phaser.Scene {
       this.drawSignatureGuard(false);
     }
 
-    // Both host and guest must update the remote fighter independently of
-    // local P2 controls. Network poses remain authoritative.
-    if (isOnlineMode(this.gameState.gameMode)) {
-      const remoteIsPlayer = this.localPlayerIndex === 2;
-      const remote = remoteIsPlayer ? this.player : this.enemy;
-      const key = remote.anims.currentAnim?.key ?? "";
-      if (key.endsWith("_charge") || key.endsWith("_chargestart")) {
-        this.performContinuousCharge(remoteIsPlayer, 0, true);
-      } else {
-        this.stopContinuousCharge(remoteIsPlayer, true);
-      }
+    // The remote animation is still synchronized by the existing pose IDs;
+    // drawing both slots here makes CPU and remote effects use the same renderer.
+    for (const [i, sprite] of [[0, this.player], [1, this.enemy]] as const) {
+      if (this.chargeBurst[i]) this.playChargePose(i === 0);
+      const anim = sprite.anims.currentAnim?.key ?? "";
+      const charging = isKiChargeAnimation(anim);
+      const data = i === 0 ? this.playerData : this.enemyData;
+      const level = i === 0 ? this.playerTransformLevel : this.enemyTransformLevel;
+      const form = data.key + (level === 2 ? "_ui" : level === 1 ? "_ssj" : "");
+      if (charging || anim.endsWith("_chargerecovery")) (i === 0 ? this.p1Aura : this.p2Aura)?.setVisible(false);
+      const custom = data.key === "custom_999" ? this.getCharacterAuraColor(i === 0).auraColor : undefined;
+      this.kiChargeEffects.update(i, sprite, form, this.time.now, charging,
+        !!this.gameState.settings?.lowPerformanceMode, custom);
     }
   }
 
@@ -1814,7 +1822,7 @@ export default class BattleScene extends Phaser.Scene {
     );
   }
 
-  performContinuousCharge(isPlayer: boolean, delta: number, visualOnly = false) {
+  performContinuousCharge(isPlayer: boolean, delta: number) {
     if (this.isBattleOver) return;
     let chargeRate = 0.04 * delta;
     if (this.gameState.gameMode === "story") {
@@ -1829,91 +1837,52 @@ export default class BattleScene extends Phaser.Scene {
            chargeRate += enemyKiBonus;
        }
     } // Slightly faster charge
-    if (!visualOnly) this.modifyKi(isPlayer, chargeRate);
-
-    const colors = this.getCharacterAuraColor(isPlayer);
-    const aura = isPlayer ? this.p1Aura : this.p2Aura;
-    const shield = isPlayer ? this.p1Shield : this.p2Shield;
-
-    if (aura && aura.active) {
-      aura.setVisible(true);
-      (aura as Phaser.GameObjects.Shape).setFillStyle(colors.auraColor, 0.4);
-      aura.setScale(1.2 + Math.sin(this.time.now * 0.03) * 0.4);
-      aura.setAlpha(0.5 + Math.sin(this.time.now * 0.06) * 0.25);
-    }
-
-    // Shield is now managed in update() loop based on defend state
-
-    // Ki Charge Particles Effect
-    const sprite = isPlayer ? this.player : this.enemy;
-    const interval = this.gameState.settings?.lowPerformanceMode ? 110 : 45;
-    const lastParticle = this.chargeParticleAt.get(sprite) ?? -Infinity;
-    if (this.time.now - lastParticle >= interval) {
-      this.chargeParticleAt.set(sprite, this.time.now);
-      const px = sprite.x + Phaser.Math.Between(-55, 55);
-      const py = sprite.y + 100 + Phaser.Math.Between(-15, 10);
-      const size = Phaser.Math.Between(3, 7);
-      const p = this.add
-        .circle(px, py, size, colors.auraColor)
-        .setDepth(sprite.depth - 1);
-      p.setBlendMode(Phaser.BlendModes.ADD);
-
-      this.tweens.add({
-        targets: p,
-        x: px + Phaser.Math.Between(-30, 30),
-        y: py - 180,
-        alpha: 0,
-        scale: 2.2,
-        duration: 500,
-        onComplete: () => p.destroy(),
-      });
-    }
-
-    if (visualOnly) return;
-    const data = isPlayer ? this.playerData : this.enemyData;
-    const transLevel = isPlayer
-      ? this.playerTransformLevel
-      : this.enemyTransformLevel;
-    const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
-    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
-    const current = sprite.anims.currentAnim?.key;
-    if (current === chargeAnim) return;
-    if (current === entry) {
-      if (!sprite.anims.isPlaying) sprite.play(chargeAnim);
-      return;
-    }
-    sprite.play(this.anims.exists(entry) ? entry : chargeAnim);
+    this.modifyKi(isPlayer, chargeRate);
+    this.playChargePose(isPlayer);
   }
 
-  stopContinuousCharge(isPlayer: boolean, visualOnly = false) {
+
+
+  private playChargePose(isPlayer: boolean) {
+    const sprite = isPlayer ? this.player : this.enemy;
+    const data = isPlayer ? this.playerData : this.enemyData;
+    const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+    const charge = this.getAnimKey(data.key, level, "charge");
+    const entry = charge.replace(/_charge$/, "_chargestart");
+    const current = sprite.anims.currentAnim?.key;
+    if (current === charge) return;
+    if (current === entry) {
+      if (!sprite.anims.isPlaying) sprite.play(charge);
+      return;
+    }
+    sprite.play(this.anims.exists(entry) ? entry : charge);
+  }
+
+  stopContinuousCharge(isPlayer: boolean) {
+    if (this.chargeBurst[isPlayer ? 0 : 1]) return;
     const aura = isPlayer ? this.p1Aura : this.p2Aura;
     const shield = isPlayer ? this.p1Shield : this.p2Shield;
-    const transLevel = isPlayer
-      ? this.playerTransformLevel
-      : this.enemyTransformLevel;
-
+    const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
     const isDefending = isPlayer ? this.playerDefending : this.enemyDefending;
-    if (aura && aura.active && transLevel === 0 && !isDefending) aura.setVisible(false);
-    if (shield && shield.active && !isDefending) shield.setVisible(false);
-    if (visualOnly) return;
+    if (aura?.active && level === 0 && !isDefending) aura.setVisible(false);
+    if (shield?.active && !isDefending) shield.setVisible(false);
 
     const sprite = isPlayer ? this.player : this.enemy;
     const data = isPlayer ? this.playerData : this.enemyData;
-    const chargeAnim = this.getAnimKey(data.key, transLevel, "charge");
-    const idleAnim = this.getAnimKey(data.key, transLevel, "idle");
-
-    const entry = chargeAnim.replace(/_charge$/, "_chargestart");
-    const recovery = chargeAnim.replace(/_charge$/, "_chargerecovery");
+    const charge = this.getAnimKey(data.key, level, "charge");
+    const idle = this.getAnimKey(data.key, level, "idle");
+    const entry = charge.replace(/_charge$/, "_chargestart");
+    const recovery = charge.replace(/_charge$/, "_chargerecovery");
     const current = sprite.anims.currentAnim?.key;
-    if (current === chargeAnim || current === entry) {
-      const match = /^charge-([0-5])$/.exec(String(sprite.frame.name));
-      if (match && this.anims.exists(recovery)) {
-        sprite.play({ key: recovery, startFrame: 5 - Number(match[1]) });
+    if (current === charge || current === entry) {
+      const index = kiChargeRecoveryIndex(String(sprite.frame.name));
+      if (index !== undefined && this.anims.exists(recovery)) {
+        sprite.play({ key: recovery, startFrame: index });
       } else {
-        sprite.play(idleAnim);
+        sprite.play(idle);
       }
     } else if (current === recovery && !sprite.anims.isPlaying) {
-      sprite.play(idleAnim);
+      sprite.play(idle);
     }
   }
 
@@ -2286,9 +2255,9 @@ export default class BattleScene extends Phaser.Scene {
 
   playFighterAnimation(attacker: Phaser.GameObjects.Sprite, level: number, action: string) {
     const key = this.getSpriteAnimKey(attacker, level, action);
-    if ((action === "special" || action === "genki") && attacker.anims.currentAnim?.key === key) {
-      return;
-    }
+    const current = attacker.anims.currentAnim?.key;
+    if ((action === "special" && current?.endsWith("_castrelease")) ||
+        ((action === "special" || action === "genki") && current === key)) return;
     attacker.play(key);
   }
 
@@ -3223,30 +3192,15 @@ export default class BattleScene extends Phaser.Scene {
     if (isPlayer && this.gameState && this.gameState.gameMode !== "training") {
       DailyChallenges.onKiCharged(25);
     }
-    const sprite = isPlayer ? this.player : this.enemy;
-    const colors = this.getCharacterAuraColor(isPlayer);
-
-    // Charge aura with dynamic color
-    const aura = this.add.circle(
-      sprite.x,
-      sprite.y + 60,
-      10,
-      colors.auraColor,
-      0.6,
-    );
-    this.children.moveBelow(aura, sprite);
-
-    this.tweens.add({
-      targets: aura,
-      scale: 8,
-      alpha: 0,
-      duration: 600,
-      onComplete: () => {
-        if (this.scene.isActive()) {
-          aura.destroy();
-          this.setActionState(isPlayer, false);
-        }
-      },
+    const index = isPlayer ? 0 : 1;
+    this.chargeBurst[index] = true;
+    this.playChargePose(isPlayer);
+    this.time.delayedCall(600, () => {
+      this.chargeBurst[index] = false;
+      if (this.scene.isActive() && !this.isBattleOver) {
+        this.stopContinuousCharge(isPlayer);
+        this.setActionState(isPlayer, false);
+      }
     });
   }
 
@@ -3282,84 +3236,6 @@ export default class BattleScene extends Phaser.Scene {
       this.enemyTransformLevel = nextLevel;
     }
 
-    const isUI = data.key === "goku" && nextLevel === 2;
-    const isUE = data.key === "vegeta" && nextLevel === 2;
-    const isSageMode = data.key === "naruto" && nextLevel === 1;
-    const isKuramaMode = data.key === "naruto" && nextLevel === 2;
-
-    let auraColor = 0xffd700;
-    let ringColor = 0xffff00;
-    let transformText = `${data.name} TRANSFORMED!`;
-
-    if (isUI) {
-      auraColor = 0xffffff;
-      ringColor = 0x00ffff;
-      transformText = "ULTRA INSTINCT!";
-    } else if (isUE) {
-      auraColor = 0x9b59b6; // Purple
-      ringColor = 0xff00ff; // Magenta
-      transformText = "ULTRA EGO!";
-    } else if (data.key === "gohan" && nextLevel === 2) {
-      auraColor = 0x8a2be2; // Violet
-      ringColor = 0xff00ff; // Magenta
-      transformText = "BEAST FORM!";
-    } else if (data.key === "gohan" && nextLevel === 1) {
-      auraColor = 0xffd700;
-      ringColor = 0xffff00;
-      transformText = "SUPER SAIYAN!";
-    } else if (data.key === "piccolo") {
-      auraColor = 0xff8800; // Orange
-      ringColor = 0xffaa00; // Light Orange
-      transformText = "ORANGE PICCOLO!";
-    } else if (data.key === "cell") {
-      auraColor = 0x00ff00; // Green
-      ringColor = 0x00aa00; // Dark Green
-      transformText = "PERFECT CELL!";
-    } else if (data.key === "optimus") {
-      auraColor = 0x3498db; // Blue
-      ringColor = 0x2980b9; // Dark Blue
-      transformText = "TRUCK MODE!";
-    } else if (data.key === "minipekka") {
-      auraColor = 0xff0000; // Red
-      ringColor = 0xaa0000; // Dark Red
-      transformText = "RAGE MODE!";
-    } else if (data.key === "cyberninja") {
-      auraColor = 0x00eaff; // Cyan
-      ringColor = 0x0088ff; // Blue
-      transformText = "OVERDRIVE!";
-    } else if (isSageMode) {
-      auraColor = 0xffaa00; // Orange/Yellow
-      ringColor = 0xff4400; // Reddish orange
-      transformText = "SAGE MODE!";
-    } else if (isKuramaMode) {
-      auraColor = 0xffff00; // Bright Yellow
-      ringColor = 0xffaa00; // Orange
-      transformText = "KURAMA LINK MODE!";
-    } else if (data.key === "thukuna") {
-      auraColor = 0x8b0000; // Dark Red
-      ringColor = 0x000000; // Black
-      transformText = "TRUE FORM!";
-    } else if (data.key === "gojo") {
-      auraColor = 0x00ffff; // Bright Blue
-      ringColor = 0xffffff; // White
-      transformText = "LIMITLESS!";
-    } else if (data.key === "saitama") {
-      auraColor = 0xffffff; // White/Neutral for Saitama
-      ringColor = 0xff0000; // Red for the intensity
-      transformText = "SERIOUS MODE!";
-    }
-
-    const customAura = AuraManager.getBattleAura(
-      data.key,
-      isPlayer,
-      nextLevel,
-      data.specialColor,
-    );
-    if (customAura.isCustom) {
-      auraColor = customAura.auraColor;
-      ringColor = customAura.ringColor;
-    }
-
     const animKeyTransform = this.getAnimKey(
       data.key,
       currentLevel,
@@ -3367,385 +3243,144 @@ export default class BattleScene extends Phaser.Scene {
     );
     sprite.play(animKeyTransform);
 
-    // 1. Initial Charge Up (Screen darkens significantly)
-    const darkenColor = data.key === "thukuna" ? 0x4a0000 : 0x000000;
-    const darken = this.add
-      .rectangle(480, 270, 960, 540, darkenColor, 0)
-      .setDepth(1);
-    this.tweens.add({ targets: darken, fillAlpha: 0.7, duration: 800 });
-
-    let darkAuraElements: Phaser.GameObjects.GameObject[] = [];
-    if (data.key === "thukuna") {
-      // Pulsating dark red/black aura behind him
-      for (let i = 0; i < 3; i++) {
-        const auraRing = this.add
-          .circle(sprite.x, sprite.y, 40 + i * 20, 0x8b0000, 0.3)
-          .setDepth(1);
-        auraRing.setBlendMode(Phaser.BlendModes.ADD);
-        this.tweens.add({
-          targets: auraRing,
-          scale: 3 + i,
-          alpha: { start: 0.5, end: 0 },
-          duration: 800 + i * 200,
-          repeat: -1,
-          yoyo: false,
-        });
-        darkAuraElements.push(auraRing);
-      }
-
-      // Rising dark energy particles
-      for (let i = 0; i < 15; i++) {
-        const darkParticle = this.add
-          .circle(
-            sprite.x + Phaser.Math.Between(-60, 60),
-            sprite.y + Phaser.Math.Between(0, 100),
-            Phaser.Math.Between(4, 12),
-            0x000000,
-            0.7,
-          )
-          .setDepth(2);
-        this.tweens.add({
-          targets: darkParticle,
-          y: sprite.y - Phaser.Math.Between(150, 300),
-          x: darkParticle.x + Phaser.Math.Between(-30, 30),
-          alpha: 0,
-          scale: 0.5,
-          duration: Phaser.Math.Between(600, 1200),
-          repeat: -1,
-        });
-        darkAuraElements.push(darkParticle);
-      }
-      if (this.battleCamera) this.battleCamera.shake(800, 0.01);
-    }
-
-    // Gathering energy particles
-    for (let i = 0; i < 20; i++) {
-      const angle = Phaser.Math.Between(0, 360) * (Math.PI / 180);
-      const distance = Phaser.Math.Between(100, 300);
-      const startX = sprite.x + Math.cos(angle) * distance;
-      const startY = sprite.y + Math.sin(angle) * distance;
-
-      const particle = this.add
-        .circle(startX, startY, Phaser.Math.Between(2, 4), auraColor)
-        .setDepth(2)
-        .setAlpha(0);
+    // Keep the old wind-up, reveal and recovery windows for combat.
+    // The transformation is communicated by the pose and sprite change.
+    this.time.delayedCall(1280, () => {
+      if (!this.scene.isActive()) return;
 
       this.tweens.add({
-        targets: particle,
-        x: sprite.x,
-        y: sprite.y,
-        alpha: { start: 0, end: 1 },
-        duration: Phaser.Math.Between(400, 800),
-        ease: "Cubic.easeIn",
-        onComplete: () => particle.destroy(),
+        targets: sprite,
+        y: sprite.y - 80,
+        duration: 500,
+        yoyo: true,
+        ease: "Sine.easeInOut",
+        onYoyo: () => {
+          if (!this.scene.isActive()) return;
+
+          const idle = this.getAnimKey(data.key, nextLevel, "idle");
+          if (this.anims.exists(idle)) sprite.play(idle);
+
+
+          this.soundManager?.playTransform(nextLevel);
+
+        },
+        onComplete: () => {
+          if (!this.scene.isActive()) return;
+          this.time.delayedCall(500, () => this.setActionState(isPlayer, false));
+        },
       });
-    }
-
-    // Pre-transform shake and float
-    this.tweens.add({
-      targets: sprite,
-      x: sprite.x + (isPlayer ? 5 : -5),
-      yoyo: true,
-      repeat: 15,
-      duration: 40,
-      onComplete: () => {
-        if (!this.scene.isActive()) return;
-
-        // 2. The Explosion / Flash
-        // FX: Massive pillar of light
-        const pillar = this.add
-          .rectangle(sprite.x, sprite.y, 150, 1200, auraColor)
-          .setAlpha(0)
-          .setDepth(2);
-        pillar.setBlendMode(Phaser.BlendModes.ADD);
-
-        // Float up slightly during the flash
-        this.tweens.add({
-          targets: sprite,
-          y: sprite.y - 80,
-          duration: 500,
-          yoyo: true,
-          ease: "Sine.easeInOut",
-          onYoyo: () => {
-            if (!this.scene.isActive()) return;
-
-            let texKey = `${data.key}_ssj`;
-            if (
-              isUI ||
-              isUE ||
-              isKuramaMode ||
-              (data.key === "gohan" && nextLevel === 2) ||
-              (data.key === 'custom_999' && nextLevel === 2)
-            )
-              texKey = `${data.key}_ui`;
-
-            if (this.textures.exists(texKey)) {
-              sprite.setTexture(texKey, "0");
-              const animKeyIdle = this.getAnimKey(data.key, nextLevel, "idle");
-              if (this.anims.exists(animKeyIdle)) sprite.play(animKeyIdle);
-            }
-
-            // Big Flash & Shake
-            if (data.key === "thukuna") {
-              // Impact flash
-              if (this.battleCamera)
-                this.battleCamera.flash(160, 255, 100, 100, true);
-
-              // Thukuna specific slash effects - make them sharper and cleaner
-              for (let i = 0; i < 8; i++) {
-                this.time.delayedCall(i * 60, () => {
-                  if (!this.scene.isActive()) return;
-                  const cx = sprite.x + Phaser.Math.Between(-100, 100);
-                  const cy = sprite.y + Phaser.Math.Between(-150, 150);
-                  const angle = Phaser.Math.Between(0, 360) * (Math.PI / 180);
-                  const length = Phaser.Math.Between(100, 250);
-
-                  const slash = this.add.graphics().setDepth(15);
-                  // White core with red outline for a sharp cursed energy slash
-                  slash.lineStyle(6, 0xff0000, 0.8);
-                  slash.beginPath();
-                  slash.moveTo(
-                    cx - (Math.cos(angle) * length) / 2,
-                    cy - (Math.sin(angle) * length) / 2,
-                  );
-                  slash.lineTo(
-                    cx + (Math.cos(angle) * length) / 2,
-                    cy + (Math.sin(angle) * length) / 2,
-                  );
-                  slash.strokePath();
-
-                  slash.lineStyle(2, 0xffffff, 1);
-                  slash.beginPath();
-                  slash.moveTo(
-                    cx - (Math.cos(angle) * length) / 2,
-                    cy - (Math.sin(angle) * length) / 2,
-                  );
-                  slash.lineTo(
-                    cx + (Math.cos(angle) * length) / 2,
-                    cy + (Math.sin(angle) * length) / 2,
-                  );
-                  slash.strokePath();
-
-                  this.tweens.add({
-                    targets: slash,
-                    alpha: 0,
-                    scale: 1.2,
-                    duration: 150,
-                    ease: "Expo.easeOut",
-                    onComplete: () => slash.destroy(),
-                  });
-
-                  if (this.soundManager)
-                    this.soundManager.playPunchImpact(false);
-                });
-              }
-
-              // Massive dark red aura burst (Domain Expansion style)
-              const redBurst = this.add
-                .circle(sprite.x, sprite.y, 5, 0x000000)
-                .setDepth(1);
-              redBurst.setStrokeStyle(10, 0x8b0000);
-              this.tweens.add({
-                targets: redBurst,
-                scale: 150,
-                alpha: 0,
-                strokeWidth: 0,
-                duration: 1000,
-                ease: "Cubic.easeOut",
-                onComplete: () => redBurst.destroy(),
-              });
-            } else {
-              if (this.battleCamera)
-                this.battleCamera.flash(180, 255, 255, 255, true);
-            }
-
-            if (this.battleCamera) this.battleCamera.shake(1000, 0.05);
-            if (this.soundManager)
-              this.soundManager.playTransform(currentLevel + 1);
-
-            // Pillar Animation
-            pillar.setAlpha(1).setScale(0, 1);
-            this.tweens.add({
-              targets: pillar,
-              scaleX: 4,
-              alpha: 0,
-              duration: 1000,
-              ease: "Power2",
-              onComplete: () => {
-                if (this.scene.isActive()) pillar.destroy();
-              },
-            });
-
-            // Shockwave Rings (Multiple, expanding outwards)
-            for (let i = 0; i < 4; i++) {
-              this.time.delayedCall(i * 100, () => {
-                if (!this.scene.isActive()) return;
-                const ring = this.add
-                  .circle(sprite.x, sprite.y, 10, auraColor, 0)
-                  .setStrokeStyle(8 - i * 1.5, ringColor)
-                  .setDepth(2);
-                this.tweens.add({
-                  targets: ring,
-                  scale: 30 + i * 10,
-                  alpha: { start: 1, end: 0 },
-                  duration: 800,
-                  ease: "Cubic.easeOut",
-                  onComplete: () => {
-                    if (this.scene.isActive()) ring.destroy();
-                  },
-                });
-              });
-            }
-
-            // Update continuous charge aura color
-            const chargeAura = isPlayer ? this.p1Aura : this.p2Aura;
-            if (chargeAura && chargeAura.active) {
-              (chargeAura as Phaser.GameObjects.Shape).setFillStyle(
-                auraColor,
-                0.6,
-              );
-            }
-
-            // Intense particles bursting outwards
-            for (let i = 0; i < 40; i++) {
-              const angle = Phaser.Math.Between(0, 360) * (Math.PI / 180);
-              const speed = Phaser.Math.Between(100, 400);
-              const spark = this.add
-                .circle(
-                  sprite.x,
-                  sprite.y,
-                  Phaser.Math.Between(3, 8),
-                  ringColor,
-                )
-                .setDepth(3);
-              spark.setBlendMode(Phaser.BlendModes.ADD);
-
-              this.tweens.add({
-                targets: spark,
-                x: spark.x + Math.cos(angle) * speed,
-                y:
-                  spark.y +
-                  Math.sin(angle) * speed -
-                  Phaser.Math.Between(50, 150), // Upward bias
-                alpha: 0,
-                scale: 0,
-                duration: Phaser.Math.Between(800, 1500),
-                ease: "Power2",
-                onComplete: () => spark.destroy(),
-              });
-            }
-          },
-          onComplete: () => {
-            if (!this.scene.isActive()) return;
-            // Remove darken overlay
-            this.tweens.add({
-              targets: darken,
-              fillAlpha: 0,
-              duration: 500,
-              onComplete: () => {
-                darken.destroy();
-                this.setActionState(isPlayer, false);
-              },
-            });
-
-            if (darkAuraElements.length > 0) {
-              darkAuraElements.forEach((el) => {
-                this.tweens.add({
-                  targets: el,
-                  alpha: 0,
-                  duration: 500,
-                  onComplete: () => el.destroy(),
-                });
-              });
-            }
-          },
-        });
-
-        // Dramatic text display
-        let textFill = "#ffffff";
-        let textStroke = "#000000";
-        if (data.key === "thukuna") {
-          textFill = "#ff0000";
-          textStroke = "#330000";
-        }
-
-        const textObj = this.add
-          .text(480, 200, transformText, {
-            fontFamily:
-              "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-            fontSize: "64px",
-            color: textFill,
-            stroke: textStroke,
-            strokeThickness: 8,
-            fontStyle: "italic",
-            resolution: 2,
-          })
-          .setOrigin(0.5)
-          .setDepth(10)
-          .setAlpha(0)
-          .setScale(0.5);
-
-        this.tweens.add({
-          targets: textObj,
-          alpha: 1,
-          scale: 1.2,
-          duration: 300,
-          yoyo: true,
-          hold: 1000,
-          ease: "Back.easeOut",
-          onComplete: () => textObj.destroy(),
-        });
-
-        if (this.battleUI) this.battleUI.showLog(transformText);
-      },
     });
   }
 
-  // --- ANIMATION SEQUENCE (FIXED: NO MOVEMENT) ---
+  // Artwork cues the shot; no attack may fire while the launch pose still
+  // has the hands, staff or gadget drawn back.
   animateCastSequence(
     attacker: Phaser.GameObjects.Sprite,
     isPlayer: boolean,
-    tintColor: number,
-    animKeySpecial: string,
-    onFireCallback: () => void,
+    fighter: string,
+    color: number,
+    level: number,
+    isSuper: boolean,
+    onFire: () => void,
   ) {
-    attacker.play(animKeySpecial);
-    const hand = this.getHandPosition(isPlayer);
-    this.effects.specials.play("cast", attacker, tintColor, getAttackDirection(attacker));
-    const isPotato = this.gameState.settings?.lowPerformanceMode;
-    const emitter = this.add.particles(hand.x, hand.y, "energy_particle", {
-      speed: { min: 200, max: 600 },
-      angle: { min: 0, max: 360 },
-      scale: { start: 1.2, end: 0 },
-      alpha: { start: 1, end: 0 },
-      tint: tintColor || 0xffaa00,
-      blendMode: Phaser.BlendModes.ADD,
-      lifespan: { min: isPotato ? 200 : 400, max: isPotato ? 400 : 800 },
-      quantity: isPotato ? 5 : 12,
-      gravityY: -200,
-      frequency: isPotato ? 40 : 20,
-    }).setDepth(attacker.depth + 1);
-
-    // Keep the real pose, scale and rotation stable throughout the cast.
-    // The old squash tween moved the hands after beam origins had been captured.
-    this.time.delayedCall(50, () => {
-      if (!this.scene.isActive() || !attacker.active) {
-        emitter.destroy();
-        return;
-      }
-      this.battleCamera?.flash(100, 255, 255, 255, false);
+    const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
+    const genki = isSuper && fighter === "goku";
+    const windup = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "windup");
+    const release = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "release");
+    const fallback = this.getSpriteAnimKey(attacker, level, genki ? "genki" : "special");
+    // Replace the beams' former charge tweens with a longer pose hold, not
+    // a second delay after release. Existing impact windows stay comparable.
+    const oldBeamWindups: Record<string, number> = {
+      goku:1080, cell:710, vegeta:710, gohan:710, piccolo:710, frieren:490, madara:420,
+    };
+    const floor = isSuper ? (fighter === "cell" ? 710 :
+      ["vegeta","gohan","optimus"].includes(fighter) ? 1490 : 0) : oldBeamWindups[fighter] ?? 0;
+    const variant = isSuper ? ({vegeta:0xffd537, cell:0xffd537, gohan:0x78d9ff,
+      optimus:0x00eaff, frieren:0xa574e0} as Record<string, number>)[fighter] : undefined;
+    const visibleColor = variant ?? (color || 0x9d4ad2);
+    const low = !!this.gameState.settings?.lowPerformanceMode;
+    const start = this.time.now;
+    const focus = this.add.graphics().setName("power-focus").setDepth(attacker.depth + 1);
+    const facing = getAttackDirection(attacker);
+    let done = false;
+    let releaseStarted = false;
+    let releaseFallback: Phaser.Time.TimerEvent | undefined;
+    let windupFallback: Phaser.Time.TimerEvent | undefined;
+    const elapsed = () => Math.max(0, this.time.now - start);
+    const castOrigin = () => getPowerOrigin(attacker, fighter, isSuper);
+    const drawFocus = () => {
+      if (!stillInBattle()) { done = true; detach(); return; }
+      const origin = castOrigin();
+      drawPowerAccent(focus, {...origin, direction:facing, age:elapsed(),
+        duration: floor ? floor + 160 : genki ? 170 : 420, color:visibleColor, low,
+        fighter, super:isSuper, phase:"prep"});
+    };
+    const detach = () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, drawFocus);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, detach);
+      attacker.off(Phaser.Animations.Events.ANIMATION_COMPLETE, windupComplete);
+      attacker.off(Phaser.Animations.Events.ANIMATION_UPDATE, releaseFrame);
+      if (focus.active) focus.destroy();
+      windupFallback?.remove();
+      releaseFallback?.remove();
+    };
+    const fire = () => {
+      if (done) return;
+      done = true;
+      detach();
+      if (!stillInBattle()) return;
+      const ink = this.add.graphics().setName("power-release").setDepth(attacker.depth + 1);
+      const origin = castOrigin();
+      const phase = {age:0};
+      const duration = low ? 270 : 330;
+      this.tweens.add({
+        targets:phase, age:duration, duration,
+        onUpdate: () => drawPowerAccent(ink, {...origin, direction:facing, age:phase.age,
+          duration, color:visibleColor, low, fighter, super:isSuper, phase:"release"}),
+        onComplete: () => ink.destroy(),
+      });
       try {
-        onFireCallback();
-      } catch (e) {
-        console.error("Error evaluating special attack!", e);
+        onFire();
+      } catch (error) {
+        console.error("Error evaluating special attack!", error);
         this.onSpecialComplete(isPlayer);
       }
-      this.time.delayedCall(500, () => {
-        if (!emitter.active) return;
-        emitter.stop();
-        this.time.delayedCall(1000, () => emitter.destroy());
-      });
-    });
+    };
+    const releaseFrame = (animation:Phaser.Animations.Animation, frame:Phaser.Animations.AnimationFrame) => {
+      if (animation.key === release && frame.isLast) fire();
+    };
+    const beginRelease = () => {
+      if (done || releaseStarted) return;
+      releaseStarted = true;
+      if (!stillInBattle()) { fire(); return; }
+      if (!release) { fire(); return; }
+      attacker.on(Phaser.Animations.Events.ANIMATION_UPDATE, releaseFrame);
+      const animation = this.anims.get(release);
+      const deadline = (animation?.duration ?? 100) +
+        (animation?.frames.reduce((ms, frame) => ms + frame.duration, 0) ?? 0) + 180;
+      releaseFallback = this.time.delayedCall(deadline, fire);
+      attacker.play(release);
+      if (attacker.anims.currentAnim?.key === release && attacker.anims.currentFrame?.isLast) fire();
+    };
+    const windupComplete = (animation:Phaser.Animations.Animation) => {
+      if (animation.key !== windup) return;
+      attacker.off(Phaser.Animations.Events.ANIMATION_COMPLETE, windupComplete);
+      windupFallback?.remove();
+      windupFallback = this.time.delayedCall(Math.max(0, floor - elapsed()), beginRelease);
+    };
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, drawFocus);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, detach);
+    if (!windup) {
+      attacker.play(fallback);
+      windupFallback = this.time.delayedCall(floor || (genki ? 50 : 160), beginRelease);
+    } else {
+      const animation = this.anims.get(windup);
+      const deadline = (animation?.duration ?? 100) +
+        (animation?.frames.reduce((ms, frame) => ms + frame.duration, 0) ?? 0) + 140;
+      attacker.on(Phaser.Animations.Events.ANIMATION_COMPLETE, windupComplete);
+      windupFallback = this.time.delayedCall(Math.max(floor, deadline), beginRelease);
+      attacker.play(windup);
+    }
   }
 
   performSpecial(isPlayer: boolean, isSuper: boolean) {
@@ -3753,11 +3388,7 @@ export default class BattleScene extends Phaser.Scene {
     const ki = isPlayer ? this.playerKi : this.enemyKi;
     const cost = specialKiCost(isSuper);
 
-    if (ki < cost) {
-      if (isPlayer)
-        if (this.battleUI) this.battleUI.showLog(`Need ${cost} Ki!`);
-      return;
-    }
+    if (ki < cost) return;
 
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
     if (isLocal) {
@@ -3779,11 +3410,6 @@ export default class BattleScene extends Phaser.Scene {
       DailyChallenges.onSpecialUsed(isSuper);
     }
 
-    const moveName = isSuper ? data.superName : data.specialName;
-    if (moveName && moveName !== "") {
-      this.showMoveName(moveName);
-    }
-
     if (isPlayer) {
       this.p1ComboCount = 0;
     } else {
@@ -3796,26 +3422,15 @@ export default class BattleScene extends Phaser.Scene {
     const abilityBase = data.key === "custom_999"
       ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
       : data.key;
-    const windup = !isSuper && abilityBase === "goku"
-      ? this.getSpriteCastAnimKey(sprite, transLevel, "windup") : undefined;
-    const pose = isSuper && abilityBase === "goku" ? "genki" : "special";
-    const animKeySpecial = windup ?? this.getAnimKey(data.key, transLevel, pose);
     this.animateCastSequence(
       sprite,
       isPlayer,
+      abilityBase || "goku",
       data.specialColor,
-      animKeySpecial,
+      transLevel,
+      isSuper,
       () => {
-        let specialBaseKey = data.key;
-        if (data.key === "custom_999") {
-          if (data.customData) {
-            specialBaseKey = isSuper
-              ? data.customData.sp2_id || data.baseKey
-              : data.customData.sp1_id || data.baseKey;
-          } else {
-            specialBaseKey = data.baseKey || "goku";
-          }
-        }
+        const specialBaseKey = abilityBase || "goku";
         switch (specialBaseKey) {
           case "goku": {
             const fighter = getFighter("goku");
@@ -4527,12 +4142,6 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
-  createScreenFlash(color: number, duration: number, alpha: number = 0.8) {
-    if (this.effects) {
-      this.effects.createScreenFlash(color, duration, alpha);
-    }
-  }
-
   createImpactEffect(
     x: number,
     y: number,
@@ -5144,7 +4753,7 @@ export default class BattleScene extends Phaser.Scene {
         });
 
         this.createImpactEffect(target.x, target.y + 40, 0xffd700, "super");
-        this.battleCamera?.flash(180, 255, 255, 255);
+
         if (this.soundManager) this.soundManager.playParry();
         triggerVibration("heavy");
 
@@ -5566,12 +5175,12 @@ export default class BattleScene extends Phaser.Scene {
     }
     triggerVibration("critical");
 
-    // 3. Visual Effects: Metallic Sparks, Guard Break Banner, Dizzy Orbiting Stars, Screen Flash
+    // 3. Visual Effects: Metallic Sparks, Guard Break Banner, Dizzy Orbiting Stars
     const effectY = target.y + 30;
     if (this.effects) {
       this.effects.createMetallicGuardBreakSparks(target.x, effectY);
       this.effects.createGuardBreakBanner(target.x, target.y);
-      this.effects.createScreenFlash(0xffffff, 220, 0.7);
+
       this.effects.createDizzyStars(target, 2400);
     }
 
@@ -5665,6 +5274,7 @@ export default class BattleScene extends Phaser.Scene {
     if (this.p1Shield) this.p1Shield.setVisible(false);
     if (this.p2Shield) this.p2Shield.setVisible(false);
     this.signatureInk.forEach(ink => ink?.clear());
+    this.kiChargeEffects?.clear();
     if (this.p1Aura) this.p1Aura.setVisible(false);
     if (this.p2Aura) this.p2Aura.setVisible(false);
     if (this.p1DebugCircle) this.p1DebugCircle.setVisible(false);
@@ -5728,53 +5338,6 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
-  showMoveName(name: string) {
-    // Determine screen center. Assuming resolution 960x540.
-    const text = this.add
-      .text(480, 270, name, {
-        fontSize: "48px",
-        color: "#ffffff",
-        stroke: "#000000",
-        strokeThickness: 8,
-        fontFamily:
-          "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-        fontStyle: "bold",
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setDepth(200);
-
-    text.setScale(0.5);
-
-    this.tweens.add({
-      targets: text,
-      scale: 1.2,
-      duration: 300,
-      ease: "Back.easeOut",
-      onComplete: () => {
-        this.tweens.add({
-          targets: text,
-          scale: 1,
-          duration: 200,
-          onComplete: () => {
-            this.time.delayedCall(500, () => {
-              this.tweens.add({
-                targets: text,
-                alpha: 0,
-                duration: 200,
-                onComplete: () => text.destroy(),
-              });
-            });
-          },
-        });
-      },
-    });
-  }
-
-  log(msg: string) {
-    if (this.battleUI) this.battleUI.showLog(msg);
-  }
-
   modifyKi(isP: boolean, amt: number) {
     const oldKi = isP ? this.playerKi : this.enemyKi;
     if (isP) this.playerKi = Phaser.Math.Clamp(this.playerKi + amt, 0, 100);
@@ -5793,6 +5356,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   public handleShutdown() {
+    this.kiChargeEffects?.clear();
     // 0. HitStop (also resumes the game-wide animation manager)
     this.endHitStop();
 

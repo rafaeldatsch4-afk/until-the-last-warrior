@@ -124,7 +124,7 @@ export default class PauseScene extends Phaser.Scene {
 
     // 2. Settings
     createPauseButton("CONFIGURAÇÕES", 0xd97706, 0xf59e0b, () => {
-      this.sound.play("sfx_select", { volume: this.registry.get("sfxVolume") ?? 1.0 });
+      this.sound.play("sfx_select");
       this.scene.launch("SettingsScene", { fromScene: "PauseScene" });
       this.scene.sleep();
     });

@@ -46,8 +46,6 @@ export class SaitamaFighter extends Fighter {
 
         const blastsCount = isComboFinisher ? 5 : 1;
 
-        // Huge screen flash for the punch force
-        bs.createScreenFlash(0xffffff, 200, 0.5);
         bs.cameras.main.shake(150, 0.02);
 
         for (let i = 0; i < blastsCount; i++) {
@@ -138,8 +136,6 @@ export class SaitamaFighter extends Fighter {
     const dmg = Math.floor(110 * bs.getDamageMultiplier(transLevel));
     const targetStartX = target.x;
 
-    bs.log("SERIOUS PUNCH!");
-
     // Slow dramatic walk
     bs.playFighterAnimation(attacker, transLevel, "idle");
 
@@ -183,8 +179,6 @@ export class SaitamaFighter extends Fighter {
             if (!bs.scene.isActive()) return;
 
             if (bs.soundManager) bs.soundManager.playExplosion(true);
-            bs.createScreenFlash(0xffffff, 800, 1);
-            bs.cameras.main.shake(1000, 0.1);
 
             // ATMOSPHERIC SPLIT (Iconic)
             const splitLine = bs.add
@@ -288,8 +282,6 @@ export class SaitamaFighter extends Fighter {
     // specialSupremeHeadbutt
     const dmg = Math.floor(130 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("SUPREME HEADBUTT!");
-
     // Preparation: Wind gathering effect
     for (let i = 0; i < 15; i++) {
       const p = bs.add
@@ -327,7 +319,6 @@ export class SaitamaFighter extends Fighter {
         bs.tweens.add({ targets: glow, scale: 6, alpha: 0, duration: 200 });
 
         if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-        bs.cameras.main.shake(150, 0.04);
 
         // DASH! (Almost instantaneous)
         bs.tweens.add({
@@ -339,20 +330,6 @@ export class SaitamaFighter extends Fighter {
             if (!bs.scene.isActive()) return;
 
             glow.destroy();
-            bs.createScreenFlash(0xffffff, 500, 1);
-            bs.cameras.main.shake(800, 0.08);
-
-            // Relativistic impact - White screen for a frame
-            const flash = bs.add
-              .rectangle(480, 270, 960, 540, 0xffffff)
-              .setDepth(100)
-              .setAlpha(0);
-            bs.tweens.add({
-              targets: flash,
-              alpha: 1,
-              duration: 30,
-              yoyo: true,
-            });
 
             bs.createImpactEffect(target.x, target.y + 120, 0xffffff, "beam");
             bs.takeDamage(!isPlayer, dmg);

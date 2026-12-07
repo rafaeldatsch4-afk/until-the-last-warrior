@@ -84,7 +84,6 @@ export class JotaroFighter extends Fighter {
     // specialStarFinger
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("STAR FINGER!");
     bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
@@ -138,28 +137,8 @@ export class JotaroFighter extends Fighter {
           onComplete: () => pierce.destroy(),
         });
 
-        // Shockwave rings
-        for (let i = 0; i < 4; i++) {
-          const ring = bs.add
-            .circle(target.x, target.y + 120, 40, 0x8a2be2)
-            .setStrokeStyle(10, 0x8a2be2)
-            .setDepth(20)
-            .setAlpha(0)
-            .setBlendMode(Phaser.BlendModes.ADD);
-          ring.isFilled = false;
-          bs.tweens.add({
-            targets: ring,
-            scale: 10 + i * 5,
-            alpha: { start: 1, end: 0 },
-            duration: 400 + i * 100,
-            ease: "Cubic.easeOut",
-            onComplete: () => ring.destroy(),
-          });
-        }
-
         bs.takeDamage(!isPlayer, dmg);
-        bs.cameras.main.shake(600, 0.08);
-        bs.createScreenFlash(0x8a2be2, 400, 0.8);
+
         if (bs.cache.audio.exists("sfx_hit"))
           if (bs.soundManager) bs.soundManager.playPunchImpact(false);
 
@@ -194,7 +173,6 @@ export class JotaroFighter extends Fighter {
     // specialOraOraOra
     const dmg = Math.floor(110 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("ORA ORA ORA ORA ORA!");
     bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
@@ -279,8 +257,6 @@ export class JotaroFighter extends Fighter {
               if (bs.soundManager) bs.soundManager.playPunchImpact(true);
             }
 
-            bs.cameras.main.shake(50, 0.04);
-
             // Target hit flash
             target.setTintFill(0xffffff);
             bs.time.delayedCall(20, () => target.clearTint());
@@ -292,14 +268,14 @@ export class JotaroFighter extends Fighter {
 
               // Final heavy punch
               bs.time.delayedCall(100, () => {
-                bs.createScreenFlash(0xffd700, 600, 1);
+
                 bs.createImpactEffect(
                   target.x,
                   target.y + 120,
                   0xffd700,
                   "beam",
                 );
-                bs.cameras.main.shake(1200, 0.12);
+
                 if (bs.soundManager) bs.soundManager.playExplosion(true);
 
                 // Huge impact circle
@@ -322,25 +298,6 @@ export class JotaroFighter extends Fighter {
                     finalHitGlow.destroy();
                   },
                 });
-
-                // Shockwave rings
-                for (let i = 0; i < 5; i++) {
-                  const ring = bs.add
-                    .circle(target.x, target.y + 120, 50, 0xffd700)
-                    .setStrokeStyle(12, 0xffd700)
-                    .setDepth(21)
-                    .setAlpha(0)
-                    .setBlendMode(Phaser.BlendModes.ADD);
-                  ring.isFilled = false;
-                  bs.tweens.add({
-                    targets: ring,
-                    scale: 12 + i * 6,
-                    alpha: { start: 1, end: 0 },
-                    duration: 500 + i * 150,
-                    ease: "Cubic.easeOut",
-                    onComplete: () => ring.destroy(),
-                  });
-                }
 
                 bs.takeDamage(!isPlayer, dmg);
 

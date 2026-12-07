@@ -25,7 +25,7 @@ export interface CombatSprite {
   texture: TextureLike; frame: { name: string | number };
 }
 
-export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } {
+export function getAttackSocket(sprite: CombatSprite, override?: Point): { x: number; y: number } {
   const profile = getCombatPose(sprite.texture);
   const frame = Number(sprite.frame.name);
   // Legacy procedural hands use the drawing grid (32px x shift, 32px y shift, scale 2).
@@ -36,7 +36,7 @@ export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } 
     : motions?.punch);
   const sourceHands = sprite.texture.customFrameHands
     ?? (guardianHands as unknown as Record<string, readonly Point[]>)[sprite.texture.key];
-  const point: Point = motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
+  const point: Point = override ?? motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]
     : sprite.texture.key.startsWith("batman") ? [134, 90]
@@ -48,6 +48,17 @@ export function getAttackSocket(sprite: CombatSprite): { x: number; y: number } 
   const dy = (py - sprite.height * sprite.originY) * sprite.scaleY;
   const cos = Math.cos(sprite.rotation), sin = Math.sin(sprite.rotation);
   return { x: sprite.x + dx * cos - dy * sin, y: sprite.y + dx * sin + dy * cos };
+}
+
+/** Attachment points for powers that do not exit a hand or staff. */
+export function getPowerOrigin(sprite: CombatSprite, fighter: string, isSuper: boolean) {
+  const body = sprite.texture.key.replace(/^fighter-motion:/, "");
+  if (fighter === "optimus" && isSuper) {
+    // Chest plate in robot form, front grille in truck form.
+    if (body === "optimus") return getAttackSocket(sprite, [100, 82]);
+    if (body === "optimus_ssj") return getAttackSocket(sprite, [119, 104]);
+  }
+  return getAttackSocket(sprite);
 }
 
 export function getAttackDirection(sprite: Pick<CombatSprite, 'flipX' | 'scaleX'>): 1 | -1 {

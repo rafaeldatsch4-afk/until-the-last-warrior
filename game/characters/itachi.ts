@@ -95,7 +95,7 @@ export class ItachiFighter extends Fighter {
     const { scene, attacker, defender: target, isPlayer, transformLevel } = params;
     const bs = scene as any;
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
-    bs.log("AMATERASU!");
+
     bs.playFighterAnimation(attacker, transformLevel, "special");
     if (bs.soundManager) bs.soundManager.playBeamFire();
     bs.effects.specials.play("amaterasu", target, 0x8b2454, attacker.flipX ? -1 : 1);
@@ -108,7 +108,7 @@ export class ItachiFighter extends Fighter {
       if (!bs.scene.isActive()) return;
       if (bs.soundManager) bs.soundManager.playExplosion(true);
       bs.takeRangedDamage(!isPlayer, dmg);
-      bs.cameras.main.shake(160, 0.006);
+
       bs.time.delayedCall(300, () => {
         if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
       });
@@ -120,7 +120,7 @@ export class ItachiFighter extends Fighter {
     const { scene, attacker, defender: target, isPlayer, transformLevel } = params;
     const bs = scene as any;
     const dmg = Math.floor(100 * bs.getDamageMultiplier(transformLevel));
-    bs.log("TSUKUYOMI!");
+
     bs.playFighterAnimation(attacker, transformLevel, "special");
     if (bs.soundManager) bs.soundManager.playBeamFire();
     bs.effects.specials.play("tsukuyomi", target, 0xc32448, attacker.flipX ? -1 : 1);
@@ -134,7 +134,7 @@ export class ItachiFighter extends Fighter {
     bs.time.delayedCall(2200, () => {
       if (!bs.scene.isActive()) return;
       bs.takeDamage(!isPlayer, dmg);
-      bs.cameras.main.shake(200, 0.008);
+
       bs.onSpecialComplete(isPlayer);
     });
     return null as any;

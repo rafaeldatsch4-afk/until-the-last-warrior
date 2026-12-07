@@ -79,7 +79,6 @@ export class LeonardoFighter extends Fighter {
     } = params;
     const bs = scene as any;
 
-    bs.log("NINJA SLASH!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
@@ -128,22 +127,9 @@ export class LeonardoFighter extends Fighter {
     } = params;
     const bs = scene as any;
 
-    bs.log("NINJA BARRAGE!");
     bs.events.emit("super_activated", isPlayer);
 
     const dmg = Math.floor(80 * bs.getDamageMultiplier(transformLevel));
-
-    // Dark background
-    const overlay = bs.add
-      .rectangle(0, 0, 960, 540, 0x000000, 0)
-      .setOrigin(0)
-      .setDepth(18);
-    
-    bs.time.delayedCall(3000, () => {
-      try { if (overlay && overlay.active) overlay.destroy(); } catch (e) {}
-    });
-
-    bs.tweens.add({ targets: overlay, fillAlpha: 0.8, duration: 500 });
 
     bs.playFighterAnimation(attacker, transformLevel, "punch");
 
@@ -163,7 +149,7 @@ export class LeonardoFighter extends Fighter {
           } else if (bs.effects?.createSwordSweepSlash) {
             bs.effects.createSwordSweepSlash(target.x + (Math.random() - 0.5) * 60, target.y + 40 + (Math.random() - 0.5) * 40, isPlayer, 0x2ecc71, 1.1);
           }
-          bs.cameras.main.shake(50, 0.01);
+
         }
         if (bs.soundManager) bs.soundManager.playSwordSlash(false);
       },
@@ -171,23 +157,17 @@ export class LeonardoFighter extends Fighter {
 
     bs.time.delayedCall(1200, () => {
       if (!bs.scene.isActive()) return;
-      bs.cameras.main.shake(500, 0.05);
-      bs.createScreenFlash(0x00ff00, 500, 1);
+
       if (bs.soundManager) bs.soundManager.playExplosion(true);
       bs.takeDamage(!isPlayer, dmg);
 
-      bs.tweens.add({
-        targets: overlay,
-        fillAlpha: 0,
-        duration: 500,
-        onComplete: () => {
-          overlay.destroy();
-          const startPos = isPlayer ? bs.p1StartPos : bs.p2StartPos;
-          attacker.x = startPos.x;
-          attacker.y = startPos.y;
-          bs.playFighterAnimation(attacker, transformLevel, "idle");
-          bs.onSpecialComplete(isPlayer);
-        },
+      bs.time.delayedCall(500, () => {
+        if (!bs.scene.isActive()) return;
+        const startPos = isPlayer ? bs.p1StartPos : bs.p2StartPos;
+        attacker.x = startPos.x;
+        attacker.y = startPos.y;
+        bs.playFighterAnimation(attacker, transformLevel, "idle");
+        bs.onSpecialComplete(isPlayer);
       });
     });
 

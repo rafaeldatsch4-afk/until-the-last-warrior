@@ -96,7 +96,6 @@ export class BatmanFighter extends Fighter {
     // specialBatarang
     const dmg = Math.floor(35 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("BATARANG!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     bs.playFighterAnimation(attacker, transLevel, "special");
@@ -203,7 +202,7 @@ export class BatmanFighter extends Fighter {
             batarangGlow.destroy();
 
             if (i === 4) {
-              bs.cameras.main.shake(300, 0.02);
+
               bs.takeRangedDamage(!isPlayer, dmg);
               bs.onSpecialComplete(isPlayer);
             }
@@ -230,107 +229,62 @@ export class BatmanFighter extends Fighter {
     // specialTheDarkKnight
     const dmg = Math.floor(100 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("THE DARK KNIGHT!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    // Screen goes dark
-    const darkOverlay = bs.add
-      .rectangle(
-        bs.cameras.main.width / 2,
-        bs.cameras.main.height / 2,
-        bs.cameras.main.width,
-        bs.cameras.main.height,
-        0x000000,
-        0,
-      )
-      .setDepth(10);
+    bs.time.delayedCall(300, () => {
+      if (!bs.scene.isActive()) return;
 
-    bs.tweens.add({
-      targets: darkOverlay,
-      fillAlpha: 0.9,
-      duration: 300,
-      onComplete: () => {
+      // Teleport behind target
+      attacker.x = target.x + (isPlayer ? 60 : -60);
+
+      // Multiple strikes in the dark
+      for (let i = 0; i < 12; i++) {
+        bs.time.delayedCall(i * 80, () => {
+          if (!bs.scene.isActive()) return;
+          const cx = target.x + Phaser.Math.Between(-40, 40);
+          const cy = target.y + 120 + Phaser.Math.Between(-40, 40);
+
+          // Slash effect
+          const slash = bs.add
+            .graphics()
+            .setDepth(15)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          slash.lineStyle(4, 0xffffff);
+          const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+          const len = 60;
+          slash.lineBetween(
+            cx - Math.cos(angle) * len,
+            cy - Math.sin(angle) * len,
+            cx + Math.cos(angle) * len,
+            cy + Math.sin(angle) * len,
+          );
+          bs.tweens.add({
+            targets: slash,
+            alpha: 0,
+            duration: 100,
+            onComplete: () => slash.destroy(),
+          });
+
+          bs.createImpactEffect(cx, cy, 0xffffff);
+
+          if (bs.cache.audio.exists("sfx_hit")) if (bs.soundManager) bs.soundManager.playPunchImpact(false);
+        });
+      }
+
+      bs.time.delayedCall(1000, () => {
         if (!bs.scene.isActive()) return;
 
-        // Teleport behind target
-        attacker.x = target.x + (isPlayer ? 60 : -60);
+        // Final explosive strike
 
-        // Multiple strikes in the dark
-        for (let i = 0; i < 12; i++) {
-          bs.time.delayedCall(i * 80, () => {
-            if (!bs.scene.isActive()) return;
-            const cx = target.x + Phaser.Math.Between(-40, 40);
-            const cy = target.y + 120 + Phaser.Math.Between(-40, 40);
+        bs.createImpactEffect(target.x, target.y + 120, 0xf1c40f, "beam");
+        bs.takeDamage(!isPlayer, dmg);
 
-            // Slash effect
-            const slash = bs.add
-              .graphics()
-              .setDepth(15)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            slash.lineStyle(4, 0xffffff);
-            const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-            const len = 60;
-            slash.lineBetween(
-              cx - Math.cos(angle) * len,
-              cy - Math.sin(angle) * len,
-              cx + Math.cos(angle) * len,
-              cy + Math.sin(angle) * len,
-            );
-            bs.tweens.add({
-              targets: slash,
-              alpha: 0,
-              duration: 100,
-              onComplete: () => slash.destroy(),
-            });
-
-            bs.createImpactEffect(cx, cy, 0xffffff);
-            if (i % 3 === 0) bs.cameras.main.shake(50, 0.01);
-            if (bs.cache.audio.exists("sfx_hit")) if (bs.soundManager) bs.soundManager.playPunchImpact(false);
-          });
-        }
-
-        bs.time.delayedCall(1000, () => {
+        bs.time.delayedCall(400, () => {
           if (!bs.scene.isActive()) return;
-
-          // Final explosive strike
-          bs.createScreenFlash(0xf1c40f, 500, 1);
-          bs.cameras.main.shake(1000, 0.1);
-
-          // Shockwave rings
-          for (let i = 0; i < 5; i++) {
-            const ring = bs.add
-              .circle(target.x, target.y + 120, 40, 0xf1c40f)
-              .setStrokeStyle(12, 0xf1c40f)
-              .setDepth(20)
-              .setAlpha(0)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            ring.isFilled = false;
-            bs.tweens.add({
-              targets: ring,
-              scale: 12 + i * 6,
-              alpha: { start: 1, end: 0 },
-              duration: 500 + i * 150,
-              ease: "Cubic.easeOut",
-              onComplete: () => ring.destroy(),
-            });
-          }
-
-          bs.createImpactEffect(target.x, target.y + 120, 0xf1c40f, "beam");
-          bs.takeDamage(!isPlayer, dmg);
-
-          // Fade out darkness and return
-          bs.tweens.add({
-            targets: darkOverlay,
-            fillAlpha: 0,
-            duration: 400,
-            onComplete: () => {
-              darkOverlay.destroy();
-              attacker.x = startX;
-              bs.onSpecialComplete(isPlayer);
-            },
-          });
+          attacker.x = startX;
+          bs.onSpecialComplete(isPlayer);
         });
-      },
+      });
     });
 
     return null as any;

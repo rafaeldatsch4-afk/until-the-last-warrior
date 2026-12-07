@@ -82,144 +82,24 @@ export class GohanFighter extends Fighter {
   }
 
   performSuper(params: AttackParams): AttackResult {
-    const {
-      scene,
-      attacker,
-      defender: target,
-      isPlayer,
-      transformLevel,
-    } = params;
+    const { scene, attacker, defender: target, isPlayer, transformLevel } = params;
     const bs = scene as any;
-
-    const dmg = Math.floor(115 * bs.getDamageMultiplier(transformLevel));
-    const hand = bs.getHandPosition(isPlayer);
-
-    bs.log("FATHER-SON KAMEHAMEHA!");
-    if (bs.soundManager) bs.soundManager.playBeamFire();
-
-    // Ghost Goku (Visual representation)
-    const ghost = bs.add
-      .sprite(
-        attacker.x + (attacker.x < target.x ? -40 : 40),
-        attacker.y - 60,
-        "goku_ssj",
-        "0",
-      )
-      .setOrigin(0.5, 0.5)
-      .setAlpha(0)
-      .setScale(3.5)
-      .setDepth(2); // In front of Gohan to be clearly visible
-    ghost.setFlipX(!isPlayer);
-    if (bs.anims.exists("goku_ssj_attack")) {
-      ghost.play("goku_ssj_attack");
+    const damage = Math.floor(115 * bs.getDamageMultiplier(transformLevel));
+    const direction = getAttackDirection(attacker);
+    const ghost = bs.add.sprite(attacker.x - 40 * direction,
+      attacker.y - 55, "goku_ssj", "0")
+      .setOrigin(.5).setAlpha(.12).setScale(3.35).setDepth(.9).setFlipX(direction < 0);
+    if (bs.anims.exists("goku_ssj_castrelease")) {
+      const frames = bs.anims.get("goku_ssj_castrelease").frames;
+      ghost.play({key:"goku_ssj_castrelease", startFrame:frames.length - 1});
     }
-    bs.tweens.add({ targets: ghost, alpha: 0.85, duration: 500 });
-
-    // Charge Effect
-    const chargeCore = bs.add.circle(hand.x, hand.y, 2, 0xffffff).setDepth(16);
-    const chargeGlow = bs.add
-      .circle(hand.x, hand.y, 5, 0x00ffff)
-      .setDepth(15)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    bs.cameras.main.shake(800, 0.01);
-
-    // Gathering particles
-    const gatherParticles = bs.add
-      .particles(0, 0, "particle", {
-        x: hand.x,
-        y: hand.y,
-        speed: { min: -250, max: 250 },
-        scale: { start: 1.2, end: 0 },
-        blendMode: "ADD",
-        lifespan: 500,
-        tint: 0x00ffff,
-        gravityY: 0,
-      })
-      .setDepth(14);
-
-    bs.tweens.add({
-      targets: [chargeCore, chargeGlow],
-      scale: 30,
-      alpha: { start: 1, end: 0.8 },
-      duration: 800,
-      yoyo: true,
-      repeat: 0,
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        chargeCore.destroy();
-        chargeGlow.destroy();
-        gatherParticles.destroy();
-
-        bs.createScreenFlash(0x00ffff, 500, 0.9);
-        bs.cameras.main.shake(1200, 0.08);
-
-        // Massive Beam using the new texture
-        const beam = bs.add
-          .sprite(hand.x, hand.y, "massive_beam")
-          .setOrigin(0, 0.5)
-          .setDepth(5)
-          .setAlpha(0.9)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        beam.scaleX = getAttackDirection(attacker) * 0.1;
-        beam.scaleY = 0.5;
-
-        const distance = Math.abs(target.x - hand.x) + 200;
-        const targetScaleX = (getAttackDirection(attacker) * distance) / 128; // 128 is the width of massive_beam
-
-        // Muzzle Flash
-        const muzzle = bs.add.circle(hand.x, hand.y, 80, 0x00ffff).setDepth(6);
-        muzzle.setBlendMode(Phaser.BlendModes.ADD);
-        bs.tweens.add({
-          targets: muzzle,
-          scale: 0,
-          alpha: 0,
-          duration: 400,
-          onComplete: () => muzzle.destroy(),
-        });
-
-        bs.tweens.add({
-          targets: beam,
-          scaleX: targetScaleX,
-          scaleY: 4.5,
-          duration: 200,
-          ease: "Power2",
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, 0x00ffff, "beam");
-            bs.takeRangedDamage(!isPlayer, dmg);
-
-            // Massive Shockwave rings
-            for (let i = 0; i < 6; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 40, 0x00ffff)
-                .setStrokeStyle(10, 0x00ffff)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 10 + i * 4,
-                alpha: { start: 1, end: 0 },
-                duration: 400 + i * 120,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
-
-            bs.tweens.add({
-              targets: [beam, ghost],
-              alpha: 0,
-              duration: 600,
-              onComplete: () => {
-                beam.destroy();
-                ghost.destroy();
-                bs.onSpecialComplete(isPlayer);
-              },
-            });
-          },
-        });
+    bs.tweens.add({targets:ghost, alpha:.58, duration:160});
+    bs.effects.playDrawnBeam({
+      isPlayer, isSuper:true, fighter:"gohan", color:0x78d9ff, damage,
+      halfHeight:51, extend:200, hold:330, fade:300, reach:120,
+      onCleanup: () => {
+        if (!ghost.active || !bs.scene.isActive()) return;
+        bs.tweens.add({targets:ghost, alpha:0, duration:100, onComplete:()=> ghost.destroy()});
       },
     });
 

@@ -78,7 +78,6 @@ export class GojoFighter extends Fighter {
     // specialRedAndBlue
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("CURSED TECHNIQUE: RED & BLUE!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     const hand = bs.getHandPosition(isPlayer);
@@ -179,9 +178,6 @@ export class GojoFighter extends Fighter {
               } catch (e) {}
             });
 
-            bs.createScreenFlash(0x8a2be2, 500, 1);
-            bs.cameras.main.shake(800, 0.08);
-
             // Purple explosion
             const exp = bs.add
               .circle(target.x, target.y + 120, 20, 0x8a2be2)
@@ -197,25 +193,6 @@ export class GojoFighter extends Fighter {
 
             bs.createImpactEffect(target.x, target.y + 120, 0x8a2be2, "beam");
             bs.takeRangedDamage(!isPlayer, dmg);
-
-            // Shockwave rings
-            for (let i = 0; i < 4; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 40, 0x8a2be2)
-                .setStrokeStyle(10, 0x8a2be2)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 10 + i * 5,
-                alpha: { start: 1, end: 0 },
-                duration: 400 + i * 100,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
 
             bs.onSpecialComplete(isPlayer);
           },
@@ -240,23 +217,9 @@ export class GojoFighter extends Fighter {
     // specialHollowPurple
     const dmg = Math.floor(150 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("HOLLOW PURPLE!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     const hand = bs.getHandPosition(isPlayer);
-
-    // Screen darken
-    const darkOverlay = bs.add
-      .rectangle(
-        bs.cameras.main.width / 2,
-        bs.cameras.main.height / 2,
-        bs.cameras.main.width,
-        bs.cameras.main.height,
-        0x000000,
-        0,
-      )
-      .setDepth(8);
-    bs.tweens.add({ targets: darkOverlay, fillAlpha: 0.9, duration: 500 });
 
     // Combine Red and Blue
     const blueGlow = bs.add
@@ -356,9 +319,6 @@ export class GojoFighter extends Fighter {
           .circle(hand.x, hand.y, 20, 0xffffff, 1)
           .setDepth(11);
 
-        bs.createScreenFlash(0x8a2be2, 500, 0.9);
-        bs.cameras.main.shake(1000, 0.06);
-
         // Lightning around purple
         const lightningEvent = bs.time.addEvent({
           delay: 40,
@@ -414,7 +374,6 @@ export class GojoFighter extends Fighter {
                   0x8a2be2,
                   "beam",
                 );
-                bs.cameras.main.shake(300, 0.15);
 
                 // Spatial distortion rings
                 for (let i = 0; i < 4; i++) {
@@ -444,8 +403,6 @@ export class GojoFighter extends Fighter {
               purpleGlow.destroy();
               lightningEvent.remove();
 
-              bs.createScreenFlash(0x8a2be2, 600, 1);
-              bs.cameras.main.shake(1500, 0.15);
               if (bs.soundManager) bs.soundManager.playExplosion(true);
 
               // Massive Purple Void
@@ -462,25 +419,6 @@ export class GojoFighter extends Fighter {
                 .setDepth(22)
                 .setBlendMode(Phaser.BlendModes.ADD);
 
-              // Shockwave rings
-              for (let i = 0; i < 8; i++) {
-                const ring = bs.add
-                  .circle(target.x, target.y + 120, 50, 0x8a2be2)
-                  .setStrokeStyle(15, 0x8a2be2)
-                  .setDepth(23)
-                  .setAlpha(0)
-                  .setBlendMode(Phaser.BlendModes.ADD);
-                ring.isFilled = false;
-                bs.tweens.add({
-                  targets: ring,
-                  scale: 15 + i * 10,
-                  alpha: { start: 1, end: 0 },
-                  duration: 600 + i * 150,
-                  ease: "Cubic.easeOut",
-                  onComplete: () => ring.destroy(),
-                });
-              }
-
               bs.tweens.add({
                 targets: [purpleVoid, voidCore, voidGlow],
                 scale: 4,
@@ -496,15 +434,7 @@ export class GojoFighter extends Fighter {
               bs.createImpactEffect(target.x, target.y + 120, 0x8a2be2, "beam");
               bs.takeRangedDamage(!isPlayer, dmg);
 
-              bs.tweens.add({
-                targets: darkOverlay,
-                alpha: 0,
-                duration: 500,
-                onComplete: () => {
-                  darkOverlay.destroy();
-                  bs.onSpecialComplete(isPlayer);
-                },
-              });
+              bs.time.delayedCall(500, () => bs.onSpecialComplete(isPlayer));
             },
           });
         });

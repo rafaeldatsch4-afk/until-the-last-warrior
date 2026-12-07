@@ -1,3 +1,7 @@
+import { HUD_COLORS, HUD_KEYS, TOUCH_HUD_CHANGED, normalizeHudPoint, resolveTouchHud, touchHudBounds, loadLegacyTouchHud } from "../utils/TouchHudLayout";
+import type { TouchHudConfig } from "../utils/TouchHudLayout";
+import { buttonsOverlap, clampButton } from "../utils/MobileButtonInput";
+import { readAudioPreferences, audioOutput, settingsLayout, hudEditorLayout, pcControlsLayout } from "../utils/SettingsPreferences";
 import { transitionTo } from "../utils/sceneTransition";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import Phaser from "phaser";
@@ -16,9 +20,13 @@ export default class SettingsScene extends Phaser.Scene {
   constructor() {
     super("SettingsScene");
   }
+  private closeSettingsOverlay?: () => void;
+  private saveFeedback?: Phaser.GameObjects.Text;
   private returnScene: string = "MenuScene";
   init(data: any) {
-    if (data && data.fromScene) this.returnScene = data.fromScene;
+    this.returnScene = data?.fromScene ?? "MenuScene";
+    this.closeSettingsOverlay = undefined;
+    this.saveFeedback = undefined;
   }
 
   create() {
@@ -36,7 +44,7 @@ export default class SettingsScene extends Phaser.Scene {
 
     // --- Static Header ---
     const bounds = ResponsiveUtils.getSafeBounds(this);
-    const headerY = Math.max(26, bounds.top + 20);
+    const headerY = Math.max(26, bounds.top + 21);
 
     // Back Button (Top Left - Cleanly placed on the left side)
     const backBtnX = Math.max(68, bounds.left + 54);
@@ -78,6 +86,10 @@ export default class SettingsScene extends Phaser.Scene {
     backContainer.add([backBg, backTxt, backHit]);
 
     const exitSettings = () => {
+      if (this.closeSettingsOverlay) {
+        this.closeSettingsOverlay();
+        return;
+      }
       if (this.sound && this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
       if (this.returnScene === "PauseScene") {
         this.scene.stop();
@@ -110,8 +122,8 @@ export default class SettingsScene extends Phaser.Scene {
     this.input.keyboard?.on("keydown-BACKSPACE", exitSettings);
 
     // Title
-    this.add
-      .text(480, headerY, "SETTINGS", {
+    const pageTitle = this.add
+      .text(480, headerY, "CONFIGURAÇÕES", {
         fontSize: "28px",
         fontStyle: "bold",
         fontFamily:
@@ -120,9 +132,10 @@ export default class SettingsScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    const bodyStart = this.children.list.length;
     // --- AUDIO SETTING ---
     this.add
-      .text(480, 90, "AUDIO SETTINGS", {
+      .text(480, 90, "ÁUDIO", {
         fontSize: "20px",
         color: "#aaa",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -130,120 +143,88 @@ export default class SettingsScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // Helper for sliders
-    const createSlider = (x: number, y: number, label: string, key: string, defaultVal: number, isBgm: boolean) => {
-      let val = this.registry.get(key);
-      if (val === undefined) {
-        val = defaultVal;
-        this.registry.set(key, val);
+    const prefs = readAudioPreferences(state.settings);
+    const sliderZones: Phaser.GameObjects.Zone[] = [];
+    const muteButton = this.add.rectangle(480, 125, 146, 30, 0x1e293b)
+      .setStrokeStyle(1.5, 0x64748b).setName("settings-mute")
+      .setInteractive({useHandCursor:true});
+    const muteText = this.add.text(480, 125, "MUDO", {
+      fontFamily:"system-ui", fontSize:"17px", fontStyle:"bold",
+    }).setOrigin(.5);
+
+    const applyAudio = () => {
+      const output = audioOutput(prefs);
+      this.registry.set("bgmVolume", output.music);
+      this.registry.set("bgmEnabled", output.music > 0);
+      this.registry.set("sfxVolume", output.effects);
+      this.sound.setMute(prefs.audioMuted);
+      for (const key of ["bgm_menu","bgm_battle"]) {
+        this.sound.getAll(key).forEach(sound => (sound as any).setVolume(output.music));
       }
-      
-      this.add.text(x - 120, y, label, { fontSize: "18px", color: "#fff", fontFamily: "system-ui" }).setOrigin(1, 0.5);
-      
-      const track = this.add.rectangle(x - 100, y, 200, 8, 0x555555).setOrigin(0, 0.5);
-      const fill = this.add.rectangle(x - 100, y, 200 * val, 8, 0x3498db).setOrigin(0, 0.5);
-      const handle = this.add.circle(x - 100 + 200 * val, y, 10, 0xffffff).setInteractive({ draggable: true, useHandCursor: true });
-      
-      let lastSfxPlay = 0;
-      const updateVolume = (v: number, playSound = false) => {
-        val = Phaser.Math.Clamp(v, 0, 1);
-        this.registry.set(key, val);
-        fill.width = 200 * val;
-        handle.x = (x - 100) + 200 * val;
-        
-        if (isBgm) {
-           this.sound.getAll("bgm_menu").forEach(s => (s as any).setVolume(val));
-           this.sound.getAll("bgm_battle").forEach(s => (s as any).setVolume(val));
-        } else if (playSound) {
-           const now = Date.now();
-           if (now - lastSfxPlay > 150) {
-               lastSfxPlay = now;
-               if (this.cache.audio.exists("sfx_select") || this.sound.get("sfx_select")) {
-                   this.sound.play("sfx_select", { volume: val });
-               }
-           }
+      Object.assign(state.settings ??= {}, prefs);
+      muteButton.setFillStyle(prefs.audioMuted ? 0x8f3033 : 0x1e293b);
+      muteText.setText(prefs.audioMuted ? "MUDO: SIM" : "MUDO: NÃO");
+      muteText.setColor(prefs.audioMuted ? "#ffe2e2" : "#ffffff");
+      return output;
+    };
+
+    const slider = (y:number, label:string, key:"bgmVolume"|"sfxVolume") => {
+      const x = 380, width = 200;
+      this.add.text(x-20,y,label,{fontSize:"18px",color:"#fff",fontFamily:"system-ui"})
+        .setOrigin(1,.5);
+      this.add.rectangle(x,y,width,8,0x555555).setOrigin(0,.5);
+      const fill = this.add.rectangle(x,y,width,8,0x3498db).setOrigin(0,.5);
+      const knob = this.add.circle(x,y,10,0xffffff);
+      const value = this.add.text(x+width+26,y,"",{
+        fontFamily:"system-ui",fontSize:"15px",color:"#d6e6ff",
+      }).setOrigin(0,.5);
+      const hit = this.add.zone(x+width/2,y,width+28,30)
+        .setName("volume-" + key).setInteractive({draggable:true,useHandCursor:true});
+      sliderZones.push(hit);
+      const draw = (level:number) => {
+        fill.setScale(level,1);
+        knob.x = x + width * level;
+        value.setText(Math.round(level * 100) + "%");
+      };
+      const move = (pointer:Phaser.Input.Pointer) => {
+        prefs[key] = Phaser.Math.Clamp((pointer.x-x)/width,0,1);
+        if (prefs[key] < .005) prefs[key] = 0;
+        if (prefs[key] > .995) prefs[key] = 1;
+        prefs.audioMuted = false;
+        refreshAudio();
+      };
+      const save = () => {
+        window.UTLW.save();
+        if (key === "sfxVolume" && prefs.sfxVolume > 0 && this.cache.audio.exists("sfx_select")) {
+          this.sound.play("sfx_select");
         }
       };
-
-      handle.on('drag', (pointer: any, dragX: number) => {
-         const pct = (dragX - (x - 100)) / 200;
-         updateVolume(pct, true);
-         if (isBgm && onBgmDragCallback) onBgmDragCallback(pct);
-      });
-      
-      // Click on track to set value
-      track.setInteractive({ useHandCursor: true }).on('pointerdown', (pointer: any) => {
-         const pct = (pointer.x - (x - 100)) / 200;
-         updateVolume(pct, true);
-         if (isBgm && onBgmDragCallback) onBgmDragCallback(pct);
-      });
-      fill.setInteractive({ useHandCursor: true }).on('pointerdown', (pointer: any) => {
-         const pct = (pointer.x - (x - 100)) / 200;
-         updateVolume(pct, true);
-         if (isBgm && onBgmDragCallback) onBgmDragCallback(pct);
-      });
-
-      return updateVolume;
+      hit.on("pointerdown", (pointer:Phaser.Input.Pointer) => { move(pointer); window.UTLW.save(); });
+      hit.on("drag", move);
+      hit.on("pointerup", save);
+      hit.on("dragend", () => window.UTLW.save());
+      return draw;
     };
-
-    let onBgmDragCallback: ((vol: number) => void) | null = null;
-    let cachedBgmVolume = this.registry.get("bgmVolume") ?? 0.5;
-    if (cachedBgmVolume === 0) cachedBgmVolume = 0.5;
-
-    const updateBgmSlider = createSlider(480, 165, "Music Vol", "bgmVolume", 0.5, true);
-    createSlider(480, 200, "SFX Vol", "sfxVolume", 1.0, false);
-
-    // BGM Toggle
-    let bgmEnabled = this.registry.get("bgmEnabled") !== false;
-    if (!bgmEnabled) {
-      updateBgmSlider(0, false);
-    }
-
-    const bgmToggleText = this.add
-      .text(480, 125, bgmEnabled ? "MUSIC: ON" : "MUSIC: OFF", {
-        fontSize: "22px",
-        color: bgmEnabled ? "#2ecc71" : "#e74c3c",
-        fontStyle: "bold",
-        fontFamily: "system-ui, -apple-system, 'Roboto', 'Arial Black', sans-serif",
-        resolution: 2,
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-
-    onBgmDragCallback = (vol: number) => {
-      const shouldBeEnabled = vol > 0;
-      if (shouldBeEnabled !== bgmEnabled) {
-         bgmEnabled = shouldBeEnabled;
-         this.registry.set("bgmEnabled", bgmEnabled);
-         bgmToggleText.setText(bgmEnabled ? "MUSIC: ON" : "MUSIC: OFF");
-         bgmToggleText.setColor(bgmEnabled ? "#2ecc71" : "#e74c3c");
-      }
-      if (vol > 0) {
-         cachedBgmVolume = vol;
-      }
+    const drawMusic = slider(165,"Música","bgmVolume");
+    const drawEffects = slider(200,"Efeitos","sfxVolume");
+    const refreshAudio = () => {
+      const output = applyAudio();
+      drawMusic(output.music);
+      drawEffects(output.effects);
     };
-
-    bgmToggleText.on("pointerdown", () => {
-      bgmEnabled = !bgmEnabled;
-      this.registry.set("bgmEnabled", bgmEnabled);
-      bgmToggleText.setText(bgmEnabled ? "MUSIC: ON" : "MUSIC: OFF");
-      bgmToggleText.setColor(bgmEnabled ? "#2ecc71" : "#e74c3c");
-      
-      const newVol = bgmEnabled ? cachedBgmVolume : 0;
-      updateBgmSlider(newVol, false);
-      
-      this.tweens.add({ targets: bgmToggleText, scaleX: 1.1, scaleY: 1.1, duration: 100, yoyo: true });
-      if (bgmEnabled && (this.cache.audio.exists("sfx_select") || this.sound.get("sfx_select"))) {
-         this.sound.play("sfx_select", { volume: this.registry.get("sfxVolume") ?? 1.0 });
-      }
+    muteButton.on("pointerdown", () => {
+      prefs.audioMuted = !prefs.audioMuted;
+      refreshAudio();
+      window.UTLW.save();
     });
+    refreshAudio();
 
     // --- CONTROLS ---
     const controlsBtn = this.add
       .rectangle(850, 40, 180, 40, 0x9b59b6)
       .setStrokeStyle(2, 0xffffff);
     const controlsTxt = this.add
-      .text(850, 40, "PC CONTROLS", {
+      .text(850, 40, "CONTROLES PC", {
         fontSize: "18px",
         fontStyle: "bold",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -259,7 +240,7 @@ export default class SettingsScene extends Phaser.Scene {
 
     // --- DISPLAY / PERFORMANCE ---
     this.add
-      .text(480, 238, "DISPLAY & PERFORMANCE", {
+      .text(480, 238, "GRÁFICOS", {
         fontSize: "18px",
         color: "#aaa",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -270,12 +251,13 @@ export default class SettingsScene extends Phaser.Scene {
     let potatoMode = state.settings?.lowPerformanceMode || false;
     const perfBtn = this.add
       .rectangle(480, 272, 340, 36, potatoMode ? 0x059669 : 0x2563eb)
+      .setName("graphics-quality")
       .setStrokeStyle(2, 0xffffff);
     const perfTxt = this.add
       .text(
         480,
         272,
-        potatoMode ? "MODO POTATO: EQUILIBRADO (60 FPS)" : "MODO POTATO: OFF (ALTO FX)",
+        potatoMode ? "QUALIDADE: LEVE" : "QUALIDADE: ALTA",
         {
           fontSize: "14px",
           fontStyle: "bold",
@@ -289,12 +271,12 @@ export default class SettingsScene extends Phaser.Scene {
     const perfHint = this.add
       .text(
         480,
-        298,
+        304,
         potatoMode
-          ? "✦ Modo Otimizado: 60 FPS fluidos, impacto de combate e efeitos balanceados."
-          : "✦ Modo Completo: Partículas máximas, pós-processamento e efeitos em escala total.",
+          ? "Menos partículas e efeitos para aliviar o desempenho."
+          : "Mais partículas e efeitos visuais.",
         {
-          fontSize: "10px",
+          fontSize: "12px",
           color: potatoMode ? "#6ee7b7" : "#93c5fd",
           fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
           resolution: 2,
@@ -309,12 +291,12 @@ export default class SettingsScene extends Phaser.Scene {
       window.UTLW.save();
       perfBtn.setFillStyle(potatoMode ? 0x059669 : 0x2563eb);
       perfTxt.setText(
-        potatoMode ? "MODO POTATO: EQUILIBRADO (60 FPS)" : "MODO POTATO: OFF (ALTO FX)"
+        potatoMode ? "QUALIDADE: LEVE" : "QUALIDADE: ALTA"
       );
       perfHint.setText(
         potatoMode
-          ? "✦ Modo Otimizado: 60 FPS fluidos, impacto de combate e efeitos balanceados."
-          : "✦ Modo Completo: Partículas máximas, pós-processamento e efeitos em escala total."
+          ? "Menos partículas e efeitos para aliviar o desempenho."
+          : "Mais partículas e efeitos visuais."
       );
       perfHint.setColor(potatoMode ? "#6ee7b7" : "#93c5fd");
     });
@@ -322,10 +304,11 @@ export default class SettingsScene extends Phaser.Scene {
     const isMobile = this.sys.game.device.input.touch || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (isMobile) {
       const hudBtn = this.add
-        .rectangle(480, 330, 260, 36, 0xf39c12)
+        .rectangle(480, 337, 260, 36, 0xf39c12)
+        .setName("touch-controls")
         .setStrokeStyle(2, 0xffffff);
       const hudTxt = this.add
-        .text(480, 330, "CUSTOMIZE MOBILE HUD", {
+        .text(480, 337, "AJUSTAR CONTROLES DE TOQUE", {
           fontSize: "14px",
           fontStyle: "bold",
           color: "#000",
@@ -340,7 +323,7 @@ export default class SettingsScene extends Phaser.Scene {
     // --- DATA MANAGEMENT (SAVE/LOAD) ---
     const dataY = isMobile ? 385 : 345;
     this.add
-      .text(480, dataY, "DATA MANAGEMENT", {
+      .text(480, dataY, "DADOS", {
         fontSize: "18px",
         color: "#aaa",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -353,7 +336,7 @@ export default class SettingsScene extends Phaser.Scene {
       .rectangle(380, dataY + 36, 180, 36, 0x3498db)
       .setStrokeStyle(2, 0xffffff);
     const exportTxt = this.add
-      .text(380, dataY + 36, "DOWNLOAD SAVE", {
+      .text(380, dataY + 36, "EXPORTAR SAVE", {
         fontSize: "15px",
         fontStyle: "bold",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -372,7 +355,7 @@ export default class SettingsScene extends Phaser.Scene {
       .rectangle(580, dataY + 36, 180, 36, 0xe67e22)
       .setStrokeStyle(2, 0xffffff);
     const importTxt = this.add
-      .text(580, dataY + 36, "UPLOAD SAVE", {
+      .text(580, dataY + 36, "IMPORTAR SAVE", {
         fontSize: "15px",
         fontStyle: "bold",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -387,12 +370,13 @@ export default class SettingsScene extends Phaser.Scene {
       .on("pointerdown", () => this.triggerImportSave());
 
     // --- APP INSTALLATION ---
-    if ((window as any).deferredPWAInstallPrompt) {
+    const hasInstall = !!(window as any).deferredPWAInstallPrompt;
+    if (hasInstall) {
       const installBtn = this.add
         .rectangle(480, dataY + 85, 250, 44, 0xf1c40f)
         .setStrokeStyle(3, 0xffffff);
       const installTxt = this.add
-        .text(480, dataY + 85, "INSTALL OFFLINE GAME", {
+        .text(480, dataY + 85, "INSTALAR JOGO", {
           fontSize: "18px",
           color: "#000",
           fontStyle: "bold",
@@ -400,16 +384,6 @@ export default class SettingsScene extends Phaser.Scene {
           resolution: 2,
         })
         .setOrigin(0.5);
-
-      // Add a pulsing effect to grab attention
-      this.tweens.add({
-        targets: installBtn,
-        scaleX: 1.05,
-        scaleY: 1.05,
-        duration: 800,
-        yoyo: true,
-        repeat: -1,
-      });
 
       installBtn
         .setInteractive({ useHandCursor: true })
@@ -425,129 +399,234 @@ export default class SettingsScene extends Phaser.Scene {
           });
         });
     }
+    const body = this.children.list.slice(bodyStart)
+      .filter(o => o !== controlsBtn && o !== controlsTxt)
+      .map(o => [o, (o as Phaser.GameObjects.Text).y] as const);
+    const reflow = () => {
+      const safe = ResponsiveUtils.getSafeBounds(this);
+      const fit = settingsLayout(safe, dataY + (hasInstall ? 85 : 36));
+      backContainer.setPosition(Math.max(68, safe.left + 54), fit.header);
+      pageTitle.y = fit.header;
+      controlsBtn.setPosition(Math.min(850, safe.right - 90), fit.header);
+      controlsTxt.setPosition(controlsBtn.x, fit.header);
+      for (const [obj, y] of body) {
+        if (!obj.active) continue;
+        const element = obj as Phaser.GameObjects.Text | Phaser.GameObjects.Shape | Phaser.GameObjects.Zone;
+        element.y = fit.y(y);
+        // Compress the visible rows with their spacing. Keep the slider width,
+        // knobs and touch areas independent so they remain easy to operate.
+        if (obj instanceof Phaser.GameObjects.Text) {
+          element.setScale(Math.max(obj === perfHint ? .9 : .8, fit.factor));
+        }
+        else if (obj instanceof Phaser.GameObjects.Rectangle && obj.height >= 30) {
+          element.scaleY = fit.factor;
+        }
+      }
+      for (const hit of sliderZones) {
+        const height = Math.min(34, 34 * fit.factor);
+        hit.setSize(228, height);
+      }
+      if (this.saveFeedback?.active) this.saveFeedback.y = fit.feedback;
+    };
+    this.scale.on(Phaser.Scale.Events.RESIZE, reflow);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
+      this.scale.off(Phaser.Scale.Events.RESIZE, reflow));
+    reflow();
+
   }
 
   
   showHudEditor() {
-    const overlay = this.add.container(0, 0);
-    overlay.setDepth(200);
-
-    // Dark background
-    const bg = this.add.rectangle(480, 270, 960, 540, 0x000000, 0.95);
-    bg.setInteractive();
-
+    this.closeSettingsOverlay?.();
+    const overlay = this.add.container(0,0).setDepth(210);
+    const bg = this.add.rectangle(480,270,960,540,0x100d22).setInteractive();
     const state = this.registry.get("gameState") as GameState;
-    if (!state.settings) state.settings = {};
-    if (!state.settings.hudConfig) {
-       state.settings.hudConfig = {
-         dpadPos: { x: 150, y: 380 },
-         dpadScale: 1,
-         buttonsPos: { x: 810, y: 380 },
-         buttonsScale: 1,
-         opacity: 0.5
-       };
-    }
-    const cfg = state.settings.hudConfig;
+    const cfg = state.settings?.hudConfig;
+    let draft:TouchHudConfig={...cfg,positions:cfg?.positions && {...cfg.positions}};
+    let legacy=draft.positions ? {} : loadLegacyTouchHud(localStorage);
+    let opacity = Phaser.Math.Clamp(cfg?.opacity ?? .5,.1,1);
+    let dpadScale = Phaser.Math.Clamp(cfg?.dpadScale ?? 1,.85,1.35);
+    let buttonsScale = Phaser.Math.Clamp(cfg?.buttonsScale ?? 1,.85,1.35);
 
-    // Title
-    const title = this.add.text(480, 30, "HUD EDITOR (DRAG ELEMENTS)", { fontSize: "24px", color: "#fff", fontStyle: "bold" }).setOrigin(0.5);
+    const title=this.add.text(480,30,"CONTROLES DE TOQUE",{
+      fontSize:"23px",color:"#fff",fontStyle:"bold",
+    }).setOrigin(.5);
+    const hint=this.add.text(480,0,"Arraste cada botão para reposicionar",{
+      fontSize:"13px",color:"#dce7ff",fontFamily:"system-ui",
+    }).setOrigin(.5);
+    const board=this.add.container(0,0);
+    const boardBg=this.add.graphics();
+    board.add(boardBg);
+    const safe=()=>ResponsiveUtils.getSafeBounds(this);
+    const pos=()=>{
+      const bounds=safe(), editor=hudEditorLayout(bounds);
+      return {...editor,safe:bounds,previewTop:editor.title+36,previewBottom:editor.opacity-21};
+    };
+    const current=()=>resolveTouchHud(safe(),{...draft,opacity,dpadScale,buttonsScale},legacy);
+    let resolved=current();
+    const controls=new Map(HUD_KEYS.map(key=>{
+      const disk=this.add.circle(0,0,1,HUD_COLORS[key],opacity).setStrokeStyle(2,0xffffff,.65);
+      const inner=this.add.circle(0,0,1,0x061128,.55);
+      const label=this.add.text(0,0,key==="JOYSTICK"?"◉":key,{fontSize:key==="JOYSTICK"?"44px":"17px",fontStyle:"bold",fontFamily:"system-ui"}).setOrigin(.5);
+      const group=this.add.container(0,0,[disk,inner,label]).setName("edit-"+key);
+      const hit=new Phaser.Geom.Circle(0,0,1);
+      group.setInteractive(hit,Phaser.Geom.Circle.Contains);
+      this.input.setDraggable(group);
+      board.add(group);
+      let original={x:0,y:0}, offset={x:0,y:0};
+      const point=(pointer:Phaser.Input.Pointer)=>({
+        x:(pointer.x-board.x)/board.scaleX,y:(pointer.y-board.y)/board.scaleY,
+      });
+      group.on("dragstart",(p:Phaser.Input.Pointer)=>{
+        const q=point(p);
+        original={x:group.x,y:group.y};
+        offset={x:group.x-q.x,y:group.y-q.y};
+        hint.setText("Arraste cada botão para reposicionar").setColor("#dce7ff");
+        board.bringToTop(group);
+      });
+      group.on("drag",(p:Phaser.Input.Pointer)=>{
+        const q=point(p), radius=resolved[key].radius;
+        const next=clampButton({x:q.x+offset.x,y:q.y+offset.y},radius,touchHudBounds(safe()));
+        group.setPosition(next.x,next.y);
+      });
+      group.on("dragend",(p:Phaser.Input.Pointer)=>{
+        const radius=resolved[key].radius;
+        const next={x:group.x,y:group.y,radius};
+        if (p.event?.type==="touchcancel" || HUD_KEYS.some(k=>k!==key && buttonsOverlap(resolved[k],next))) {
+          group.setPosition(original.x,original.y);
+          hint.setText("Deixe espaço entre os botões").setColor("#fbbf24");
+          return;
+        }
+        const b=touchHudBounds(safe());
+        resolved[key]=next;
+        draft.positions={...draft.positions};
+        // The first edit migrates all currently resolved centers, including legacy customizations.
+        for(const k of HUD_KEYS) draft.positions[k]=normalizeHudPoint(resolved[k],resolved[k].radius,b);
+        legacy={};
+      });
+      return [key,{group,disk,inner,hit}] as const;
+    }));
 
-    // Draggable D-Pad representation
-    const dpadCont = this.add.container(cfg.dpadPos.x, cfg.dpadPos.y);
-    const dpadBg = this.add.circle(0, 0, 75, 0x3498db, cfg.opacity).setStrokeStyle(3, 0xffffff);
-    dpadCont.add([dpadBg, this.add.text(0, 0, "JOYSTICK", { fontSize: "16px", color: "#fff" }).setOrigin(0.5)]);
-    dpadCont.setScale(cfg.dpadScale);
-    dpadBg.setInteractive({ draggable: true });
-    
-    // Draggable Action Buttons representation
-    const btnCont = this.add.container(cfg.buttonsPos.x, cfg.buttonsPos.y);
-    const btnBg = this.add.circle(0, 0, 100, 0xe74c3c, cfg.opacity).setStrokeStyle(3, 0xffffff);
-    btnCont.add([btnBg, this.add.text(0, 0, "ACTION\nBUTTONS", { fontSize: "16px", color: "#fff", align: "center" }).setOrigin(0.5)]);
-    btnCont.setScale(cfg.buttonsScale);
-    btnBg.setInteractive({ draggable: true });
-
-    this.input.setDraggable(dpadBg);
-    this.input.setDraggable(btnBg);
-
-    this.input.on('drag', (pointer: any, gameObject: any, dragX: number, dragY: number) => {
-        const parent = gameObject.parentContainer;
-        parent.x = dragX;
-        parent.y = dragY;
-    });
-
-    // Sliders
-    let sOpacity = cfg.opacity;
-    let sScale = cfg.dpadScale; // using same scale for both for simplicity
-
-    const createSlider = (x: number, y: number, label: string, initVal: number, min: number, max: number, onChange: (val: number) => void) => {
-        const c = this.add.container(x, y);
-        c.add(this.add.text(-120, 0, label, { fontSize: "16px", color: "#fff" }).setOrigin(1, 0.5));
-        const track = this.add.rectangle(0, 0, 200, 8, 0x555555).setOrigin(0, 0.5);
-        const percent = (initVal - min) / (max - min);
-        const fill = this.add.rectangle(0, 0, 200 * percent, 8, 0x2ecc71).setOrigin(0, 0.5);
-        const handle = this.add.circle(200 * percent, 0, 10, 0xffffff).setInteractive({ draggable: true });
-        c.add([track, fill, handle]);
-        
-        handle.on('drag', (pointer: any, dragX: number) => {
-           let nx = Math.max(0, Math.min(200, dragX));
-           handle.x = nx;
-           fill.width = nx;
-           let p = nx / 200;
-           let v = min + p * (max - min);
-           onChange(v);
-        });
-        return c;
+    const drawPreview=()=>{
+      const l=pos(), b=touchHudBounds(l.safe);
+      const w=b.right-b.left,h=b.bottom-b.top;
+      const factor=Math.min((l.safe.width-48)/w,(l.previewBottom-l.previewTop)/h);
+      board.setPosition(480-(b.left+w/2)*factor,l.previewTop-b.top*factor).setScale(factor);
+      boardBg.clear().fillStyle(0x192239).fillRoundedRect(b.left,b.top,w,h,10);
+      boardBg.lineStyle(2,0x47597d).strokeRoundedRect(b.left,b.top,w,h,10);
+      resolved=current();
+      for(const k of HUD_KEYS) {
+        const {group,disk,inner,hit}=controls.get(k)!;
+        const p=resolved[k];
+        group.setPosition(p.x,p.y);
+        hit.radius=p.radius;
+        disk.setRadius(p.radius - 1).setFillStyle(HUD_COLORS[k],Math.max(.22,opacity));
+        inner.setRadius(p.radius*.8);
+      }
     };
 
-    const s1 = createSlider(380, 430, "OPACITY", sOpacity, 0.1, 1.0, (v) => {
-       sOpacity = v;
-       dpadBg.setAlpha(v);
-       btnBg.setAlpha(v);
+    const slider = (label:string,initial:number,min:number,max:number,update:(v:number)=>void) => {
+      const x=380,width=200;
+      const track=this.add.rectangle(x,0,width,8,0x555555).setOrigin(0,.5);
+      const fill=this.add.rectangle(x,0,width,8,0x2ecc71).setOrigin(0,.5).setScale((initial-min)/(max-min),1);
+      const knob=this.add.circle(x+fill.displayWidth,0,10,0xffffff);
+      const text=this.add.text(x-20,0,label,{fontSize:"16px",color:"#fff"}).setOrigin(1,.5);
+      const hit=this.add.zone(x+width/2,0,width+28,32).setInteractive({draggable:true});
+      const move=(p:Phaser.Input.Pointer)=>{
+        const fraction=Phaser.Math.Clamp((p.x-x)/width,0,1);
+        fill.setScale(fraction,1);knob.x=x+width*fraction;
+        update(min+(max-min)*fraction);
+        drawPreview();
+      };
+      hit.on("pointerdown",move).on("drag",move);
+      const objects=[track,fill,knob,text,hit];
+      overlay.add(objects);
+      return (y:number) => objects.forEach(o=>o.y=y);
+    };
+    overlay.add([bg,title,hint,board]);
+    const opacityY=slider("OPACIDADE",opacity,.1,1,v=>{opacity=v;});
+    const scaleY=slider("TAMANHO",dpadScale,.85,1.35,v=>{dpadScale=v;buttonsScale=v;});
+    const save=this.add.rectangle(480,510,150,40,0x2ecc71)
+      .setName("hud-save").setInteractive({useHandCursor:true});
+    const saveTxt=this.add.text(480,510,"SALVAR",{
+      fontSize:"18px",color:"#061917",fontStyle:"bold",
+    }).setOrigin(.5);
+    const cancel=this.add.text(95,30,"← VOLTAR",{
+      fontSize:"13px",color:"#cbd5e1",fontStyle:"bold",
+    }).setOrigin(.5);
+    const cancelHit=this.add.zone(95,30,114,40).setInteractive({useHandCursor:true});
+    const reset=this.add.text(850,30,"RESTAURAR",{
+      fontSize:"13px",color:"#cbd5e1",fontStyle:"bold",
+    }).setOrigin(.5);
+    const resetHit=this.add.zone(850,30,114,40).setInteractive({useHandCursor:true});
+    resetHit.on("pointerdown",()=>{
+      draft={...draft,dpadPos:undefined,buttonsPos:undefined,positions:{}};
+      legacy={};
+      hint.setText("Posições padrão restauradas").setColor("#dce7ff");
+      drawPreview();
     });
-
-    const s2 = createSlider(380, 470, "SCALE", sScale, 0.5, 2.0, (v) => {
-       sScale = v;
-       dpadCont.setScale(v);
-       btnCont.setScale(v);
+    overlay.add([save,saveTxt,cancel,cancelHit,reset,resetHit]);
+    const layout=()=>{
+      const l=pos();
+      title.y=cancel.y=cancelHit.y=l.title;
+      cancel.x=cancelHit.x=l.safe.left+60;
+      reset.x=resetHit.x=l.safe.right-60;
+      reset.y=resetHit.y=l.title;
+      hint.y=l.title+23;
+      opacityY(l.opacity);scaleY(l.scale);
+      save.y=saveTxt.y=l.save;
+      drawPreview();
+    };
+    const close=()=>{
+      this.closeSettingsOverlay=undefined;
+      this.scale.off(Phaser.Scale.Events.RESIZE,layout);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN,close);
+      if(overlay.active)overlay.destroy();
+    };
+    this.closeSettingsOverlay=close;
+    cancelHit.on("pointerdown",close);
+    this.scale.on(Phaser.Scale.Events.RESIZE,layout);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,close);
+    save.on("pointerdown",()=>{
+      (state.settings ??= {}).hudConfig={
+        ...draft,dpadScale,buttonsScale,opacity,
+      };
+      window.UTLW.save();
+      this.game.events.emit(TOUCH_HUD_CHANGED);
+      close();
     });
-
-    // Save & Close Button
-    const saveBtn = this.add.rectangle(480, 510, 150, 40, 0x2ecc71).setInteractive({ useHandCursor: true });
-    const saveTxt = this.add.text(480, 510, "SAVE", { fontSize: "18px", color: "#000", fontStyle: "bold" }).setOrigin(0.5);
-
-    saveBtn.on("pointerdown", () => {
-       cfg.dpadPos = { x: dpadCont.x, y: dpadCont.y };
-       cfg.buttonsPos = { x: btnCont.x, y: btnCont.y };
-       cfg.dpadScale = sScale;
-       cfg.buttonsScale = sScale;
-       cfg.opacity = sOpacity;
-       window.UTLW.save();
-       
-       overlay.destroy();
-       
-       // Remove drag event listeners to avoid memory leaks
-       this.input.off('drag');
-    });
-
-    overlay.add([bg, title, dpadCont, btnCont, s1, s2, saveBtn, saveTxt]);
+    layout();
   }
 
 
   showControlsOverlay() {
+    this.closeSettingsOverlay?.();
     const overlay = this.add.container(0, 0);
-    overlay.setDepth(100);
+    overlay.setDepth(210);
+    const panel = this.add.container(480, 270);
+    const layout = () => {
+      const fit = pcControlsLayout(ResponsiveUtils.getSafeBounds(this));
+      panel.setPosition(fit.x, fit.y).setScale(fit.scale);
+    };
+    const close = () => {
+      this.closeSettingsOverlay = undefined;
+      this.scale.off(Phaser.Scale.Events.RESIZE, layout);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, close);
+      if (overlay.active) overlay.destroy();
+    };
+    this.closeSettingsOverlay = close;
 
     // Dark background
-    const bg = this.add.rectangle(480, 270, 960, 540, 0x000000, 0.85);
+    const bg = this.add.rectangle(480, 270, 960, 540, 0x100d22);
     bg.setInteractive(); // Block clicks
 
     // Modal Background
     const modal = this.add
-      .rectangle(480, 270, 700, 400, 0x1f1f1f)
+      .rectangle(0, 0, 700, 400, 0x1f1f1f)
       .setStrokeStyle(4, 0xffd54a);
 
     const title = this.add
-      .text(480, 110, "PC CONTROLS", {
+      .text(0, -160, "CONTROLES PC", {
         fontSize: "28px",
         fontStyle: "bold",
         color: "#ffd54a",
@@ -559,7 +638,7 @@ export default class SettingsScene extends Phaser.Scene {
 
     // Player 1 Controls
     const p1Title = this.add
-      .text(260, 160, "PLAYER 1", {
+      .text(-190, -113, "JOGADOR 1", {
         fontSize: "22px",
         fontStyle: "bold",
         color: "#3498db",
@@ -570,28 +649,29 @@ export default class SettingsScene extends Phaser.Scene {
       .setOrigin(0.5);
     const p1Controls = this.add
       .text(
-        260,
-        260,
-        "Move: W, A, S, D\n" +
-          "Dash: Double A or D\n\n" +
-          "Attack: E\n" +
-          "Ki Blast: C\n" +
-          "Defend: Q\n" +
-          "Charge Ki: R\n" +
-          "Special: V\n" +
-          "Transform: X",
+        -190,
+        -89,
+        "Mover: W, A, S, D\n" +
+          "Esquiva: 2× A ou D\n\n" +
+          "Ataque: E\n" +
+          "Disparo de Ki: C\n" +
+          "Defesa: Q\n" +
+          "Carregar Ki: R\n" +
+          "Especial: V\n" +
+          "Transformar: X",
         {
-          fontSize: "18px",
+          fontSize: "17px",
+          lineSpacing: 2,
           align: "center",
           fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
           resolution: 2,
         },
       )
-      .setOrigin(0.5);
+      .setOrigin(0.5, 0);
 
     // Player 2 Controls
     const p2Title = this.add
-      .text(700, 160, "PLAYER 2", {
+      .text(190, -113, "JOGADOR 2", {
         fontSize: "22px",
         fontStyle: "bold",
         color: "#e74c3c",
@@ -602,34 +682,35 @@ export default class SettingsScene extends Phaser.Scene {
       .setOrigin(0.5);
     const p2Controls = this.add
       .text(
-        700,
-        260,
-        "Move: Arrows\n" +
-          "Dash: Double Left/Right\n\n" +
-          "Attack: I\n" +
-          "Ki Blast: L\n" +
-          "Defend: O\n" +
-          "Charge Ki: U\n" +
-          "Special: K\n" +
-          "Transform: P",
+        190,
+        -89,
+        "Mover: setas\n" +
+          "Esquiva: 2× seta lateral\n\n" +
+          "Ataque: I\n" +
+          "Disparo de Ki: L\n" +
+          "Defesa: O\n" +
+          "Carregar Ki: U\n" +
+          "Especial: K\n" +
+          "Transformar: P",
         {
-          fontSize: "18px",
+          fontSize: "17px",
+          lineSpacing: 2,
           align: "center",
           fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
           resolution: 2,
         },
       )
-      .setOrigin(0.5);
+      .setOrigin(0.5, 0);
 
     // Divider
-    const divider = this.add.rectangle(480, 260, 2, 220, 0xffffff, 0.3);
+    const divider = this.add.rectangle(0, 14, 2, 220, 0xffffff, 0.3);
 
     // Close Button
     const closeBtn = this.add
-      .rectangle(480, 420, 150, 40, 0xe74c3c)
+      .rectangle(0, 154, 150, 40, 0xe74c3c)
       .setStrokeStyle(2, 0xffffff);
     const closeTxt = this.add
-      .text(480, 420, "CLOSE", {
+      .text(0, 154, "FECHAR", {
         fontSize: "18px",
         fontStyle: "bold",
         fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -641,12 +722,9 @@ export default class SettingsScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
       .on("pointerover", () => closeBtn.setFillStyle(0xc0392b))
       .on("pointerout", () => closeBtn.setFillStyle(0xe74c3c))
-      .on("pointerdown", () => {
-        overlay.destroy();
-      });
+      .on("pointerdown", close);
 
-    overlay.add([
-      bg,
+    panel.add([
       modal,
       title,
       p1Title,
@@ -657,6 +735,10 @@ export default class SettingsScene extends Phaser.Scene {
       closeBtn,
       closeTxt,
     ]);
+    overlay.add([bg, panel]);
+    this.scale.on(Phaser.Scale.Events.RESIZE, layout);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, close);
+    layout();
   }
 
   downloadSaveData() {
@@ -684,15 +766,22 @@ export default class SettingsScene extends Phaser.Scene {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    // Feedback
-    const txt = this.add
-      .text(380, 430, "DOWNLOADED!", { color: "#00ff00", fontSize: "14px" })
-      .setOrigin(0.5);
+    this.showSaveFeedback("SAVE EXPORTADO", "#6ee7b7");
+  }
+
+  private showSaveFeedback(message: string, color: string) {
+    this.saveFeedback?.destroy();
+    const safe = ResponsiveUtils.getSafeBounds(this);
+    const txt = this.add.text(480, safe.bottom - 8, message, {
+      color, fontSize: "12px", fontStyle: "bold", fontFamily: "system-ui",
+    }).setOrigin(.5).setDepth(201);
+    this.saveFeedback = txt;
     this.tweens.add({
-      targets: txt,
-      alpha: 0,
-      duration: 2000,
-      onComplete: () => txt.destroy(),
+      targets: txt, alpha: 0, delay: 1200, duration: 450,
+      onComplete: () => {
+        if (this.saveFeedback === txt) this.saveFeedback = undefined;
+        txt.destroy();
+      },
     });
   }
 
@@ -719,13 +808,7 @@ export default class SettingsScene extends Phaser.Scene {
           if (parsed.coins !== undefined && Array.isArray(parsed.characters)) {
             localStorage.setItem("utlw_save_v1", json);
 
-            // Feedback
-            const txt = this.add
-              .text(580, 430, "SUCCESS! RELOADING...", {
-                color: "#00ff00",
-                fontSize: "14px",
-              })
-              .setOrigin(0.5);
+            this.showSaveFeedback("SAVE IMPORTADO", "#6ee7b7");
 
             setTimeout(() => {
               window.location.reload(); // Reload to apply new save state cleanly
@@ -735,18 +818,7 @@ export default class SettingsScene extends Phaser.Scene {
           }
         } catch (err) {
           console.error("Import Failed", err);
-          const txt = this.add
-            .text(580, 430, "INVALID FILE!", {
-              color: "#ff0000",
-              fontSize: "14px",
-            })
-            .setOrigin(0.5);
-          this.tweens.add({
-            targets: txt,
-            alpha: 0,
-            duration: 2000,
-            onComplete: () => txt.destroy(),
-          });
+          this.showSaveFeedback("ARQUIVO INVÁLIDO", "#fca5a5");
         }
       };
       reader.readAsText(file);

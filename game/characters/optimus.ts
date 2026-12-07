@@ -1,4 +1,3 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -80,7 +79,7 @@ export class OptimusFighter extends Fighter {
     const transLevel = transformLevel;
 
     // specialMissiles
-    bs.log("MISSILE STRIKE!");
+
     const isS = false;
     const count = isS ? 12 : 6; // More missiles
     const baseDmg = isS ? 8 : 12;
@@ -187,7 +186,6 @@ export class OptimusFighter extends Fighter {
               onComplete: () => explosion.destroy(),
             });
 
-            bs.cameras.main.shake(100, 0.02);
             if (bs.soundManager) bs.soundManager.playExplosion(true);
           },
         });
@@ -204,151 +202,12 @@ export class OptimusFighter extends Fighter {
   }
 
   performSuper(params: AttackParams): AttackResult {
-    const {
-      scene,
-      attacker,
-      defender: target,
-      isPlayer,
-      transformLevel,
-    } = params;
+    const { scene, attacker, defender: target, isPlayer, transformLevel } = params;
     const bs = scene as any;
-    const transLevel = transformLevel;
-
-    // specialMatrixBlast
-    const dmg = Math.floor(125 * bs.getDamageMultiplier(transLevel));
-
-    bs.log("MATRIX BLAST!");
-    if (bs.soundManager) bs.soundManager.playBeamFire();
-
-    // Open chest (visual effect)
-    const hand = bs.getHandPosition(isPlayer);
-    const matrix = bs.add
-      .circle(hand.x, hand.y, 10, 0x00eaff)
-      .setDepth(15)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const matrixCore = bs.add.circle(hand.x, hand.y, 5, 0xffffff).setDepth(16);
-
-    bs.cameras.main.shake(800, 0.01);
-
-    // Gathering particles
-    let gatherParticles: any;
-    try {
-      gatherParticles = bs.add
-        .particles(0, 0, "particle", {
-          x: hand.x,
-          y: hand.y,
-          speed: { min: -250, max: 250 },
-          scale: { start: 1.8, end: 0 },
-          blendMode: "ADD",
-          lifespan: 500,
-          tint: 0x00eaff,
-          gravityY: 0,
-        })
-        .setDepth(14);
-    } catch (e) {}
-
-    bs.tweens.add({
-      targets: [matrix, matrixCore],
-      scale: 25,
-      alpha: { start: 1, end: 0.8 },
-      duration: 800,
-      yoyo: true,
-      repeat: 0,
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        matrix.destroy();
-        matrixCore.destroy();
-        if (gatherParticles) gatherParticles.destroy();
-
-        bs.createScreenFlash(0x00eaff, 500, 0.9);
-        bs.cameras.main.shake(1200, 0.1);
-
-        // Massive Beam
-        const beamOuter = bs.add
-          .rectangle(hand.x, hand.y, 0, 240, 0x00eaff)
-          .setOrigin(0, 0.5)
-          .setDepth(4)
-          .setAlpha(0.5)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        const beam = bs.add
-          .rectangle(hand.x, hand.y, 0, 180, 0x00eaff)
-          .setOrigin(0, 0.5)
-          .setDepth(5)
-          .setAlpha(0.9)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        const beamCore = bs.add
-          .rectangle(hand.x, hand.y, 0, 90, 0xffffff)
-          .setOrigin(0, 0.5)
-          .setDepth(6);
-        beamOuter.scaleX = getAttackDirection(attacker);
-        beam.scaleX = getAttackDirection(attacker);
-        beamCore.scaleX = getAttackDirection(attacker);
-        const distance = Math.abs(target.x - attacker.x) + 200;
-
-        // Beam Head
-        const beamHeadGlow = bs.add
-          .ellipse(hand.x, hand.y, 140, 280, 0x00eaff)
-          .setDepth(5)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.8);
-        const beamHead = bs.add
-          .ellipse(hand.x, hand.y, 70, 140, 0xffffff)
-          .setDepth(6);
-
-        bs.tweens.add({
-          targets: [beamOuter, beam, beamCore],
-          width: distance,
-          duration: 150,
-          ease: "Power2",
-          onUpdate: () => {
-            if (!bs.scene.isActive()) return;
-            const tipX = isPlayer
-              ? attacker.x + beam.width
-              : attacker.x - beam.width;
-            beamHeadGlow.setPosition(tipX, hand.y);
-            beamHead.setPosition(tipX, hand.y);
-          },
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, 0x00eaff, "beam");
-            bs.takeRangedDamage(!isPlayer, dmg);
-
-            // Massive Shockwave rings
-            for (let i = 0; i < 6; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 40, 0x00eaff)
-                .setStrokeStyle(12, 0x00eaff)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 12 + i * 6,
-                alpha: { start: 1, end: 0 },
-                duration: 400 + i * 120,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
-
-            bs.tweens.add({
-              targets: [beamOuter, beam, beamCore, beamHead, beamHeadGlow],
-              alpha: 0,
-              scaleY: 0,
-              duration: 500,
-              onComplete: () => {
-                beamOuter.destroy();
-                beam.destroy();
-                beamCore.destroy();
-                beamHead.destroy();
-                beamHeadGlow.destroy();
-                bs.onSpecialComplete(isPlayer);
-              },
-            });
-          },
-        });
-      },
+    const damage = Math.floor(125 * bs.getDamageMultiplier(transformLevel));
+    bs.effects.playDrawnBeam({
+      isPlayer, isSuper:true, fighter:"optimus", color:0x00eaff, damage,
+      halfHeight:44, extend:150, fade:500, reach:120,
     });
 
     return null as any;

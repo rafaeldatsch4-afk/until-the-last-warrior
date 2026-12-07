@@ -97,7 +97,6 @@ export class StaticFighter extends Fighter {
     // specialElectricDisc
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("ELECTRIC DISC!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     const hand = bs.getHandPosition(isPlayer);
@@ -118,7 +117,6 @@ export class StaticFighter extends Fighter {
         discGlow.destroy();
         if (!bs.scene.isActive()) return;
 
-        bs.cameras.main.shake(150, 0.02);
         bs.createImpactEffect(target.x, target.y + 120, 0x00ffff, "beam");
         bs.takeRangedDamage(!isPlayer, dmg);
 
@@ -156,7 +154,6 @@ export class StaticFighter extends Fighter {
     // specialStaticBurst
     const dmg = Math.floor(85 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("STATIC BURST!!!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Zoom in
@@ -178,9 +175,6 @@ export class StaticFighter extends Fighter {
     bs.time.delayedCall(1200, () => {
       if (!bs.scene.isActive()) return;
       charge.destroy();
-
-      bs.createScreenFlash(0x00ffff, 400, 0.6);
-      bs.cameras.main.shake(500, 0.05);
 
       // Huge electric beams from sky
       for (let i = 0; i < 5; i++) {
