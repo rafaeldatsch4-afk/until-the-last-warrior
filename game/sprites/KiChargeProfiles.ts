@@ -52,7 +52,7 @@ const alternate: Record<string, readonly [number, number]> = {
   naruto_ssj:[0xffb03d,0xffe57a], naruto_ui:[0xff753e,0xffd190],
   madara_ssj:[0x7c92ff,0xdce4ff], itachi_ssj:[0xf79b37,0xffd293],
   obito_ssj:[0xd0e4ec,0xf1f8f0], gojo_ssj:[0x9578ff,0xf8b6ff],
-  optimus_ssj:[0x55f3ff,0xffffff], spiderman_ssj:[0xffd78d,0xfff2cb],
+  minipekka_ssj:[0xffb52e,0xffefb8], optimus_ssj:[0x55f3ff,0xffffff], spiderman_ssj:[0xffd78d,0xfff2cb],
   batman_ssj:[0x6fc4ff,0xc6f1ff], static_ssj:[0x377fff,0xffffff],
 };
 

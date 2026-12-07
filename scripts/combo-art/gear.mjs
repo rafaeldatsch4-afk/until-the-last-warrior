@@ -4,8 +4,6 @@ const colors = {
   staff: ['241917','4b2622','814532','c29155','ffe17b','ae3b30','f66a3f'],
   lunar: ['25202a','50321c','854e29','be8942','ffdf67','1797ac','74f9ff'],
   seal: ['131722','252f3e','465665','687887','b1bac7','4b5c72','b0c7df'],
-  steel: ['1e1a2a','514960','8e879f','c4c1d2','ded9ec','46334c','c6a563'],
-  crimson: ['260e1f','4c0d2d','bb2556','ff5475','ffe0ea','4e132d','fd758e'],
   cyber: ['15242e','245865','268795','71d8e5','d3fbff','153b4a','73fffa'],
   redCyber: ['251522','522038','a62f4c','ff5374','ffdbe6','401e36','ff718c'],
   susanooBlue: ['032144','063b8d','198bfa','60d5ff','d3fbff','0c408e','57c6f9'],
@@ -115,8 +113,6 @@ const config = {
   frieren:   {shape:'staff',palette:'staff', length:32, grip:[[101,97],[101,97],[109,91],[101,96],[101,96]], staff:[[101,97],[101,97],[101,97],[101,96],[101,96]]},
   frieren_ssj:{shape:'staff',palette:'lunar',length:32, grip:[[109,94],[109,94],[115,89],[109,97],[109,96]], staff:[[109,94],[109,94],[112,94],[109,97],[109,96]]},
   obito_ssj:{shape:'staff',palette:'seal',length:31, grip:[[109,94],[110,95],[120,88],[109,97],[109,96]], staff:[[109,94],[110,95],[109,95],[111,98],[111,97]]},
-  minipekka: {shape:'blade',palette:'steel', length:30, grip:[[92,109],[103,103],[110,101],[94,109],[97,110]], blade:'base'},
-  minipekka_ssj:{shape:'blade',palette:'crimson',length:33,grip:[[106,98],[105,99],[122,91],[106,98],[106,98]],blade:'ssj'},
   cyberninja:{shape:'katana',palette:'cyber',length:31, grip:[[102,93],[105,91],[119,81],[103,94],[102,93]], bareFirst:true},
   cyberninja_ssj:{shape:'katana',palette:'redCyber',length:32,grip:[[108,92],[113,91],[126,85],[106,94],[108,93]], bareFirst:true},
   madara_ssj:{shape:'blade',palette:'susanooBlue',length:34,grip:[[128,67],[142,55],[153,51],[145,63],[125,80]], susanoo:'blue', finisherOnly:true},
@@ -154,19 +150,6 @@ function removeOldGear(body, W, H, profile, index, fighter) {
         if (bronze && y > 105 && x < Math.ceil(center) && r + g + b > 93) continue;
         body[i + 3] = 0;
       }
-    }
-  } else if (profile.blade === 'base') {
-    for (let y = 90; y <= 115; y++) for (let x = gx + 4; x < Math.min(139, W); x++) {
-      const i = (y * W + x) * 4;
-      if (y > gy + 1 || (x <= 107 && y > 101 && body[i+2] > body[i] + 18)) continue;
-      body[i+3] = 0;
-    }
-  } else if (profile.blade === 'ssj') {
-    const lower = index === 2 ? 88 : 101;
-    for (let y = 73; y < lower; y++) for (let x = index === 2 ? 106 : 108; x < Math.min(140,W); x++) {
-      const i = (y * W + x) * 4;
-      if (Math.abs(x-gx)<=4 && Math.abs(y-gy)<=4 || body[i] + 14 < body[i + 2]) continue;
-      body[i+3] = 0;
     }
   }
   if (profile.susanoo) {

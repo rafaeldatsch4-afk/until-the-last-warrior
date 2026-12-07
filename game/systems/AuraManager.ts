@@ -260,8 +260,8 @@ export class AuraManager {
         auraColor = 0x3498db;
         ringColor = 0x2980b9;
       } else if (characterKey === "minipekka") {
-        auraColor = 0xff0000;
-        ringColor = 0xaa0000;
+        auraColor = 0xffbb35;
+        ringColor = 0xffe99a;
       } else if (characterKey === "cyberninja") {
         auraColor = 0x00eaff;
         ringColor = 0x0088ff;

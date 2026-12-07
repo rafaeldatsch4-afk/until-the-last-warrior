@@ -222,11 +222,11 @@ export function generateMinipekkaSprite(scene: Phaser.Scene) {
       const BLACK = 0x111111;
 
       {
-        const METAL_LIGHT = isTransformed ? 0x333333 : 0xd5dbdb;
-        const METAL_DARK = isTransformed ? 0x111111 : 0x7f8c8d;
-        const METAL_JOINT = isTransformed ? 0x1a1a1a : 0x2c3e50;
-        const ACCENT = isTransformed ? 0x9b59b6 : 0x3498db; // Blue vs Purple
-        const EYE = isTransformed ? 0xff33cc : 0x00ffff; // Cyan vs Pinkish-Purple
+        const METAL_LIGHT = isTransformed ? 0xffca45 : 0x7582a3;
+        const METAL_DARK = isTransformed ? 0xaf641c : 0x374266;
+        const METAL_JOINT = 0x27314b;
+        const ACCENT = isTransformed ? 0xf5ae32 : 0x3498db;
+        const EYE = 0x69efff;
 
         // Legs
         box(10, 29, 5, 3, METAL_DARK);
@@ -247,7 +247,7 @@ export function generateMinipekkaSprite(scene: Phaser.Scene) {
         box(9, 13 + offY, 14, 7, METAL_LIGHT); // Chest
         box(9, 18 + offY, 14, 2, METAL_DARK); // Lower chest
         box(13, 14 + offY, 6, 5, METAL_DARK); // Chest plate
-        box(14, 15 + offY, 4, 3, ACCENT); // Chest core
+        box(14, 15 + offY, 4, 3, EYE); // Chest core
         // Torso shading
         box(9, 13 + offY, 1, 7, METAL_DARK);
         box(22, 13 + offY, 1, 7, METAL_DARK);
