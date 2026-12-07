@@ -1,3 +1,5 @@
+import { fitArenaView, type ArenaView } from "./ArenaPlacement";
+import { arenaFighterEnvelope } from "./FighterFootprint";
 import Phaser from "phaser";
 import type BattleScene from "../scenes/BattleScene";
 import { fillVignetteAlpha } from "./BattleVignette";
@@ -11,6 +13,7 @@ export class BattleCamera {
   scene: BattleScene;
   camera: Phaser.Cameras.Scene2D.Camera;
   private lastShakeTime: number = 0;
+  private framing?: ArenaView;
   private vignette?: Phaser.GameObjects.Image;
 
   constructor(scene: BattleScene) {
@@ -19,7 +22,7 @@ export class BattleCamera {
   }
 
   setupCamera(mapWidth: number) {
-    this.camera.setBounds(-500, -500, mapWidth + 1000, 1500);
+    this.camera.setBounds(-2000, -1500, mapWidth + 4000, 3500);
 
     if (this.scene.gameState?.settings?.lowPerformanceMode) return;
     this.preserveCanvasSamples();
@@ -70,27 +73,22 @@ export class BattleCamera {
     update();
   }
 
-  updateZoomAndPan(playerX: number, enemyX: number) {
-    let midX = (playerX + enemyX) / 2;
-    let dist = Math.abs(playerX - enemyX);
-
-    let targetZoom = 1.0;
-    if (dist > 600) {
-      targetZoom = 960 / (dist + 360);
-    }
-    targetZoom = Phaser.Math.Clamp(targetZoom, 0.6, 1.0);
-
-    this.camera.setZoom(Phaser.Math.Linear(this.camera.zoom, targetZoom, 0.1));
-    this.camera.centerOnX(
-      Phaser.Math.Linear(this.camera.midPoint.x, midX, 0.1),
-    );
-
-    if (this.scene.battleUI?.uiContainer) {
-      this.scene.battleUI.uiContainer.setScale(1 / this.camera.zoom);
-      this.scene.battleUI.uiContainer.setPosition(
-        (960 - 960 / this.camera.zoom) / 2,
-        (540 - 540 / this.camera.zoom) / 2,
-      );
+  followFighters(player:Phaser.GameObjects.Sprite,enemy:Phaser.GameObjects.Sprite,floor:number,delta:number) {
+    const {camera,scene}=this;
+    const {displaySize,parentSize}=scene.scale;
+    // Phaser ENVELOP crops one axis in ultrawide and 4:3 containers.
+    const fraction=(parent:number,display:number)=>parent>0&&display>0?Math.min(1,parent/display):1;
+    const width=camera.width*fraction(parentSize.width,displaySize.width);
+    const height=camera.height*fraction(parentSize.height,displaySize.height);
+    const initial=this.framing??{x:(player.x+enemy.x)/2,y:camera.height/2,zoom:1};
+    const view=fitArenaView(arenaFighterEnvelope(player),arenaFighterEnvelope(enemy),floor,width,height,initial,delta,
+      !!scene.battleInput?.mobileControls.length);
+    this.framing=view;
+    camera.setZoom(view.zoom).centerOn(view.x,view.y);
+    scene.battleEnvironment?.fitToCamera(camera,floor);
+    if(scene.battleUI?.uiContainer){
+      scene.battleUI.uiContainer.setScale(1/view.zoom).setPosition(
+        (camera.width-camera.width/view.zoom)/2,(camera.height-camera.height/view.zoom)/2);
     }
   }
 
@@ -158,6 +156,7 @@ export class BattleCamera {
   }
 
   reset() {
+    this.framing=undefined;
     this.camera.setZoom(1);
     this.camera.centerOn(480, 270);
   }

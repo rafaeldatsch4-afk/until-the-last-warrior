@@ -6,7 +6,8 @@ import { drawPowerAccent } from "../battle/vfx/PowerArt";
 import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
-import { fitJumpView } from "../utils/CombatView";
+import { ARENA_WIDTH, ARENA_WALL_LEFT, ARENA_WALL_RIGHT, arenaLandingWeight, placeArenaStep } from "../battle/ArenaPlacement";
+import { standingOriginY } from "../battle/FighterFootprint";
 import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
 import { advanceWalkCycle, settleWalkProgress, shouldSettleWalk, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
@@ -479,7 +480,7 @@ export default class BattleScene extends Phaser.Scene {
     } else if (!selectedArena || selectedArena === "random") {
       selectedArena = Phaser.Utils.Array.GetRandom(arenas);
     }
-    const mapWidth = 2000;
+    const mapWidth = ARENA_WIDTH;
     // Render the high-definition battle stage in true 16:9 aspect ratio with smooth parallax depth
     const bgImage = this.add
       .image(480, 270, selectedArena)
@@ -522,6 +523,7 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     this.createFighterSprites();
+    this.battleCamera.followFighters(this.player,this.enemy,this.arenaGroundY(),0);
     this.kiChargeEffects = new KiChargeEffects(this);
     this.chargeBurst = [false, false];
     const isStoryMode = this.gameState.gameMode === "story";
@@ -901,9 +903,10 @@ export default class BattleScene extends Phaser.Scene {
     if (isOnlineMode(this.gameState.gameMode)) {
       // Interpolate remote player with Snapshot Linear Interpolation (Lerp)
       const target = this.localPlayerIndex === 1 ? this.enemy : this.player;
-      if (target && target.active) {
-        const interp = MultiplayerManager.getInstance().updateInterpolation(delta);
-        target.x = interp.x;
+      const net=MultiplayerManager.getInstance();
+      if (target?.active && this.hasInitialRemotePosition && net.hasRemotePosition()) {
+        const interp = net.updateInterpolation(delta);
+        target.x = Phaser.Math.Clamp(interp.x,ARENA_WALL_LEFT,ARENA_WALL_RIGHT);
         target.y = interp.y;
         if (!target.getData("isAttacking")) {
           target.setRotation(interp.rotation);
@@ -1036,14 +1039,7 @@ export default class BattleScene extends Phaser.Scene {
           this.performJump(true);
         }
 
-        // Cannot cross the enemy
-        if (this.player.x <= this.enemy.x) {
-          this.player.x = Math.min(this.player.x, this.enemy.x - 40);
-          this.player.x = Math.max(this.player.x, bounds.minX);
-        } else {
-          this.player.x = Math.max(this.player.x, this.enemy.x + 40);
-          this.player.x = Math.min(this.player.x, bounds.maxX);
-        }
+        this.player.x = placeArenaStep(prevPlayerX,this.player.x,this.enemy.x,this.player.y-this.enemy.y);
         this.player.y = Phaser.Math.Clamp(
           this.player.y,
           bounds.minY,
@@ -1144,14 +1140,7 @@ export default class BattleScene extends Phaser.Scene {
           this.performJump(false);
         }
 
-        // Cannot cross the player
-        if (this.enemy.x >= this.player.x) {
-          this.enemy.x = Math.max(this.enemy.x, this.player.x + 40);
-          this.enemy.x = Math.min(this.enemy.x, bounds.maxX);
-        } else {
-          this.enemy.x = Math.min(this.enemy.x, this.player.x - 40);
-          this.enemy.x = Math.max(this.enemy.x, bounds.minX);
-        }
+        this.enemy.x = placeArenaStep(prevEnemyX,this.enemy.x,this.player.x,this.enemy.y-this.player.y);
         this.enemy.y = Phaser.Math.Clamp(
           this.enemy.y,
           bounds.minY,
@@ -1214,14 +1203,7 @@ export default class BattleScene extends Phaser.Scene {
           );
         }
 
-        // Cannot cross the player
-        if (this.enemy.x >= this.player.x) {
-          this.enemy.x = Math.max(this.enemy.x, this.player.x + 40);
-          this.enemy.x = Math.min(this.enemy.x, bounds.maxX);
-        } else {
-          this.enemy.x = Math.min(this.enemy.x, this.player.x - 40);
-          this.enemy.x = Math.max(this.enemy.x, bounds.minX);
-        }
+        this.enemy.x = placeArenaStep(prevEnemyX,this.enemy.x,this.player.x,this.enemy.y-this.player.y);
         this.enemy.y = Phaser.Math.Clamp(
           this.enemy.y,
           bounds.minY,
@@ -1234,41 +1216,7 @@ export default class BattleScene extends Phaser.Scene {
       this.renderWalk(this.enemy, this.enemy.x - prevEnemyX, this.p2StartPos.y,
         (isP2Local || isAIScene) && !this.isDioActionLocked(false), enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
 
-      const midX = (this.player.x + this.enemy.x) / 2;
-      const dist = Math.abs(this.player.x - this.enemy.x);
-
-      let targetZoom = 1;
-      if (dist > 600) {
-        targetZoom = 960 / (dist + 360);
-      }
-      targetZoom = Phaser.Math.Clamp(targetZoom, 0.6, 1.0);
-
-      const camera = this.cameras.main;
-      const zoom = Phaser.Math.Linear(camera.zoom, targetZoom, 0.1);
-      const centerY = Phaser.Math.Linear(camera.scrollY + camera.height / 2, camera.height / 2, 0.1);
-      const susanooJump = (this.isP1Jumping && this.playerData.key === "madara" && this.playerTransformLevel > 0)
-        || (this.isP2Jumping && this.enemyData.key === "madara" && this.enemyTransformLevel > 0);
-      if (susanooJump) {
-        const { displaySize, parentSize } = this.scale;
-        const height = camera.height * Math.min(1, parentSize.height / displaySize.height);
-        const top = Math.min(this.player.getBounds().top, this.enemy.getBounds().top);
-        const floor = Math.max(this.p1StartPos.y, this.p2StartPos.y) + (WALK_GROUND_Y - 64) * 3;
-        const view = fitJumpView(top, floor, height, zoom, centerY);
-        camera.setZoom(view.zoom).centerOnY(view.centerY);
-      } else {
-        camera.setZoom(zoom).centerOnY(centerY);
-      }
-      this.cameras.main.centerOnX(
-        Phaser.Math.Linear(this.cameras.main.midPoint.x, midX, 0.1),
-      );
-
-      if (this.battleUI?.uiContainer) {
-        this.battleUI?.uiContainer.setScale(1 / this.cameras.main.zoom);
-        this.battleUI?.uiContainer.setPosition(
-          (960 - 960 / this.cameras.main.zoom) / 2,
-          (540 - 540 / this.cameras.main.zoom) / 2,
-        );
-      }
+      this.battleCamera.followFighters(this.player,this.enemy,this.arenaGroundY(),delta);
     }
 
     // Buffer keyboard inputs with a timer
@@ -1699,15 +1647,7 @@ export default class BattleScene extends Phaser.Scene {
       this.p2DashingUntil = this.time.now + 300;
     }
 
-    // Simple dash dust effect
-    this.createImpactEffect(sprite.x, sprite.y + 60, 0xecf0f1, "block");
-    this.createDustEffect(
-      sprite.x,
-      (isPlayer ? this.p1StartPos.y : this.p2StartPos.y) + 180,
-      14,
-      true,
-      direction,
-    );
+    this.battleEnvironment?.groundContact(sprite.x,this.arenaGroundY(),direction,false);
     if (this.soundManager) this.soundManager.playStep();
 
     const dashDistance = 300 * direction;
@@ -2064,6 +2004,10 @@ export default class BattleScene extends Phaser.Scene {
     if (ind && ind.scene) ind.setVisible(false);
   }
 
+  public arenaGroundY():number {
+    return this.p1StartPos.y + (WALK_GROUND_Y-64)*3;
+  }
+
   createFighterSprites() {
     // Player 1
     this.player = this.add
@@ -2093,6 +2037,7 @@ export default class BattleScene extends Phaser.Scene {
       }
     });
     this.player.play(`${this.playerData.key}_idle`, true);
+    this.syncStanceGround(this.player);
 
     // Add cool graphical effects to the sprite
     if (this.player.postFX) {
@@ -2164,6 +2109,7 @@ export default class BattleScene extends Phaser.Scene {
       }
     });
     this.enemy.play(`${this.enemyData.key}_idle`, true);
+    this.syncStanceGround(this.enemy);
 
     // Add cool graphical effects to the sprite
     if (this.enemy.postFX) {
@@ -2260,9 +2206,11 @@ export default class BattleScene extends Phaser.Scene {
             else this.isP2Jumping = false;
             if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("land");
 
-            // Landing dust
-            this.createImpactEffect(player.x, startY + 80, 0xecf0f1, "block");
-            this.createDustEffect(player.x, startY + 180, 16);
+            // A short, local landing effect uses the actual arena surface.
+            const landingData=isP?this.playerData:this.enemyData;
+            const level=isP?this.playerTransformLevel:this.enemyTransformLevel;
+            this.battleEnvironment?.groundContact(player.x,this.arenaGroundY(),0,true,
+              arenaLandingWeight(landingData.key,level));
 
             if (this.soundManager) {
               this.soundManager.playStep();
@@ -2293,6 +2241,14 @@ export default class BattleScene extends Phaser.Scene {
     return sprite.anims.isPlaying && /_(castrecovery|chargerecovery|guardrecovery|land|hit)$/.test(key);
   }
 
+  private readonly groundStances=new WeakSet<Phaser.GameObjects.Sprite>();
+
+  private syncStanceGround(sprite:Phaser.GameObjects.Sprite) {
+    if(this.walkExit.has(sprite)||!(/_(idle|defend|land|guardrecovery)$/.test(sprite.anims.currentAnim?.key??"")))return;
+    sprite.setDisplayOrigin(sprite.width/2,standingOriginY(sprite));
+    this.groundStances.add(sprite);
+  }
+
   private clearWalk(sprite: Phaser.GameObjects.Sprite, settle = false) {
     const previous = this.walkPlayback.get(sprite);
     this.walkPlayback.delete(sprite);
@@ -2300,7 +2256,8 @@ export default class BattleScene extends Phaser.Scene {
       // Attacks can capture a hand/socket immediately after playback starts.
       // Never carry a moving visual origin into a strike, cast, or jump.
       const exiting = this.walkExit.delete(sprite);
-      if (previous || exiting) sprite.setOrigin(.5, .5);
+      const planted = this.groundStances.delete(sprite);
+      if (previous || exiting || planted) sprite.setOrigin(.5, .5);
       return;
     }
     if (!previous) return;
@@ -2329,6 +2286,7 @@ export default class BattleScene extends Phaser.Scene {
     if (busy) {
       this.clearWalk(sprite);
       this.settleWalkOrigin(sprite);
+      this.syncStanceGround(sprite);
       return;
     }
 
@@ -2341,8 +2299,10 @@ export default class BattleScene extends Phaser.Scene {
     const animation = playback.currentAnim;
     if (!animation?.key.endsWith("_walk")) {
       this.settleWalkOrigin(sprite);
+      this.syncStanceGround(sprite);
       return;
     }
+    this.groundStances.delete(sprite);
     sprite.setRotation(0);
     sprite.y = floor;
     const texture = animation.frames[0].frame.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle; contactGait?: AlternatingGait };

@@ -1,3 +1,4 @@
+import { arenaBackdrop, arenaSurface } from "./ArenaPlacement";
 import Phaser from "phaser";
 import BattleScene from "../scenes/BattleScene";
 
@@ -30,6 +31,33 @@ export class BattleEnvironment {
 
     this.initWeather(arenaId);
     this.initTimeCycle();
+  }
+
+  public fitToCamera(camera:Phaser.Cameras.Scene2D.Camera,floor:number) {
+    const bg=this.bgImage;
+    const view={x:camera.scrollX+camera.width/2,y:camera.scrollY+camera.height/2,zoom:camera.zoom};
+    const {walkBand}=arenaSurface(this.arenaId);
+    const stage=arenaBackdrop(view,camera.width,camera.height,floor,walkBand,bg.scrollFactorX,bg.scrollFactorY);
+    bg.setPosition(stage.x,stage.y).setDisplaySize(stage.width,stage.height);
+  }
+
+  public groundContact(x:number,y:number,direction:number,heavy=false, weight=1) {
+    const {scene}=this;
+    if(!scene.scene.isActive()||scene.gameState.settings?.lowPerformanceMode&&!heavy)return;
+    const {color,kind}=arenaSurface(this.arenaId);
+    const count=scene.gameState.settings?.lowPerformanceMode?3:heavy?Math.min(9,Math.round(6.5*weight)):4;
+    for(let i=0;i<count;i++){
+      const away=(i%2?1:-1);
+      const spread=heavy?(9+i*4)*weight:3+i*3;
+      const radius=(kind==="dust"?(heavy?3.8:2.7):2.6)*Math.sqrt(weight);
+      const puff=kind==="ice"||kind==="spark"
+        ? scene.add.rectangle(x+away*i*4,y-1,radius*2,radius*2,color,.65).setAngle(45)
+        : scene.add.circle(x+away*i*4,y-1,radius,color,.58);
+      puff.setDepth(.3);
+      scene.tweens.add({targets:puff,x:x+away*spread-direction*9,y:y-(heavy?11:5)-i*2,
+        scale:kind==="dust"?1.55:.5,alpha:0,duration:heavy?245+i*17:165+i*13,
+        ease:"Quad.easeOut",onComplete:()=>puff.destroy()});
+    }
   }
 
   private initWeather(arenaId: string) {

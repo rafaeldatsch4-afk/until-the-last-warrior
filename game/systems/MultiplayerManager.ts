@@ -293,6 +293,8 @@ export class MultiplayerManager {
   /**
    * Calcula a posição e rotação interpolada suave para o sprite remoto no frame atual
    */
+  public hasRemotePosition(): boolean { return this.hasInitialSnapshot; }
+
   public updateInterpolation(deltaMs: number): InterpolatedTransform {
     if (!this.hasInitialSnapshot || this.stateBuffer.length === 0) {
       return this.currentInterpolated;
