@@ -34,7 +34,7 @@ export class BattleAI {
       loop: true,
       callback: () => {
         if (s.isBattleOver || !s.scene.isActive()) return;
-        if (s.time.now < s.p2StunnedUntil) {
+        if (s.isDioActionLocked(false) || s.time.now < s.p2StunnedUntil) {
           s.aiMoveDir = 0;
           return;
         }
@@ -81,7 +81,7 @@ export class BattleAI {
   enemyDecide() {
     const s = this.scene;
     if (s.isBattleOver || s.p2ActionActive || !s.scene.isActive()) return;
-    if (s.time.now < s.p2StunnedUntil) return; // AI is stunned from Guard Break!
+    if (s.isDioActionLocked(false) || s.time.now < s.p2StunnedUntil) return; // AI is stunned from Guard Break!
 
     const r = Math.random();
     const playerHpPct = s.playerHp / s.playerData.maxHp;

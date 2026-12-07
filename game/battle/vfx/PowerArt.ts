@@ -33,6 +33,7 @@ export const POWER_RECIPES: Readonly<Record<string, readonly [Recipe, Recipe]>> 
   gojo:       [["orbit", "star", 0x56a7ff, 0xff7589, 24], ["void", "coil", 0xb068ff, 0xffedff, 31]],
   obito:      [["rift", "void", 0xa85d91, 0xffcade, 28], ["orb", "rift", 0xc74262, 0xffdebc, 34]],
   itachi:     [["feather", "ember", 0x931b50, 0xff829a, 25], ["iris", "feather", 0xd52958, 0xffced0, 28]],
+  dio:        [["blade", "cross", 0xc2cfec, 0xffe9a4, 24], ["stone", "impact", 0xe9a739, 0xffffc3, 30]],
   jotaro:     [["star", "blade", 0xbd77f9, 0xf3d9ff, 25], ["fist", "cross", 0xe2a838, 0xffe6a6, 27]],
   spiderman:  [["web", "comet", 0xb9dcff, 0xf3faff, 24], ["web", "cross", 0xd9edf9, 0xf9ffff, 33]],
   saitama:    [["impact", "gust", 0xe9ad57, 0xfff6da, 27], ["cross", "gust", 0xffb187, 0xffffff, 28]],

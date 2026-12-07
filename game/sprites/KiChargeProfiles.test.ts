@@ -6,7 +6,7 @@ import { INITIAL_CHARACTERS } from "../data";
 
 test("the roster and the Oficina have explicitly authored charge profiles", () => {
   const keys = INITIAL_CHARACTERS.map(c => c.key);
-  assert.equal(keys.length, 22);
+  assert.equal(new Set(keys).size, keys.length, "unique roster keys");
   for (const k of [...keys, "custom_999"]) assert.ok(Object.hasOwn(CHARGE_STYLES, k), k);
   const signatures = keys.map(k => {
     const p = kiChargeProfile(k);

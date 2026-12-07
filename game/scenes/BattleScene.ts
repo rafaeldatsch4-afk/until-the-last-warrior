@@ -1,3 +1,5 @@
+import { sampleAlternatingGait, type AlternatingGait } from "../sprites/AlternatingGait";
+import { DioTimeStop } from "../utils/DioTimeStop";
 import { KiChargeEffects, isKiChargeAnimation } from "../battle/KiChargeEffects";
 import { kiChargeRecoveryIndex } from "../sprites/KiChargeProfiles";
 import { drawPowerAccent } from "../battle/vfx/PowerArt";
@@ -7,7 +9,7 @@ import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { fitJumpView } from "../utils/CombatView";
 import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
-import { advanceWalkCycle, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
+import { advanceWalkCycle, settleWalkProgress, shouldSettleWalk, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { transitionTo } from "../utils/sceneTransition";
 import { BattleCamera } from "../battle/BattleCamera";
 import { BattleReward } from "../battle/BattleReward";
@@ -68,6 +70,8 @@ export default class BattleScene extends Phaser.Scene {
     shadowX: number;
     originOffsetX: number;
     originOffsetY: number;
+    stopAt?: number;
+    stopPosition?: number;
   }>();
   private walkExit = new WeakMap<Phaser.GameObjects.Sprite, {
     x: number; y: number; started: number;
@@ -244,6 +248,118 @@ export default class BattleScene extends Phaser.Scene {
   public p2LastHitTime: number = 0;
   public p2LastAttackTime: number = 0;
 
+  private readonly dioTimeStop = new DioTimeStop();
+  private thawDioTarget?: () => void;
+  private readonly dioKnockdowns = new Set<boolean>();
+
+  public isDioActionLocked(side: boolean) {
+    return this.dioKnockdowns.has(side) || this.isDioTimeFrozen(side);
+  }
+
+  private playDioRollerKnockdown(side: boolean, target: Phaser.GameObjects.Sprite, attacker: Phaser.GameObjects.Sprite) {
+    if (this.dioKnockdowns.has(side) || !target.active) return;
+    const toRight = target.x >= attacker.x ? 1 : -1;
+    const level = side ? this.playerTransformLevel : this.enemyTransformLevel;
+    const floor = (side ? this.p1StartPos : this.p2StartPos).y;
+    const frame = this.anims.get(this.getSpriteAnimKey(target, level, "hit"))?.frames[1]?.frame ?? target.frame;
+    const land = this.anims.get(this.getSpriteAnimKey(target, level, "land"))?.frames[0]?.frame;
+    this.dioKnockdowns.add(side);
+    this.stopContinuousCharge(side);
+    this.clearChargeIndicator(side);
+    this.tweens.killTweensOf(target);
+    this.clearWalk(target);
+    if (side) {
+      this.playerDefending = false;
+      this.p1SpecialHoldTime = this.p1AttackBuffer = this.p1KiBlastBuffer = this.p1TransformBuffer = 0;
+    } else {
+      this.enemyDefending = false;
+      this.p2SpecialHoldTime = this.p2AttackBuffer = this.p2KiBlastBuffer = this.p2TransformBuffer = 0;
+    }
+    this.setActionState(side, true);
+    const anchorY = .9;
+    const body = this.add.image(target.x, target.y + (anchorY - target.originY) * target.displayHeight, frame.texture.key, frame.name)
+      .setOrigin(.5, anchorY).setScale(target.scaleX, target.scaleY).setFlipX(target.flipX).setDepth(3).setName("dio-roller-knockdown");
+    const goal = Phaser.Math.Clamp(target.x + toRight * 54, 58, 1942);
+    const landedY = floor + (anchorY - .5) * target.displayHeight + 16;
+    const hide = () => { if (target.active) target.setVisible(false); };
+    hide();
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, hide);
+    const clean = () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, hide);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, clean);
+      this.dioKnockdowns.delete(side);
+      if (body.active) body.destroy();
+      if (target.active) target.setVisible(true).setAlpha(1);
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clean);
+    this.tweens.add({
+      targets: body, x: goal, y: landedY, angle: toRight * 85, duration: 165, ease: "Quad.easeIn",
+      onComplete: () => {
+        this.createImpactEffect(goal, landedY + 10, 0xe0bb86, "block");
+        this.time.delayedCall(115, () => {
+          if (!body.active || this.isBattleOver) { clean(); return; }
+          const uprightY = floor + (anchorY - .5) * target.displayHeight;
+          this.tweens.add({
+            targets: body, angle: 0, y: uprightY, duration: 245, ease: "Cubic.easeOut",
+            onUpdate: tween => {
+              if (land && tween.progress > .59 && body.frame !== land) body.setTexture(land.texture.key, land.name);
+            },
+            onComplete: () => {
+              clean();
+              if (!target.active || !this.scene.isActive() || this.isBattleOver) return;
+              target.setPosition(goal, floor).setRotation(0).setScale(3);
+              this.playFighterAnimation(target, level, "idle");
+              this.setActionState(side, false);
+            },
+          });
+        });
+      },
+    });
+  }
+
+  public isDioTimeFrozen(side: boolean) { return this.dioTimeStop.isFrozen(side); }
+
+  private clearDioTimeStop() {
+    this.dioTimeStop.reset();
+    this.thawDioTarget?.();
+    this.thawDioTarget = undefined;
+  }
+
+  public startDioTimeStop(owner: boolean) {
+    const target = owner ? this.enemy : this.player;
+    if (!target?.active || this.isBattleOver || !this.dioTimeStop.begin(owner)) return false;
+    const victim = !owner;
+    const resumeAnimation = target.anims.isPlaying && !target.anims.isPaused;
+    const pausedTweens = this.tweens.getTweensOf(target).filter(tween => !tween.isPaused());
+    pausedTweens.forEach(tween => tween.pause());
+    const holdX = target.x, holdY = target.y, holdRotation = target.rotation;
+    this.stopContinuousCharge(victim);
+    if (victim) {
+      this.playerDefending = false;
+      this.p1SpecialHoldTime = this.p1AttackBuffer = this.p1KiBlastBuffer = this.p1TransformBuffer = 0;
+    } else {
+      this.enemyDefending = false;
+      this.p2SpecialHoldTime = this.p2AttackBuffer = this.p2KiBlastBuffer = this.p2TransformBuffer = 0;
+    }
+    this.clearChargeIndicator(victim);
+    const hold = () => {
+      if (!target.active) return;
+      target.anims.pause();
+      target.setPosition(holdX, holdY).setRotation(holdRotation);
+    };
+    target.setTint(0xd1becf);
+    hold();
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, hold);
+    this.thawDioTarget = () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, hold);
+      if (!target.active) return;
+      target.clearTint();
+      if (resumeAnimation) target.anims.resume();
+      for (const tween of pausedTweens) if (!tween.isDestroyed()) tween.resume();
+    };
+    return true;
+  }
+
   public isBattleOver: boolean = false;
   private p1WasLeft: boolean = true;
   public turnTimer?: Phaser.Time.TimerEvent;
@@ -261,6 +377,9 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   create() {
+    this.clearDioTimeStop();
+    this.dioKnockdowns.clear();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.clearDioTimeStop, this);
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.soundManager = new BattleSoundManager(this);
     this.battleAI = new BattleAI(this);
@@ -494,6 +613,7 @@ export default class BattleScene extends Phaser.Scene {
       mm.onRemoteStateCallback = (state: any) => {
         const target = this.localPlayerIndex === 1 ? this.enemy : this.player;
         if (target && target.active) {
+          const frozenRemote = this.isDioTimeFrozen(this.localPlayerIndex === 2);
           // Decompress state
           const s_x = state.x;
           const s_y = state.y;
@@ -516,8 +636,10 @@ export default class BattleScene extends Phaser.Scene {
           this.remoteTargetX = s_x;
           this.remoteTargetY = s_y;
 
-          target.setFlipX(s_flipX);
-          target.setRotation(s_rotation);
+          if (!frozenRemote) {
+            target.setFlipX(s_flipX);
+            target.setRotation(s_rotation);
+          }
 
           const opponentData = this.localPlayerIndex === 1 ? this.enemyData : this.playerData;
           const animSuffix = animIdToSuffix(s_anim_id);
@@ -532,7 +654,7 @@ export default class BattleScene extends Phaser.Scene {
             : this.getAnimKey(opponentData.key, animationLevel, animSuffix);
 
           if (
-            target.anims &&
+            !frozenRemote && target.anims &&
             this.anims.exists(fullAnimKey) &&
             target.anims.currentAnim?.key !== fullAnimKey
           ) {
@@ -552,7 +674,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyKi = s_ki;
             this.p2ActionActive = s_actionActive;
             this.enemyTransformLevel = s_transformLevel;
-            this.enemyDefending = s_defending;
+            this.enemyDefending = !frozenRemote && s_defending;
             this.isP2Jumping = s_isJumping;
             this.p2SuperActive = s_superActive;
           } else {
@@ -560,7 +682,7 @@ export default class BattleScene extends Phaser.Scene {
             this.playerKi = s_ki;
             this.p1ActionActive = s_actionActive;
             this.playerTransformLevel = s_transformLevel;
-            this.playerDefending = s_defending;
+            this.playerDefending = !frozenRemote && s_defending;
             this.isP1Jumping = s_isJumping;
             this.p1SuperActive = s_superActive;
           }
@@ -587,7 +709,8 @@ export default class BattleScene extends Phaser.Scene {
               this.performTransform(action.isPlayer);
               break;
             case "hit":
-              this.takeDamage(action.isPlayer, action.damage, true);
+              this.takeDamage(action.isPlayer, action.damage, true, false,
+                action.reaction === "dio-roller" ? "dio-roller" : undefined);
               break;
           }
         } catch (e) {
@@ -648,6 +771,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
+    if (this.dioTimeStop.step(delta)) this.clearDioTimeStop();
 
     if (isOnlineMode(this.gameState.gameMode) && this.battleUI) {
       this.pingUpdateTimer += delta;
@@ -831,7 +955,7 @@ export default class BattleScene extends Phaser.Scene {
         !isOnlineMode(this.gameState.gameMode) || this.localPlayerIndex === 1;
 
       if (
-        isP1Local &&
+        isP1Local && !this.isDioActionLocked(true) &&
         !this.p1ActionActive &&
         !this.tweens.isTweening(this.player) &&
         !this.isP1Jumping
@@ -887,7 +1011,7 @@ export default class BattleScene extends Phaser.Scene {
             this.playerTransformLevel,
             "idle",
           );
-          if (this.player.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.player)) {
+          if (this.player.anims.currentAnim?.key !== idleAnim && !this.player.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.player)) {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
@@ -933,7 +1057,7 @@ export default class BattleScene extends Phaser.Scene {
         !isOnlineMode(this.gameState.gameMode);
 
       if (
-        isP2Local &&
+        isP2Local && !this.isDioActionLocked(false) &&
         !this.p2ActionActive &&
         !this.tweens.isTweening(this.enemy) &&
         !this.isP2Jumping
@@ -993,7 +1117,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.enemy.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1028,7 +1152,7 @@ export default class BattleScene extends Phaser.Scene {
           bounds.maxY,
         );
       } else if (
-        isAIScene &&
+        isAIScene && !this.isDioActionLocked(false) &&
         !this.p2ActionActive &&
         !this.tweens.isTweening(this.enemy) &&
         !this.isP2Jumping
@@ -1073,7 +1197,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.preserveIdleTransition(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.enemy.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1100,9 +1224,9 @@ export default class BattleScene extends Phaser.Scene {
       }
 
       this.renderWalk(this.player, this.player.x - prevPlayerX, this.p1StartPos.y,
-        isP1Local, playerWalk, this.p1ActionActive || this.isP1Jumping || this.playerDefending, this.playerTransformLevel);
+        isP1Local && !this.isDioActionLocked(true), playerWalk, this.p1ActionActive || this.isP1Jumping || this.playerDefending, this.playerTransformLevel);
       this.renderWalk(this.enemy, this.enemy.x - prevEnemyX, this.p2StartPos.y,
-        isP2Local || isAIScene, enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
+        (isP2Local || isAIScene) && !this.isDioActionLocked(false), enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
 
       const midX = (this.player.x + this.enemy.x) / 2;
       const dist = Math.abs(this.player.x - this.enemy.x);
@@ -1302,7 +1426,7 @@ export default class BattleScene extends Phaser.Scene {
     const isP1Local =
       !isOnlineMode(this.gameState.gameMode) || this.localPlayerIndex === 1;
     if (isP1Local) {
-      if (this.p1ActionActive) {
+      if (this.p1ActionActive || this.isDioActionLocked(true)) {
         this.stopContinuousCharge(true);
         this.playerDefending = false;
         this.p1SpecialHoldTime = 0;
@@ -1407,7 +1531,7 @@ export default class BattleScene extends Phaser.Scene {
       const localKeyboard = this.gameState.gameMode === "local_pvp";
       const localSpecialReleased = localKeyboard &&
         this.battleInput?.checkActionJustUp("special", false);
-      if (this.p2ActionActive) {
+      if (this.p2ActionActive || this.isDioActionLocked(false)) {
         this.stopContinuousCharge(false);
         this.enemyDefending = false;
         this.p2SpecialHoldTime = 0;
@@ -1547,6 +1671,7 @@ export default class BattleScene extends Phaser.Scene {
   public p2ActionTimeout: Phaser.Time.TimerEvent | null = null;
 
   performDash(isPlayer: boolean, direction: number) {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (isPlayer && this.p1DashCooldown) return;
     if (!isPlayer && this.p2DashCooldown) return;
 
@@ -1823,6 +1948,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performContinuousCharge(isPlayer: boolean, delta: number) {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
     let chargeRate = 0.04 * delta;
     if (this.gameState.gameMode === "story") {
@@ -2073,6 +2199,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performJump(isP: boolean) {
+    if (this.isDioActionLocked(isP)) return;
     const isLocal = isP === (this.localPlayerIndex === 1);
     if (isLocal) {
       this.emitNetworkAction({ type: "jump", isPlayer: isP });
@@ -2210,26 +2337,38 @@ export default class BattleScene extends Phaser.Scene {
       this.settleWalkOrigin(sprite);
       return;
     }
-    if (local && desiredWalk && moved < .001) {
-      // Holding a direction against the arena edge or another fighter must not
-      // repeatedly restart the walk. Keep the last planted pose until release.
-      if (!this.walkPlayback.has(sprite)) {
+    sprite.setRotation(0);
+    sprite.y = floor;
+    const texture = animation.frames[0].frame.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle; contactGait?: AlternatingGait };
+    const cycle = texture.walkCycle;
+    const gait = texture.contactGait;
+    const sampleStride=(position:number, distance:number) => gait
+      ? sampleAlternatingGait(gait, position, distance) : advanceWalkCycle(cycle!, position, distance);
+    const previous = this.walkPlayback.get(sprite);
+    if (local && shouldSettleWalk(!!desiredWalk, moved)) {
+      // Release, stage wall, and body collision all settle the walk. Without
+      // this, a held stick can leave a foot hanging in mid-stride indefinitely.
+      if (!previous || !(gait || cycle) || previous.animation !== animation) {
         sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
         return;
       }
-      // Reapply the same planted frame if facing or the shadow position changed.
+      previous.stopAt ??= this.time.now;
+      previous.stopPosition ??= previous.position;
+      const settle = settleWalkProgress(this.time.now - previous.stopAt);
+      if (settle >= 1) {
+        sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
+        return;
+      }
+      const step = sampleStride(previous.stopPosition, (1 - (1 - settle) ** 2) * 1.4);
+      const frame = animation.frames[step.frameIndex];
+      if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
+      return;
     }
-
-    sprite.setRotation(0);
-    sprite.y = floor;
-    const texture = animation.frames[0].frame.texture as Phaser.Textures.Texture & { walkCycle?: WalkCycle };
-    const cycle = texture.walkCycle;
-    if (!cycle || cycle.contacts.length !== animation.frames.length) return;
-    const previous = this.walkPlayback.get(sprite);
-    // Mirroring a drawing changes its facing, not its gait phase. Reset only
-    // when the actual clip changes (e.g. a transformation).
-    const position = previous?.animation === animation ? previous.position : 0;
-    const sample = advanceWalkCycle(cycle, position, moved / Math.abs(sprite.scaleX || 1));
+    if ((gait || cycle)?.contacts.length !== animation.frames.length) return;
+    // Preserve the gait phase when turning; only a new clip (such as a form
+    // change) resets it. Continuous support tracking removes whole-body snaps.
+    const position = previous?.animation === animation ? previous.position : gait && !gait.wheeled ? gait.step * .38 : 0;
+    const sample = sampleStride(position, moved / Math.abs(sprite.scaleX || 1));
     const frame = animation.frames[sample.frameIndex];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
 
@@ -2426,6 +2565,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performAttack(isPlayer: boolean, attackType: "melee" | "ki") {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
 
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
@@ -2579,8 +2719,9 @@ export default class BattleScene extends Phaser.Scene {
         });
         return true;
       }
+      case "dio":
       case "jotaro": {
-        const fighter = getFighter("jotaro");
+        const fighter = getFighter(attackerBaseKey);
         fighter.performAttack({
           scene: this,
           attacker: isPlayer ? this.player : this.enemy,
@@ -3183,6 +3324,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performCharge(isPlayer: boolean) {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (isPlayer && this.p1ActionActive) return;
     if (!isPlayer && this.p2ActionActive) return;
     if (this.isBattleOver) return;
@@ -3205,6 +3347,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performTransform(isPlayer: boolean) {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
     const data = isPlayer ? this.playerData : this.enemyData;
     const ki = isPlayer ? this.playerKi : this.enemyKi;
@@ -3384,6 +3527,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   performSpecial(isPlayer: boolean, isSuper: boolean) {
+    if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
     const ki = isPlayer ? this.playerKi : this.enemyKi;
     const cost = specialKiCost(isSuper);
@@ -3430,6 +3574,7 @@ export default class BattleScene extends Phaser.Scene {
       transLevel,
       isSuper,
       () => {
+        if (this.isDioActionLocked(isPlayer)) { this.onSpecialComplete(isPlayer); return; }
         const specialBaseKey = abilityBase || "goku";
         switch (specialBaseKey) {
           case "goku": {
@@ -3874,8 +4019,9 @@ export default class BattleScene extends Phaser.Scene {
               });
             break;
           }
+          case "dio":
           case "jotaro": {
-            const fighter = getFighter("jotaro");
+            const fighter = getFighter(specialBaseKey);
             if (isSuper)
               fighter.performSuper({
                 scene: this,
@@ -4560,11 +4706,21 @@ export default class BattleScene extends Phaser.Scene {
     return this.takeDamage(isP, baseDmg, false, true) === true;
   }
 
-  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false) {
-    if (this.isBattleOver || !this.scene.isActive()) return;
-    
+  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller") {
+    if (this.isBattleOver || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
+    // This reaction belongs to transformed DIO's super, never to standard hits.
+    if (reaction && ((isP ? this.enemyData : this.playerData).key !== "dio" ||
+        (isP ? this.enemyTransformLevel : this.playerTransformLevel) < 1)) reaction = undefined;
+    const victimFrozen = this.isDioTimeFrozen(isP);
+    // Sender applies the coefficient once before replication; the receiver uses
+    // that value, independent of its local animation/network timing.
+    if (!fromNetwork) {
+      baseDmg = this.dioTimeStop.outgoingDamage(!isP, baseDmg);
+      if (baseDmg <= 0) return;
+    }
+
     // Check for successful dodge (dashing i-frames)
-    if (this.time.now < (isP ? this.p1DashingUntil : this.p2DashingUntil)) {
+    if (!victimFrozen && this.time.now < (isP ? this.p1DashingUntil : this.p2DashingUntil)) {
       this.triggerSuccessfulDodge(isP);
       return;
     }
@@ -4574,7 +4730,7 @@ export default class BattleScene extends Phaser.Scene {
     if (isOnlineMode(this.gameState.gameMode) && !fromNetwork) {
        const attackerIsLocal = isP !== (this.localPlayerIndex === 1);
        if (attackerIsLocal) {
-           this.emitNetworkAction({ type: "hit", isPlayer: isP, damage: baseDmg });
+           this.emitNetworkAction({ type: "hit", isPlayer: isP, damage: baseDmg, ...(reaction ? { reaction } : {}) });
        } else {
            return;
        }
@@ -4585,7 +4741,7 @@ export default class BattleScene extends Phaser.Scene {
     const signatureIndex = isP ? 0 : 1;
     const guardStart = isP ? this.p1DefendStartTime : this.p2DefendStartTime;
     const now = this.time.now;
-    const guarding = (isP ? this.playerDefending : this.enemyDefending) &&
+    const guarding = !victimFrozen && (isP ? this.playerDefending : this.enemyDefending) &&
       now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
     const signature = guarding && !isOnlineMode(this.gameState.gameMode)
       ? guardReaction({ style: this.getSignatureGuardStyle(isP),
@@ -4692,7 +4848,7 @@ export default class BattleScene extends Phaser.Scene {
     else this.isP2Jumping = false;
 
     const isTargetStunned = this.time.now < (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
-    const def = isTargetStunned ? false : (isP ? this.playerDefending : this.enemyDefending);
+    const def = !victimFrozen && !isTargetStunned && (isP ? this.playerDefending : this.enemyDefending);
     const target = isP ? this.player : this.enemy;
     const attacker = isP ? this.enemy : this.player;
 
@@ -5064,7 +5220,11 @@ export default class BattleScene extends Phaser.Scene {
       if (isP) this.playerHp = this.playerData.maxHp;
     }
 
-    if (signature === "absorb" || signature === "shield") return;
+    if (victimFrozen || signature === "absorb" || signature === "shield") return;
+    if (reaction === "dio-roller" && !def && (isP ? this.playerHp : this.enemyHp) > 0) {
+      this.playDioRollerKnockdown(isP, target, attacker);
+      return;
+    }
     if (target.active) {
       // The single local impact already communicates a hit. Keep the
       // read on the character itself without a second critical particle cloud.

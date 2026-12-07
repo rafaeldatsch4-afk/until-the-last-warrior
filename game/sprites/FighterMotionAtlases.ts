@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser';
+import type { AlternatingGait } from './AlternatingGait';
 import { motionTextureKey, type MotionSocketMap } from './FighterMotionClips';
 
 import { createAtlasWalkCycle, WALK_FRAME_COUNT, type FootContact } from './WalkCycle';
@@ -21,7 +22,7 @@ const images = { ...originalImages, ...Object.fromEntries(Object.entries(generat
 const atlases = { ...originalAtlases, ...Object.fromEntries(Object.entries(generatedAtlases)
   .map(([path, atlas]) => [path.replace('fighter-motion-generated/', 'fighter-motion/'), atlas])) };
 
-type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[]; smoothWalk?: boolean };
+type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[]; smoothWalk?: boolean; contactGait?: AlternatingGait };
 const atlasRoot = '../assets/fighter-motion/';
 
 export function preloadFighterMotionAtlases(scene: Pick<Phaser.Scene, 'textures' | 'load'>) {
@@ -42,9 +43,9 @@ export function registerFighterMotionSockets(scene: Pick<Phaser.Scene, 'textures
     if (scene.textures.exists(key)) {
       const texture = scene.textures.get(key);
       texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      Object.assign(texture, { motionSockets: atlas.motions });
+      Object.assign(texture, { motionSockets: atlas.motions, contactGait: atlas.contactGait });
       if (atlas.walk?.length === WALK_FRAME_COUNT) {
-        Object.assign(texture, { walkCycle: createAtlasWalkCycle(fighter, atlas.walk, atlas.smoothWalk) });
+        Object.assign(texture, { walkCycle: createAtlasWalkCycle(fighter, atlas.walk, true) });
       }
     }
   }

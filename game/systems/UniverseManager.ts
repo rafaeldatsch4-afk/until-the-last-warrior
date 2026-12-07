@@ -81,7 +81,7 @@ export const UNIVERSES: UniverseInfo[] = [
     textColor: "#fde047",
     ambientHex: "#facc15",
     particleColor: 0xfef08a,
-    characterKeys: ["jotaro", "saitama"],
+    characterKeys: ["jotaro", "dio", "saitama"],
     bannerQuote: "Yare Yare Daze... Um único golpe basta!",
   },
   {

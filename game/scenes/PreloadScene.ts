@@ -1,3 +1,5 @@
+import dioCarryUrl from "../assets/powers/dio-world-carry.png?url";
+import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -43,6 +45,8 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.image("dio-road-roller", dioRollerUrl);
+    this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: 128, frameHeight: 112 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);

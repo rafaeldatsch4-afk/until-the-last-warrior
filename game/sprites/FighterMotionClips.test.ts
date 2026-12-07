@@ -161,7 +161,7 @@ test('generated auxiliary atlases include every new phase without changing sourc
     for (const key of launchKeys) assert.ok(atlas.frames[key], file + ': ' + key);
     const originalAnchors = { ...atlas.motions };
     if (original.motions.frames) originalAnchors.frames = Object.fromEntries(
-      Object.entries(atlas.motions.frames).filter(([key]) => !key.startsWith('launch-')));
+      Object.entries(atlas.motions.frames).filter(([key]) => !key.startsWith('launch-') || original.motions.frames[key]));
     else delete originalAnchors.frames;
     assert.deepEqual(originalAnchors, original.motions);
     const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj','goku'].includes(file.slice(0,-5));
