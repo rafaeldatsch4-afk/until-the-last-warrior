@@ -8,11 +8,14 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      strategies: "injectManifest",
+      srcDir: "game",
+      filename: "sw.ts",
       registerType: "prompt",
       injectRegister: false,
       includeAssets: ["icon-192-any.png", "icon-512-any.png"],
       manifest: false, // já temos public/manifest.json próprio, não deixe o plugin gerar outro
-      workbox: {
+      injectManifest: {
         globPatterns: ["**/*.{js,css,html,png,webp,jpg,jpeg,svg,mp3,ogg,wav}"],
         // Store/install screenshots are only read by the browser's install UI
         globIgnores: ["screenshots/**"],
