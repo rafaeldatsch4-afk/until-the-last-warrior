@@ -128,7 +128,7 @@ export class SpidermanFighter extends Fighter {
             webLine.destroy();
             // BAM! Uppercut or heavy punch
             bs.playFighterAnimation(attacker, transLevel, "punch");
-            bs.cameras.main.shake(200, 0.03);
+
             if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
             bs.createImpactEffect(target.x, target.y + 120, 0xff0000);
@@ -180,7 +180,6 @@ export class SpidermanFighter extends Fighter {
     const isIron = transLevel > 0;
 
     const beamColor = isIron ? 0xffd700 : 0xaa0000;
-    bs.cameras.main.flash(500, 255, 255, 255);
 
     // Dash through screen multiple times! INSTANT KILL MODE
     bs.playFighterAnimation(attacker, transLevel, "punch");
@@ -248,7 +247,7 @@ export class SpidermanFighter extends Fighter {
             !isPlayer,
             Math.floor((isIron ? 15 : 20) * bs.getDamageMultiplier(transLevel)),
           );
-          bs.cameras.main.shake(50, 0.02);
+
           performStrike();
         },
       });

@@ -103,18 +103,14 @@ export class NarutoFighter extends Fighter {
 
     let color = 0x3498db; // Blue Rasengan
     let scaleTarget = 15;
-    let attackName = "RASENGAN!";
 
     if (transLevel === 1) {
       scaleTarget = 25; // Oodama Rasengan (Bigger)
-      attackName = "OODAMA RASENGAN!";
     } else if (transLevel === 2) {
       color = 0xffaa00; // Tailed Beast Rasengan (Orange)
       scaleTarget = 30;
-      attackName = "TAILED BEAST RASENGAN!";
     }
 
-    bs.log(attackName);
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     // Create Rasengan in hand
@@ -142,8 +138,6 @@ export class NarutoFighter extends Fighter {
       })
       .setDepth(14);
     particles.startFollow(rasengan);
-
-    bs.cameras.main.shake(600, 0.02);
 
     // 1. Charge effect (standing still)
     bs.tweens.add({
@@ -195,8 +189,7 @@ export class NarutoFighter extends Fighter {
             }
 
             // 3. Impact!
-            bs.createScreenFlash(color, 500, 1);
-            bs.cameras.main.shake(1000, 0.1);
+
             if (bs.soundManager) bs.soundManager.playExplosion(true);
 
             // Explosion effect
@@ -208,25 +201,6 @@ export class NarutoFighter extends Fighter {
               .circle(target.x, target.y + 120, 5, 0xffffff)
               .setDepth(21)
               .setBlendMode(Phaser.BlendModes.ADD);
-
-            // Shockwave rings
-            for (let i = 0; i < 6; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 40, color)
-                .setStrokeStyle(12, color)
-                .setDepth(22)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 12 + i * 6,
-                alpha: { start: 1, end: 0 },
-                duration: 500 + i * 150,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
 
             bs.tweens.add({
               targets: [explosion, explosionCore],
@@ -289,19 +263,15 @@ export class NarutoFighter extends Fighter {
     const dmg = Math.floor(120 * bs.getDamageMultiplier(transLevel));
 
     let color = 0x3498db; // Blue/White
-    let attackName = "RASENSHURIKEN!";
     let scaleTarget = 1.5;
 
     if (transLevel === 1) {
-      attackName = "SENPOU: RASENSHURIKEN!";
       scaleTarget = 2.0;
     } else if (transLevel === 2) {
       color = 0xffaa00; // Orange/Yellow
-      attackName = "BIJUU RASENSHURIKEN!";
       scaleTarget = 2.5;
     }
 
-    bs.log(attackName);
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Raise hand
@@ -349,8 +319,6 @@ export class NarutoFighter extends Fighter {
       .setDepth(14);
     wind.startFollow(shuriken);
 
-    bs.cameras.main.shake(800, 0.03);
-
     // Spin and grow
     bs.tweens.add({
       targets: shuriken,
@@ -380,8 +348,7 @@ export class NarutoFighter extends Fighter {
             }
 
             // Massive explosion sphere
-            bs.createScreenFlash(color, 600, 1);
-            bs.cameras.main.shake(1200, 0.12);
+
             if (bs.soundManager) bs.soundManager.playExplosion(true);
 
             const explosion = bs.add
@@ -413,25 +380,6 @@ export class NarutoFighter extends Fighter {
                 duration: 300,
                 delay: i * 20,
                 onComplete: () => slash.destroy(),
-              });
-            }
-
-            // Shockwave rings
-            for (let i = 0; i < 6; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 40, color)
-                .setStrokeStyle(12, color)
-                .setDepth(23)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 12 + i * 6,
-                alpha: { start: 1, end: 0 },
-                duration: 500 + i * 150,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
               });
             }
 

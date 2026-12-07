@@ -1,7 +1,10 @@
 import { isOnlineMode } from "../types";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import Phaser from "phaser";
-import { MobileButtonInput, buttonsOverlap, safeButtonLayout, compactActionGrid, clampButton } from "../utils/MobileButtonInput";
+import { MobileButtonInput, buttonsOverlap, clampButton } from "../utils/MobileButtonInput";
+
+import { HUD_COLORS, HUD_KEYS, TOUCH_HUD_CHANGED, joystickScale, normalizeHudPoint, resolveTouchHud, touchHudBounds, loadLegacyTouchHud } from "../utils/TouchHudLayout";
+import type { HudKey, HudPositions } from "../utils/TouchHudLayout";
 
 import type BattleScene from "../scenes/BattleScene";
 
@@ -305,12 +308,34 @@ export class BattleInput {
     
     const cfg = this.scene.gameState.settings?.hudConfig;
     const opacity = Number.isFinite(cfg?.opacity) ? Phaser.Math.Clamp(cfg!.opacity, .1, 1) : .5;
-    const dpadScale = Number.isFinite(cfg?.dpadScale) ? Phaser.Math.Clamp(cfg!.dpadScale, .85, 1.35) : 1;
+    const dpadScale = joystickScale(cfg);
     const visible = ResponsiveUtils.getSafeBounds(this.scene);
-    const actionBounds = { ...visible, top: visible.top + 72 };
-    const grid = compactActionGrid(actionBounds, cfg?.buttonsPos, cfg?.buttonsScale);
+    const actionBounds = touchHudBounds(visible);
+    const legacy=cfg?.positions ? {} : loadLegacyTouchHud(localStorage);
+    const positions = resolveTouchHud(visible, cfg, legacy);
+    const oldJoy=cfg?.dpadPos;
+    const customJoy=Boolean(cfg?.positions ? cfg.positions.JOYSTICK : legacy.JOYSTICK ||
+      oldJoy && (oldJoy.x!==150 || oldJoy.y!==380));
+    const rebuild = () => {
+      if (this.isEditingHUD || !this.mobileControls.length) return;
+      this.destroyMobile();
+      this.createMobileControls();
+    };
+    this.listenMobile(this.scene.game.events, TOUCH_HUD_CHANGED, rebuild);
+    this.listenMobile(this.scene.scale, Phaser.Scale.Events.RESIZE, rebuild);
+    const camera = this.scene.cameras.main;
+    const hudOrigin=camera.getWorldPoint(0,0);
+    this.listenMobile(camera, Phaser.Cameras.Scene2D.Events.PRE_RENDER, () => {
+      const hud=this.scene.battleUI?.uiContainer;
+      if (!hud) return;
+      // Phaser has already applied shake to the camera matrix at this point.
+      // Keep the whole touch HUD fixed in screen space while the arena shakes.
+      camera.getWorldPoint(0,0,hudOrigin);
+      hud.setPosition(hudOrigin.x-camera.scrollX,hudOrigin.y-camera.scrollY)
+        .setScale(1/camera.zoomX,1/camera.zoomY);
+    });
 
-    const buttonLayouts: { group: Phaser.GameObjects.Container; radius: number; defaultX: number; defaultY: number; saved: unknown }[] = [];
+    const buttonLayouts: { key: HudKey; group: Phaser.GameObjects.Container; radius: number }[] = [];
     const finishPointer = (pointer: Phaser.Input.Pointer) => {
       this.mobileButtons.release(pointer.id, pointer.event?.type === "touchcancel");
       this.releaseJoystickFn?.(pointer);
@@ -325,26 +350,21 @@ export class BattleInput {
     this.mobileCleanup.push(() => document.removeEventListener("visibilitychange", visibility));
 
     const createBtn = (
-      defaultX: number,
-      defaultY: number,
-      text: string,
-      color: number,
-      radius: number,
+      text: HudKey,
       onDown: () => void,
       onUp?: () => void,
     ) => {
-      let saved: unknown;
-      try { saved = JSON.parse(localStorage.getItem(`hudPos_${text}`) || "null"); } catch {}
-      const x = defaultX;
-      const y = defaultY;
+      const {x,y,radius}=positions[text];
+      const color=HUD_COLORS[text];
       // Modern Glassy Button Setup
       const btnGroup = this.scene.add
         .container(x, y)
+        .setName("touch-" + text)
         .setScrollFactor(0)
         .setDepth(100);
 
       const outerBtn = this.scene.add
-        .circle(0, 0, radius, color, opacity)
+        .circle(0, 0, radius - 1.5, color, opacity)
         .setStrokeStyle(3, 0xffffff, 0.5);
       const innerBtn = this.scene.add.circle(0, 0, radius * 0.85, 0x000000, Math.min(1, opacity * 1.5));
 
@@ -365,7 +385,7 @@ export class BattleInput {
         this.scene.battleUI?.uiContainer.add(btnGroup);
       }
 
-      buttonLayouts.push({ group: btnGroup, radius, defaultX, defaultY, saved });
+      buttonLayouts.push({ key:text, group:btnGroup, radius });
       let isPressed = false;
 
       const press = () => {
@@ -406,22 +426,26 @@ export class BattleInput {
       this.scene.input.setDraggable(btnGroup, false);
       this.mobileButtons.register(text, press, release);
       let dragStart = { x, y };
-      btnGroup.on('dragstart', () => { dragStart = { x: btnGroup.x, y: btnGroup.y }; });
-
-      btnGroup.on('drag', (pointer: Phaser.Input.Pointer, dragX: number, dragY: number) => {
-        if (!this.isEditingHUD) return;
-        const point = clampButton({ x: dragX, y: dragY }, radius, actionBounds);
-        btnGroup.setPosition(point.x, point.y);
+      let dragOffset = {x:0,y:0};
+      btnGroup.on("dragstart", (pointer:Phaser.Input.Pointer) => {
+        dragStart = {x:btnGroup.x,y:btnGroup.y};
+        const loc=getLocalPnt(pointer);
+        dragOffset={x:btnGroup.x-loc.x,y:btnGroup.y-loc.y};
       });
-      
-      btnGroup.on('dragend', () => {
+      btnGroup.on("drag", (pointer:Phaser.Input.Pointer) => {
         if (!this.isEditingHUD) return;
-        const candidate = { x: btnGroup.x, y: btnGroup.y, radius };
-        if (buttonsOverlap(candidate, { x: defaultJoyX, y: defaultJoyY, radius: joyRadius }) ||
-            buttonLayouts.some(other => other.group !== btnGroup && buttonsOverlap(candidate, { x: other.group.x, y: other.group.y, radius: other.radius }))) {
-          btnGroup.setPosition(dragStart.x, dragStart.y);
+        const loc=getLocalPnt(pointer);
+        const point=clampButton({x:loc.x+dragOffset.x,y:loc.y+dragOffset.y},radius,actionBounds);
+        btnGroup.setPosition(point.x,point.y);
+      });
+      btnGroup.on("dragend", () => {
+        if (!this.isEditingHUD) return;
+        const candidate={x:btnGroup.x,y:btnGroup.y,radius};
+        if (buttonsOverlap(candidate,{x:defaultJoyX,y:defaultJoyY,radius:joyRadius}) ||
+            buttonLayouts.some(other=>other.group!==btnGroup &&
+              buttonsOverlap(candidate,{x:other.group.x,y:other.group.y,radius:other.radius}))) {
+          btnGroup.setPosition(dragStart.x,dragStart.y);
         }
-        localStorage.setItem(`hudPos_${text}`, JSON.stringify({ x: btnGroup.x, y: btnGroup.y }));
       });
 
       btnGroup.on("pointerdown", (pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
@@ -448,35 +472,20 @@ export class BattleInput {
     const maxJoyY = visible.bottom - joyRadius - safeMargin;
     const minJoyY = Math.min(maxJoyY, Math.max(visible.centerY + 24, visible.bottom - 200));
 
-    let defaultJoyX = minJoyX + 10;
-    let defaultJoyY = maxJoyY;
-
-    // Check localStorage for saved joystick position, strictly clamped to safe screen bounds
-    const savedJoy = localStorage.getItem(`hudPos_JOYSTICK`);
-    if (savedJoy) {
-      try {
-        const parsed = JSON.parse(savedJoy);
-        if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) {
-          defaultJoyX = Phaser.Math.Clamp(parsed.x, minJoyX, maxJoyX);
-          defaultJoyY = Phaser.Math.Clamp(parsed.y, minJoyY, maxJoyY);
-        }
-      } catch (e) {}
-    } else if (cfg?.dpadPos && Number.isFinite(cfg.dpadPos.x) && Number.isFinite(cfg.dpadPos.y) &&
-      (cfg.dpadPos.x !== 150 || cfg.dpadPos.y !== 380)) {
-      defaultJoyX = Phaser.Math.Clamp(cfg.dpadPos.x, minJoyX, maxJoyX);
-      defaultJoyY = Phaser.Math.Clamp(cfg.dpadPos.y, minJoyY, maxJoyY);
-    }
+    let defaultJoyX=positions.JOYSTICK.x;
+    let defaultJoyY=positions.JOYSTICK.y;
 
     let joyRootX = defaultJoyX;
     let joyRootY = defaultJoyY;
 
     const joyContainer = this.scene.add
       .container(joyRootX, joyRootY)
+      .setName("touch-JOYSTICK")
       .setScrollFactor(0)
       .setDepth(100);
 
     const joyBase = this.scene.add
-      .circle(0, 0, joyRadius, 0x071026, 0.45)
+      .circle(0, 0, joyRadius - 1.25, 0x071026, 0.45)
       .setStrokeStyle(2.5, 0x38bdf8, 0.5);
 
     const joyBaseInner = this.scene.add
@@ -503,10 +512,16 @@ export class BattleInput {
       return dx * dx + dy * dy <= c.radius * c.radius;
     };
 
-    joyContainer.on("drag", (pointer: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+    let joyOffset={x:0,y:0};
+    joyContainer.on("dragstart", (pointer:Phaser.Input.Pointer) => {
+      const loc=getLocalPnt(pointer);
+      joyOffset={x:joyContainer.x-loc.x,y:joyContainer.y-loc.y};
+    });
+    joyContainer.on("drag", (pointer: Phaser.Input.Pointer) => {
       if (!this.isEditingHUD) return;
-      joyContainer.x = Phaser.Math.Clamp(dragX, minJoyX, maxJoyX);
-      joyContainer.y = Phaser.Math.Clamp(dragY, minJoyY, maxJoyY);
+      const loc=getLocalPnt(pointer);
+      const p=clampButton({x:loc.x+joyOffset.x,y:loc.y+joyOffset.y},joyRadius,actionBounds);
+      joyContainer.setPosition(p.x,p.y);
     });
 
     joyContainer.on("dragend", () => {
@@ -518,7 +533,6 @@ export class BattleInput {
       }
       defaultJoyX = joyRootX = joyContainer.x;
       defaultJoyY = joyRootY = joyContainer.y;
-      localStorage.setItem(`hudPos_JOYSTICK`, JSON.stringify({ x: joyContainer.x, y: joyContainer.y }));
     });
 
     this.enableJoyDragFn = (enable: boolean) => {
@@ -597,9 +611,11 @@ export class BattleInput {
       const loc = getLocalPnt(pointer);
 
       // Move zone: left 50% of the screen and below 35% height
-      const inMoveZone = (loc.x < gw * 0.5 && loc.y > gh * 0.35);
+      const inMoveZone = !customJoy && loc.x < gw * .5 && loc.y > gh * .35;
       const distToDefault = Phaser.Math.Distance.Between(loc.x, loc.y, defaultJoyX, defaultJoyY);
-      const isNearJoy = distToDefault <= joyRadius * 1.5;
+      // The customized stick has a fixed home. Only its painted disk can
+      // start movement; a neighboring finger must not own it from the gap.
+      const isNearJoy = distToDefault <= joyRadius * (customJoy ? 1 : 1.5);
 
       if (inMoveZone || isNearJoy) {
         if (this.mobileJoystickPointerId === null) {
@@ -641,40 +657,28 @@ export class BattleInput {
     });
     // --- End Virtual Joystick ---
 
-    // Right side (Attacks)
-    // Keep attacks grouped near the bottom right, away from the fighters.
-    const { x: gridBaseX, y: gridBaseY, column: COL_GAP, row: ROW_GAP, primary, secondary } = grid;
-
     // ATK (Center)
-    createBtn(gridBaseX, gridBaseY, "ATK", 0xe74c3c, primary, () => {
+    createBtn("ATK", () => {
       this.mobileP1Attack = true;
       this.scene.p1AttackBuffer = this.scene.BUFFER_MS;
     });
 
     // KI BLAST (Top)
-    createBtn(gridBaseX - COL_GAP, gridBaseY - ROW_GAP, "KI", 0x00ffff, secondary, () => {
+    createBtn("KI", () => {
       this.mobileP1KiBlast = true;
       this.scene.p1KiBlastBuffer = this.scene.BUFFER_MS;
     });
 
     // DEF (Left)
     createBtn(
-      gridBaseX - COL_GAP * 2,
-      gridBaseY,
       "DEF",
-      0x3498db,
-      secondary,
       () => { this.mobileP1Defend = true; },
       () => { this.mobileP1Defend = false; },
     );
 
     // DASH (Bottom)
     createBtn(
-      gridBaseX - COL_GAP * 2,
-      gridBaseY - ROW_GAP,
       "DSH",
-      0xff9900,
-      secondary,
       () => { 
         const isLeft = this.checkActionDown("left", true);
         const isRight = this.checkActionDown("right", true);
@@ -688,22 +692,14 @@ export class BattleInput {
 
     // CHG (Right)
     createBtn(
-      gridBaseX - COL_GAP,
-      gridBaseY,
       "CHG",
-      0x2ecc71,
-      secondary,
       () => { this.mobileP1Charge = true; },
       () => { this.mobileP1Charge = false; },
     );
 
     // SPC (Special - Top Right)
     createBtn(
-      gridBaseX,
-      gridBaseY - ROW_GAP,
       "SPC",
-      0xf1c40f,
-      secondary,
       () => { this.mobileP1Special = true; },
       () => { this.mobileP1Special = false; this.mobileP1SpecialJustUp = true; },
     );
@@ -711,26 +707,11 @@ export class BattleInput {
     // TRN (Transform - Above Joystick)
     const localData = this.scene.localPlayerIndex === 1 ? this.scene.playerData : this.scene.enemyData;
     if (localData.transformAvailable) {
-      const transformRadius = Math.round(26 * dpadScale);
-      const transform = clampButton({ x: defaultJoyX,
-        y: defaultJoyY - joyRadius - transformRadius - 14 }, transformRadius, actionBounds);
-      const joyTarget = { x: defaultJoyX, y: defaultJoyY, radius: joyRadius };
-      if (buttonsOverlap({ ...transform, radius: transformRadius }, joyTarget)) {
-        transform.x = defaultJoyX + joyRadius + transformRadius + 8;
-      }
-      this.scene.trnBtnGroup = createBtn(transform.x, transform.y, "TRN", 0x9b59b6, transformRadius, () => {
+      this.scene.trnBtnGroup = createBtn("TRN", () => {
         this.mobileP1Transform = true;
         this.scene.p1TransformBuffer = this.scene.BUFFER_MS;
       });
     }
-
-    const positions = safeButtonLayout(
-      buttonLayouts.map(b => ({ x: b.defaultX, y: b.defaultY, radius: b.radius })),
-      buttonLayouts.map(b => b.saved),
-      actionBounds,
-      [{ x: defaultJoyX, y: defaultJoyY, radius: joyRadius }],
-    );
-    buttonLayouts.forEach((b, i) => b.group.setPosition(positions[i].x, positions[i].y));
 
     // --- Top Mobile Buttons (Pause, HUD Edit, HUD Visibility) ---
     const bounds = ResponsiveUtils.getSafeBounds(this.scene);
@@ -873,11 +854,24 @@ export class BattleInput {
           this.scene.battleUI.setHudEditMode(isEditing);
         }
         if (this.editHudTextObj) this.editHudTextObj.setVisible(isEditing);
+        if (!isEditing) {
+          const saved:HudPositions={};
+          for (const k of HUD_KEYS) {
+            const record=buttonLayouts.find(b=>b.key===k);
+            const point=k==="JOYSTICK" ? joyContainer : record?.group ?? positions[k];
+            saved[k]=normalizeHudPoint(point,positions[k].radius,actionBounds);
+          }
+          const settings=this.scene.gameState.settings ??= {};
+          settings.hudConfig={...settings.hudConfig,positions:saved};
+          window.UTLW.save();
+          this.scene.time.delayedCall(0, rebuild);
+        }
+
       }
     );
 
     // 3. Toggle HUD Button (Right of center - Tela Livre)
-    let hudVisible = true;
+    let hudVisible = this.scene.battleUI?.p1HudContainer?.visible ?? true;
     const toggleBtnObj = createTopBtn(
       topCenterX + btnSpacing,
       topBtnY,
@@ -895,6 +889,9 @@ export class BattleInput {
         }
       }
     );
+
+    toggleBtnObj.setActive(!hudVisible);
+    toggleBtnObj.setLabel(hudVisible ? "👁 HUD" : "🚫 HUD");
 
     // Below the health/Ki/posture bars so the hint never covers them
     this.editHudTextObj = this.scene.add.text(topCenterX, bounds.centerY - 70, "MODO DE EDIÇÃO DO HUD\nArraste os botões para reposicionar\nToque em HUD para salvar", {
@@ -918,7 +915,13 @@ export class BattleInput {
 
   public destroy() {
     this.localP2Cleanup.splice(0).forEach(cleanup => cleanup());
+    this.destroyMobile();
+  }
+
+  private destroyMobile() {
     if (this.mobileCleanup.length) this.resetMobile();
+    this.isEditingHUD=false;
+    this.scene.trnBtnGroup=undefined;
     this.mobileCleanup.splice(0).forEach(cleanup => cleanup());
     if (this.mobileControls && this.mobileControls.length > 0) {
       this.mobileControls.forEach((ctrl) => {

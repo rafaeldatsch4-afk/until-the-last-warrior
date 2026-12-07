@@ -1,4 +1,5 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
+import { drawPowerBeam } from "./vfx/PowerArt";
+import { getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { SpecialEffects } from "./vfx/SpecialEffects";
 import Phaser from "phaser";
 import { triggerVibration } from "../utils/haptics";
@@ -19,7 +20,6 @@ export class BattleEffects {
   public readonly specials: SpecialEffects;
 
   // Object Pools
-  private flashPool!: Phaser.GameObjects.Group;
   private circlePool!: Phaser.GameObjects.Group;
   private rectPool!: Phaser.GameObjects.Group;
   private textPool!: Phaser.GameObjects.Group;
@@ -28,6 +28,7 @@ export class BattleEffects {
   // Active particle emitters registry for clean teardown
   private activeEmitters: Set<Phaser.GameObjects.Particles.ParticleEmitter> = new Set();
   private activeTweens: Set<Phaser.Tweens.Tween> = new Set();
+  private activeBeams = new Set<() => void>();
 
   constructor(scene: BattleScene) {
     this.scene = scene;
@@ -39,12 +40,6 @@ export class BattleEffects {
    * Inicializa as pools de GameObjects do Phaser
    */
   private initPools() {
-    this.flashPool = this.scene.add.group({
-      classType: Phaser.GameObjects.Rectangle,
-      maxSize: 6,
-      runChildUpdate: false,
-    });
-
     this.circlePool = this.scene.add.group({
       classType: Phaser.GameObjects.Arc,
       maxSize: 64,
@@ -73,26 +68,6 @@ export class BattleEffects {
   // ==========================================
   // POOL BORROW & RECYCLE HELPERS
   // ==========================================
-
-  private borrowFlash(x: number, y: number, width: number, height: number, color: number, alpha: number = 0.8): Phaser.GameObjects.Rectangle {
-    let flash = this.flashPool.getFirstDead(false) as Phaser.GameObjects.Rectangle | null;
-    if (!flash) {
-      flash = this.scene.add.rectangle(x, y, width, height, color);
-      this.flashPool.add(flash);
-    }
-    this.scene.tweens.killTweensOf(flash);
-    const safeAlpha = Math.min(alpha, 0.6);
-    flash.setPosition(x, y)
-      .setSize(width, height)
-      .setFillStyle(color)
-      .setAlpha(safeAlpha)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(30)
-      .setScrollFactor(0)
-      .setActive(true)
-      .setVisible(true);
-    return flash;
-  }
 
   public borrowCircle(x: number, y: number, radius: number, fillColor?: number, fillAlpha?: number): Phaser.GameObjects.Arc {
     let circle = this.circlePool.getFirstDead(false) as Phaser.GameObjects.Arc | null;
@@ -204,39 +179,6 @@ export class BattleEffects {
   // SCREEN FLASH EFFECT
   // ==========================================
 
-  public createScreenFlash(color: number, duration: number, alpha: number = 0.8) {
-    if (!this.scene.scene.isActive()) return;
-
-    const safeDuration = Math.min(duration, 250);
-    const safeAlpha = Math.min(alpha, 0.55);
-    const flash = this.borrowFlash(480, 270, 960, 540, color, safeAlpha);
-    
-    // Safety auto-hide fallback
-    const hideFlash = () => {
-      try {
-        if (flash && flash.active) {
-          flash.setAlpha(0).setVisible(false).setActive(false);
-          this.flashPool.killAndHide(flash);
-        }
-      } catch (e) {}
-    };
-
-    const safetyTimer = this.scene.time.delayedCall(safeDuration + 80, hideFlash);
-
-    this.runManagedTween({
-      targets: flash,
-      alpha: 0,
-      duration: safeDuration,
-      ease: "Power2",
-      onComplete: () => {
-        try {
-          if (safetyTimer) safetyTimer.remove();
-        } catch (e) {}
-        hideFlash();
-      },
-    });
-  }
-
   // ==========================================
   // FLOATING DAMAGE & HIT TEXTS
   // ==========================================
@@ -333,10 +275,9 @@ export class BattleEffects {
     const isClash = type === "clash";
     const isMelee = type === "melee";
 
-    if (!isBlock && typeof window !== "undefined") {
+    if (!isBlock && !isBeam && !isSuperMode && typeof window !== "undefined") {
       let intensity = "medium";
-      if (isClash || isSuperMode) intensity = "heavy";
-      else if (isBeam) intensity = "heavy";
+      if (isClash) intensity = "heavy";
       else {
         if (damage >= 25) intensity = "heavy";
         else if (damage >= 10) intensity = "medium";
@@ -561,8 +502,8 @@ export class BattleEffects {
         onComplete: () => this.circlePool.killAndHide(ring),
       });
     }
-    if (this.scene.battleCamera && (isClash || isSuperMode || isBeam || isBlock)) {
-      this.scene.battleCamera.shake(isClash || isSuperMode ? 150 : 95, isClash || isSuperMode ? .015 : .009);
+    if (this.scene.battleCamera && (isClash || isBlock)) {
+      this.scene.battleCamera.shake(isClash ? 150 : 95, isClash ? .015 : .009);
     }
   }
 
@@ -580,204 +521,79 @@ export class BattleEffects {
   // SPECIAL BEAM ATTACK
   // ==========================================
 
-  public specialBeam(
-    isP: boolean,
-    isS: boolean,
-    col: number,
-    hasInner: boolean,
-    vibrate: boolean,
-    type: string
-  ) {
-    const attacker = isP ? this.scene.player : this.scene.enemy;
-    const target = isP ? this.scene.enemy : this.scene.player;
-    const transLevel = isP
-      ? this.scene.playerTransformLevel
-      : this.scene.enemyTransformLevel;
-
-    if (!attacker || !target || !attacker.active || !target.active) {
-      this.scene.setActionState(isP, false);
+  public playDrawnBeam(options: {
+    isPlayer: boolean; isSuper?: boolean; fighter: string; color: number;
+    damage: number; halfHeight: number; extend: number;
+    hold?: number; fade?: number; reach?: number; vibrate?: boolean; onCleanup?: () => void;
+  }) {
+    const {isPlayer, fighter, color, damage, halfHeight, extend, vibrate} = options;
+    const attacker = isPlayer ? this.scene.player : this.scene.enemy;
+    const target = isPlayer ? this.scene.enemy : this.scene.player;
+    if (!this.scene.scene.isActive() || !attacker?.active || !target?.active) {
+      if (this.scene.scene.isActive()) this.scene.onSpecialComplete(isPlayer);
       return;
     }
-
-    const baseDmg = isS ? 60 : 35;
-    const dmg = Math.floor(baseDmg * this.scene.getDamageMultiplier(transLevel));
-    const size = isS ? 3.5 : 2.0;
-
-    const hand = this.scene.getHandPosition(isP);
-    const endX = target.x;
-    const distance = Math.abs(endX - hand.x) + 50;
-
-    if (this.scene.battleUI) {
-      this.scene.battleUI.showLog(isS ? "SUPER ATTACK!" : type.toUpperCase() + "!");
-    }
-    if (this.scene.soundManager) this.scene.soundManager.playBeamCharge();
-
-    // Charge Circles from Pool
-    const chargeCore = this.borrowCircle(hand.x, hand.y, 2, 0xffffff);
-    chargeCore.setDepth(16);
-
-    const chargeGlow = this.borrowCircle(hand.x, hand.y, 5, col);
-    chargeGlow.setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
-
-    if (this.scene.battleCamera) this.scene.battleCamera.shake(400, 0.01);
-    if (vibrate) triggerVibration("beam_charge");
-
-    // Gathering particles
-    let gatherParticles: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
-    try {
-      gatherParticles = this.scene.add.particles(0, 0, "particle", {
-        x: hand.x,
-        y: hand.y,
-        speed: { min: -150, max: 150 },
-        scale: { start: 0.8, end: 0 },
-        blendMode: "ADD",
-        lifespan: 300,
-        tint: col,
-        gravityY: 0,
-      }).setDepth(14);
-      this.activeEmitters.add(gatherParticles);
-    } catch (e) {}
-
+    const hand = getPowerOrigin(attacker, fighter, !!options.isSuper);
+    const dir = getAttackDirection(attacker);
+    const impactX = target.x;
+    const distance = Math.max(24, dir * (impactX - hand.x)) + (options.reach ?? 50);
+    const low = !!this.scene.gameState?.settings?.lowPerformanceMode;
+    const started = this.scene.time.now;
+    const ink = this.scene.add.graphics().setName("power-beam:" + fighter).setDepth(12);
+    const progress = {length:0, opacity:1};
+    const draw = () => {
+      if (!ink.active || !this.scene.scene.isActive()) return;
+      drawPowerBeam(ink, {...hand, length:progress.length, halfHeight,
+        direction:dir, age:this.scene.time.now-started, opacity:progress.opacity,
+        color, low, fighter, super:!!options.isSuper});
+    };
+    this.scene.soundManager?.playBeamFire();
+    if (vibrate) triggerVibration("beam_fire");
+    // Draw on postupdate so the current animation frame and the beam advance together.
+    this.scene.events.on(Phaser.Scenes.Events.POST_UPDATE, draw);
+    const cleanup = () => {
+      this.scene.events.off(Phaser.Scenes.Events.POST_UPDATE, draw);
+      this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.activeBeams.delete(cleanup);
+      if (ink.active) ink.destroy();
+      options.onCleanup?.();
+    };
+    this.activeBeams.add(cleanup);
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
     this.runManagedTween({
-      targets: [chargeCore, chargeGlow],
-      scale: 12 * size,
-      alpha: { start: 1, end: 0.8 },
-      duration: 400,
-      yoyo: true,
-      repeat: 0,
+      targets:progress, length:distance, duration:extend, ease:"Cubic.easeOut",
       onComplete: () => {
-        if (!this.scene.scene.isActive()) return;
-        if (this.scene.soundManager) this.scene.soundManager.playBeamFire();
-
-        this.circlePool.killAndHide(chargeCore);
-        this.circlePool.killAndHide(chargeGlow);
-
-        if (gatherParticles) {
-          this.activeEmitters.delete(gatherParticles);
-          try { gatherParticles.destroy(); } catch (e) {}
-        }
-
-        this.createScreenFlash(col, 200, 0.6);
-        if (this.scene.battleCamera) this.scene.battleCamera.shake(300, 0.03);
-        if (vibrate) triggerVibration("beam_fire");
-
-        // Pooled Beam Segments
-        const originX = 0;
-
-        // Outer Glow
-        const beamOuter = this.borrowRect(hand.x, hand.y, 0, 40 * size, col, 0.6);
-        beamOuter.setOrigin(originX, 0.5).setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
-
-        // Main Beam
-        const beamMain = this.borrowRect(hand.x, hand.y, 0, 24 * size, col, 0.9);
-        beamMain.setOrigin(originX, 0.5).setDepth(5).setBlendMode(Phaser.BlendModes.ADD);
-
-        // Inner Core
-        const beamCore = this.borrowRect(hand.x, hand.y, 0, 12 * size, 0xffffff, 1);
-        beamCore.setOrigin(originX, 0.5).setDepth(6);
-
-        beamOuter.scaleX = getAttackDirection(attacker);
-        beamMain.scaleX = getAttackDirection(attacker);
-        beamCore.scaleX = getAttackDirection(attacker);
-
-        // Beam Head Circles from Pool
-        const beamHeadGlow = this.borrowCircle(hand.x, hand.y, 30 * size, col, 0.8);
-        beamHeadGlow.setDepth(5).setBlendMode(Phaser.BlendModes.ADD);
-
-        const beamHead = this.borrowCircle(hand.x, hand.y, 15 * size, 0xffffff, 1);
-        beamHead.setDepth(6);
-
-        // Particle Emitter for Beam Tip
-        let particles: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
-        try {
-          particles = this.scene.add.particles(0, 0, "particle", {
-            speed: { min: 50, max: 200 },
-            angle: { min: getAttackDirection(attacker) > 0 ? 160 : -20, max: getAttackDirection(attacker) > 0 ? 200 : 20 },
-            scale: { start: 0.8 * size, end: 0 },
-            blendMode: "ADD",
-            lifespan: 300,
-            tint: col,
-          }).setDepth(7);
-          this.activeEmitters.add(particles);
-        } catch (e) {}
-
-        // Animation Tween
+        if (!this.scene.scene.isActive() || this.scene.isBattleOver || !target.active) {
+        cleanup();
+        return;
+      }
+        const intercepted = this.scene.takeRangedDamage(!isPlayer, damage);
+        if (!intercepted) this.createImpactEffect(impactX, hand.y, color, "beam", damage);
         this.runManagedTween({
-          targets: [beamOuter, beamMain, beamCore],
-          width: distance,
-          duration: type === "masenko" ? 100 : 200,
-          ease: "Power2",
-          onUpdate: () => {
-            if (!this.scene.scene.isActive()) return;
-
-            const shakeAmt = vibrate ? 6 : 2;
-            const jitterY = Phaser.Math.Between(-shakeAmt, shakeAmt);
-
-            beamOuter.setPosition(hand.x, hand.y + jitterY);
-            beamMain.setPosition(hand.x, hand.y + jitterY);
-            beamCore.setPosition(hand.x, hand.y + jitterY / 2);
-
-            const tipX = hand.x + getAttackDirection(attacker) * beamMain.width;
-            beamHeadGlow.setPosition(tipX, hand.y + jitterY);
-            beamHead.setPosition(tipX, hand.y + jitterY);
-
-            if (particles) {
-              particles.setPosition(tipX, hand.y + jitterY);
-            }
-          },
+          targets:progress, opacity:0, duration:intercepted ? 75 : options.fade ?? 280,
+          delay:intercepted ? 0 : options.hold ?? 0, ease:"Quad.easeIn",
           onComplete: () => {
-            if (!this.scene.scene.isActive()) return;
-
-            const intercepted = this.scene.takeRangedDamage(!isP, dmg);
-            if (!intercepted) this.createImpactEffect(endX, hand.y, col, "beam");
-            if (particles) {
-              try {
-                if (particles.stop) particles.stop();
-              } catch (e) {}
-            }
-
-            // Shockwave rings at impact
-            for (let i = 0; !intercepted && i < 3; i++) {
-              const ring = this.borrowCircle(endX, hand.y, 20);
-              ring.isFilled = false;
-              ring.setStrokeStyle(4 + size * 2, col);
-              ring.setDepth(20);
-              ring.setAlpha(0);
-              ring.setBlendMode(Phaser.BlendModes.ADD);
-
-              this.runManagedTween({
-                targets: ring,
-                scale: 4 + i * 1.5 + size,
-                alpha: { start: 1, end: 0 },
-                duration: 200 + i * 50,
-                ease: "Cubic.easeOut",
-                onComplete: () => this.circlePool.killAndHide(ring),
-              });
-            }
-
-            // Fade Out & return to pool
-            this.runManagedTween({
-              targets: [beamOuter, beamMain, beamCore, beamHead, beamHeadGlow],
-              alpha: 0,
-              scaleY: 0,
-              duration: intercepted ? 75 : 300,
-              onComplete: () => {
-                this.rectPool.killAndHide(beamOuter);
-                this.rectPool.killAndHide(beamMain);
-                this.rectPool.killAndHide(beamCore);
-                this.circlePool.killAndHide(beamHead);
-                this.circlePool.killAndHide(beamHeadGlow);
-
-                if (particles) {
-                  this.activeEmitters.delete(particles);
-                  try { particles.destroy(); } catch (e) {}
-                }
-                this.scene.onSpecialComplete(isP);
-              },
-            });
+            cleanup();
+            if (this.scene.scene.isActive()) this.scene.onSpecialComplete(isPlayer);
           },
         });
       },
+    });
+  }
+
+  public specialBeam(
+    isPlayer:boolean, isSuper:boolean, color:number, _hasInner:boolean,
+    vibrate:boolean, type:string,
+  ) {
+    const level = isPlayer ? this.scene.playerTransformLevel : this.scene.enemyTransformLevel;
+    const data = isPlayer ? this.scene.playerData : this.scene.enemyData;
+    const fighter = data.key === "custom_999"
+      ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey || data.key
+      : data.key;
+    const damage = Math.floor((isSuper ? 60 : 35) * this.scene.getDamageMultiplier(level));
+    this.playDrawnBeam({
+      isPlayer, isSuper, fighter, color, vibrate, damage, halfHeight:isSuper ? 37 : 24,
+      extend:type === "masenko" ? 100 : 200, fade:300,
     });
   }
 
@@ -1509,6 +1325,7 @@ export class BattleEffects {
       } catch (e) {}
     });
     this.activeTweens.clear();
+    for (const cleanup of this.activeBeams) cleanup();
 
     // Destroy/clear active particle emitters
     this.activeEmitters.forEach((em) => {
@@ -1519,7 +1336,7 @@ export class BattleEffects {
     this.activeEmitters.clear();
 
     // Hide & deactivate all pooled items
-    const pools = [this.flashPool, this.circlePool, this.rectPool, this.textPool, this.graphicsPool];
+    const pools = [this.circlePool, this.rectPool, this.textPool, this.graphicsPool];
     pools.forEach((pool) => {
       if (pool) {
         pool.getChildren().forEach((child) => {
@@ -1539,9 +1356,6 @@ export class BattleEffects {
     this.clearAll();
     this.specials.destroy();
 
-    if (this.flashPool) {
-      try { this.flashPool.destroy(true); } catch (e) {}
-    }
     if (this.circlePool) {
       try { this.circlePool.destroy(true); } catch (e) {}
     }

@@ -91,7 +91,6 @@ export class ThukunaFighter extends Fighter {
     // specialCleave
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("CLEAVE!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     // Create invisible slash effect
@@ -128,8 +127,6 @@ export class ThukunaFighter extends Fighter {
     slash2.moveTo(target.x + 60, target.y - 60);
     slash2.lineTo(target.x - 60, target.y + 120);
     slash2.strokePath();
-
-    bs.cameras.main.shake(200, 0.02);
 
     bs.tweens.add({
       targets: [slash1, slash2, slashGlow1, slashGlow2],
@@ -198,220 +195,179 @@ export class ThukunaFighter extends Fighter {
     // specialMalevolentShrine
     const dmg = Math.floor(140 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("CASTELO MANIVOLENTE!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    // Screen goes dark red
-    const darkOverlay = bs.add
-      .rectangle(
-        bs.cameras.main.width / 2,
-        bs.cameras.main.height / 2,
-        bs.cameras.main.width,
-        bs.cameras.main.height,
-        0x5a0000,
-        0,
-      )
-      .setDepth(8);
+    bs.time.delayedCall(500, () => {
+      if (!bs.scene.isActive()) return;
 
-    bs.tweens.add({
-      targets: darkOverlay,
-      fillAlpha: 0.8,
-      duration: 500,
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
+      // Shrine visual (Demonic Temple)
+      const shrine = bs.add.graphics().setDepth(9);
+      const sx = attacker.x;
+      const sy = attacker.y - 40;
 
-        // Shrine visual (Demonic Temple)
-        const shrine = bs.add.graphics().setDepth(9);
-        const sx = attacker.x;
-        const sy = attacker.y - 40;
+      // Base/Platform
+      shrine.fillStyle(0x1a1a1a, 1);
+      shrine.fillRect(sx - 100, sy, 200, 40);
+      shrine.fillRect(sx - 80, sy - 20, 160, 20);
 
-        // Base/Platform
-        shrine.fillStyle(0x1a1a1a, 1);
-        shrine.fillRect(sx - 100, sy, 200, 40);
-        shrine.fillRect(sx - 80, sy - 20, 160, 20);
+      // Pillars
+      shrine.fillStyle(0x2a0000, 1);
+      shrine.fillRect(sx - 60, sy - 120, 20, 100);
+      shrine.fillRect(sx + 40, sy - 120, 20, 100);
 
-        // Pillars
-        shrine.fillStyle(0x2a0000, 1);
-        shrine.fillRect(sx - 60, sy - 120, 20, 100);
-        shrine.fillRect(sx + 40, sy - 120, 20, 100);
+      // Roof tiers (Pagoda style)
+      shrine.fillStyle(0x0f0f0f, 1);
+      shrine.beginPath();
+      shrine.moveTo(sx - 90, sy - 120);
+      shrine.lineTo(sx + 90, sy - 120);
+      shrine.lineTo(sx + 70, sy - 150);
+      shrine.lineTo(sx - 70, sy - 150);
+      shrine.closePath();
+      shrine.fillPath();
 
-        // Roof tiers (Pagoda style)
-        shrine.fillStyle(0x0f0f0f, 1);
-        shrine.beginPath();
-        shrine.moveTo(sx - 90, sy - 120);
-        shrine.lineTo(sx + 90, sy - 120);
-        shrine.lineTo(sx + 70, sy - 150);
-        shrine.lineTo(sx - 70, sy - 150);
-        shrine.closePath();
-        shrine.fillPath();
+      shrine.beginPath();
+      shrine.moveTo(sx - 60, sy - 150);
+      shrine.lineTo(sx + 60, sy - 150);
+      shrine.lineTo(sx + 40, sy - 190);
+      shrine.lineTo(sx - 40, sy - 190);
+      shrine.closePath();
+      shrine.fillPath();
 
-        shrine.beginPath();
-        shrine.moveTo(sx - 60, sy - 150);
-        shrine.lineTo(sx + 60, sy - 150);
-        shrine.lineTo(sx + 40, sy - 190);
-        shrine.lineTo(sx - 40, sy - 190);
-        shrine.closePath();
-        shrine.fillPath();
+      // Center Core / Mouth
+      shrine.fillStyle(0x000000, 1);
+      shrine.fillRect(sx - 30, sy - 100, 60, 80);
+      shrine.fillStyle(0x8b0000, 1);
+      shrine.fillCircle(sx, sy - 60, 15); // Glowing eye/core
 
-        // Center Core / Mouth
-        shrine.fillStyle(0x000000, 1);
-        shrine.fillRect(sx - 30, sy - 100, 60, 80);
-        shrine.fillStyle(0x8b0000, 1);
-        shrine.fillCircle(sx, sy - 60, 15); // Glowing eye/core
+      // Skulls/Bones scattered
+      shrine.fillStyle(0xdddddd, 1);
+      for (let k = 0; k < 8; k++) {
+        shrine.fillCircle(
+          sx + Phaser.Math.Between(-80, 80),
+          sy + Phaser.Math.Between(0, 30),
+          Phaser.Math.Between(3, 6),
+        );
+      }
 
-        // Skulls/Bones scattered
-        shrine.fillStyle(0xdddddd, 1);
-        for (let k = 0; k < 8; k++) {
-          shrine.fillCircle(
-            sx + Phaser.Math.Between(-80, 80),
-            sy + Phaser.Math.Between(0, 30),
-            Phaser.Math.Between(3, 6),
+      // Shrine entrance animation
+      shrine.setAlpha(0);
+      shrine.y += 50;
+      bs.tweens.add({
+        targets: shrine,
+        alpha: 1,
+        y: "-=50",
+        duration: 400,
+        ease: "Back.easeOut",
+      });
+
+      // Relentless slashes (Cleave/Dismantle storm)
+      const slashGraphics = bs.add.graphics().setDepth(15);
+      for (let i = 0; i < 25; i++) {
+        bs.time.delayedCall(i * 60, () => {
+          if (!bs.scene.isActive()) return;
+          const cx = target.x + Phaser.Math.Between(-60, 60);
+          const cy = target.y + 120 + Phaser.Math.Between(-80, 80);
+          const angle = Phaser.Math.Between(0, 360) * (Math.PI / 180);
+          const length = Phaser.Math.Between(80, 200);
+
+          // Black core
+          slashGraphics.lineStyle(8, 0x000000, 1);
+          slashGraphics.beginPath();
+          slashGraphics.moveTo(
+            cx - (Math.cos(angle) * length) / 2,
+            cy - (Math.sin(angle) * length) / 2,
           );
-        }
+          slashGraphics.lineTo(
+            cx + (Math.cos(angle) * length) / 2,
+            cy + (Math.sin(angle) * length) / 2,
+          );
+          slashGraphics.strokePath();
 
-        // Shrine entrance animation
-        shrine.setAlpha(0);
-        shrine.y += 50;
+          // Red outline
+          slashGraphics.lineStyle(4, 0xff0000, 1);
+          slashGraphics.beginPath();
+          slashGraphics.moveTo(
+            cx - (Math.cos(angle) * length) / 2,
+            cy - (Math.sin(angle) * length) / 2,
+          );
+          slashGraphics.lineTo(
+            cx + (Math.cos(angle) * length) / 2,
+            cy + (Math.sin(angle) * length) / 2,
+          );
+          slashGraphics.strokePath();
+
+          // Fade out effect using a tween on the graphics object would clear everything,
+          // so we'll just clear it after a short delay or use individual rectangles for better control
+          // Actually, for 25 slashes, individual rectangles are better if we want them to fade independently.
+          // Let's use rectangles instead of graphics for slashes.
+          const slashRect = bs.add
+            .rectangle(cx, cy, length, 8, 0x000000)
+            .setDepth(15)
+            .setRotation(angle);
+          const slashCore = bs.add
+            .rectangle(cx, cy, length, 3, 0xff0000)
+            .setDepth(16)
+            .setRotation(angle);
+
+          bs.tweens.add({
+            targets: [slashRect, slashCore],
+            alpha: 0,
+            scaleX: 1.5,
+            duration: 150,
+            onComplete: () => {
+              slashRect.destroy();
+              slashCore.destroy();
+            },
+          });
+
+          bs.createImpactEffect(cx, cy, 0x8b0000);
+          if (bs.cache.audio.exists("sfx_hit"))
+            if (bs.soundManager) bs.soundManager.playPunchImpact(false);
+
+        });
+      }
+
+      bs.time.delayedCall(1600, () => {
+        if (!bs.scene.isActive()) return;
+        slashGraphics.destroy();
+
+        // Final massive slash
+
+        if (bs.soundManager) bs.soundManager.playExplosion(true);
+
+        const finalSlash = bs.add
+          .rectangle(target.x, target.y + 120, 400, 20, 0xff0000)
+          .setDepth(16)
+          .setRotation(Math.PI / 4);
+        const finalSlashCore = bs.add
+          .rectangle(target.x, target.y + 120, 400, 8, 0xffffff)
+          .setDepth(17)
+          .setRotation(Math.PI / 4);
+        bs.tweens.add({
+          targets: [finalSlash, finalSlashCore],
+          scaleY: 5,
+          alpha: 0,
+          duration: 400,
+          onComplete: () => {
+            finalSlash.destroy();
+            finalSlashCore.destroy();
+          },
+        });
+
+        bs.createImpactEffect(target.x, target.y + 120, 0xff0000, "beam");
+        bs.takeDamage(!isPlayer, dmg);
+
+        // Fade out domain
         bs.tweens.add({
           targets: shrine,
-          alpha: 1,
-          y: "-=50",
-          duration: 400,
-          ease: "Back.easeOut",
+          alpha: 0,
+          duration: 500,
+          onComplete: () => {
+            shrine.destroy();
+            bs.onSpecialComplete(isPlayer);
+          },
         });
-
-        bs.cameras.main.shake(1500, 0.02);
-
-        // Relentless slashes (Cleave/Dismantle storm)
-        const slashGraphics = bs.add.graphics().setDepth(15);
-        for (let i = 0; i < 25; i++) {
-          bs.time.delayedCall(i * 60, () => {
-            if (!bs.scene.isActive()) return;
-            const cx = target.x + Phaser.Math.Between(-60, 60);
-            const cy = target.y + 120 + Phaser.Math.Between(-80, 80);
-            const angle = Phaser.Math.Between(0, 360) * (Math.PI / 180);
-            const length = Phaser.Math.Between(80, 200);
-
-            // Black core
-            slashGraphics.lineStyle(8, 0x000000, 1);
-            slashGraphics.beginPath();
-            slashGraphics.moveTo(
-              cx - (Math.cos(angle) * length) / 2,
-              cy - (Math.sin(angle) * length) / 2,
-            );
-            slashGraphics.lineTo(
-              cx + (Math.cos(angle) * length) / 2,
-              cy + (Math.sin(angle) * length) / 2,
-            );
-            slashGraphics.strokePath();
-
-            // Red outline
-            slashGraphics.lineStyle(4, 0xff0000, 1);
-            slashGraphics.beginPath();
-            slashGraphics.moveTo(
-              cx - (Math.cos(angle) * length) / 2,
-              cy - (Math.sin(angle) * length) / 2,
-            );
-            slashGraphics.lineTo(
-              cx + (Math.cos(angle) * length) / 2,
-              cy + (Math.sin(angle) * length) / 2,
-            );
-            slashGraphics.strokePath();
-
-            // Fade out effect using a tween on the graphics object would clear everything,
-            // so we'll just clear it after a short delay or use individual rectangles for better control
-            // Actually, for 25 slashes, individual rectangles are better if we want them to fade independently.
-            // Let's use rectangles instead of graphics for slashes.
-            const slashRect = bs.add
-              .rectangle(cx, cy, length, 8, 0x000000)
-              .setDepth(15)
-              .setRotation(angle);
-            const slashCore = bs.add
-              .rectangle(cx, cy, length, 3, 0xff0000)
-              .setDepth(16)
-              .setRotation(angle);
-
-            bs.tweens.add({
-              targets: [slashRect, slashCore],
-              alpha: 0,
-              scaleX: 1.5,
-              duration: 150,
-              onComplete: () => {
-                slashRect.destroy();
-                slashCore.destroy();
-              },
-            });
-
-            bs.createImpactEffect(cx, cy, 0x8b0000);
-            if (bs.cache.audio.exists("sfx_hit"))
-              if (bs.soundManager) bs.soundManager.playPunchImpact(false);
-            bs.cameras.main.shake(30, 0.015);
-          });
-        }
-
-        bs.time.delayedCall(1600, () => {
-          if (!bs.scene.isActive()) return;
-          slashGraphics.destroy();
-
-          // Final massive slash
-          bs.createScreenFlash(0xff3333, 220, 0.45);
-          bs.cameras.main.shake(350, 0.04);
-          if (bs.soundManager) bs.soundManager.playExplosion(true);
-
-          const finalSlash = bs.add
-            .rectangle(target.x, target.y + 120, 400, 20, 0xff0000)
-            .setDepth(16)
-            .setRotation(Math.PI / 4);
-          const finalSlashCore = bs.add
-            .rectangle(target.x, target.y + 120, 400, 8, 0xffffff)
-            .setDepth(17)
-            .setRotation(Math.PI / 4);
-          bs.tweens.add({
-            targets: [finalSlash, finalSlashCore],
-            scaleY: 5,
-            alpha: 0,
-            duration: 400,
-            onComplete: () => {
-              finalSlash.destroy();
-              finalSlashCore.destroy();
-            },
-          });
-
-          bs.createImpactEffect(target.x, target.y + 120, 0xff0000, "beam");
-          bs.takeDamage(!isPlayer, dmg);
-
-          // Shockwave rings
-          for (let i = 0; i < 6; i++) {
-            const ring = bs.add
-              .circle(target.x, target.y + 120, 50, 0xff0000)
-              .setStrokeStyle(12, 0xff0000)
-              .setDepth(20)
-              .setAlpha(0)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            ring.isFilled = false;
-            bs.tweens.add({
-              targets: ring,
-              scale: 12 + i * 6,
-              alpha: { start: 1, end: 0 },
-              duration: 500 + i * 150,
-              ease: "Cubic.easeOut",
-              onComplete: () => ring.destroy(),
-            });
-          }
-
-          // Fade out domain
-          bs.tweens.add({
-            targets: [darkOverlay, shrine],
-            alpha: 0,
-            duration: 500,
-            onComplete: () => {
-              darkOverlay.destroy();
-              shrine.destroy();
-              bs.onSpecialComplete(isPlayer);
-            },
-          });
-        });
-      },
+      });
     });
 
     return null as any;

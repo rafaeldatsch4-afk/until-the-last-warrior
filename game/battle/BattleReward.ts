@@ -15,7 +15,9 @@ export class BattleReward {
 
   playVictorySound() {
     const soundManager = this.scene.sound as any;
-    if (!soundManager || !soundManager.context) return;
+    if (!soundManager?.context || soundManager.mute) return;
+    const sfxGain = this.scene.registry.get("sfxVolume") ?? 1;
+    if (sfxGain <= 0) return;
     const ctx = soundManager.context as AudioContext;
 
     if (ctx.state === "suspended") {
@@ -65,7 +67,11 @@ export class BattleReward {
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = sfxGain;
+    source.connect(gainNode);
+    gainNode.connect(soundManager.destination ?? ctx.destination);
+    source.onended = () => { source.disconnect(); gainNode.disconnect(); };
     source.start();
   }
 

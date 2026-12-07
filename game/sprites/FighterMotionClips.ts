@@ -1,3 +1,4 @@
+import { powerLaunchProfile } from './PowerLaunchProfiles';
 import { WALK_FRAME_COUNT } from './WalkCycle';
 
 export type MotionSocketMap = { punch: readonly [number, number]; special: readonly [number, number]; windup: readonly [number, number]; frames?: Readonly<Record<string, readonly [number, number]>> };
@@ -52,6 +53,16 @@ export function fighterMotionClip(fighter: string, action: string, clip: MotionC
   if (!emphasis) return clip;
   return { ...clip, frames: clip.frames.map(([frame, duration], index) =>
     [frame, duration + (index === 3 ? emphasis : index === 4 ? -emphasis : 0)] as const) };
+}
+
+/** Prefer reviewed launch cels, preserving the old network animation names. */
+export function powerLaunchClips(fighter: string): Record<string, MotionClip> {
+  const [entry, draw, hold, carry, extend] = powerLaunchProfile(fighter).spacing;
+  return {
+    castwindup: { frames: strip('launch', [entry, draw, hold]) },
+    castrelease: { frames: strip('launch', [carry, extend, 160], 3) },
+    castrecovery: { frames: strip('launch', [38, 47, 52], 6) },
+  };
 }
 
 export const FIGHTER_GENKI_CLIPS: Record<string, MotionClip> = {

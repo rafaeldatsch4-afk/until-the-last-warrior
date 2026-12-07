@@ -6,6 +6,8 @@ import sharp from 'sharp';
 import addCell from './combo-art/cell.mjs';
 import addLeonardo from './combo-art/leonardo.mjs';
 import addGear from './combo-art/gear.mjs';
+import addPowerLaunch from './combo-art/power-launch.mjs';
+import { kiChargeProfile } from '../game/sprites/KiChargeProfiles.ts';
 import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
 const src = new URL('../game/assets/fighter-motion/', import.meta.url);
 const out = new URL('../game/assets/fighter-motion-generated/', import.meta.url);
@@ -194,10 +196,25 @@ for (const file of files) {
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
+  const ki = kiChargeProfile(fighter);
+  // Graft only the original soles/lower shins onto the rendered upper body.
+  // This keeps the toes planted without dragging equipment or the torso across the stage.
+  const planted = cell(ki.cels[0]);
+  const [, , ground] = measureFootContact(planted, W, H);
+  for (let i = 0; i < ki.cels.length; i++) {
+    const pixels = i === 0 ? planted : transform(cell(ki.cels[i]),
+      i === 1 ? 0.985 : ki.elevation[i - 2], i === 1 ? ki.sway[0] / 2 : ki.sway[i - 2]);
+    if (i > 0) {
+      const bootLine = Math.min(H - 2, ground - 3);
+      planted.copy(pixels, bootLine * W * 4, bootLine * W * 4);
+    }
+    packCell('ki-' + i, pixels);
+  }
   const comboContext = { fighter, cell, packCell, W, H, atlas };
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
+  addPowerLaunch(comboContext);
   // Shelf pack new trimmed drawings below the existing PNG.
   const width = Math.max(info.width, W);
   let x = 0, y = info.height + 1, rowHeight = 0;

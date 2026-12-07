@@ -1,4 +1,3 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -74,81 +73,9 @@ export class GokuFighter extends Fighter {
     const bs = scene as any;
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
 
-    // Notice we omit the log and audio since BattleScene's performSpecial handles it.
-    // Wait, the original method `specialKamehameha` in `BattleScene` does NOT do the log. Let's add them or assume caller handles it.
-    // Actually, caller handles the initial log. I will just do the animation.
-
-    const windup = bs.getSpriteCastAnimKey(attacker, transformLevel, "windup");
-    const release = bs.getSpriteCastAnimKey(attacker, transformLevel, "release");
-    if (windup) attacker.play(windup, true);
-    else bs.playFighterAnimation(attacker, transformLevel, "special");
-    const direction = getAttackDirection(attacker);
-    const hand = bs.getHandPosition(isPlayer);
-    const aura = bs.add
-      .circle(hand.x, hand.y, 5, 0x00ffff)
-      .setDepth(15)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    bs.tweens.add({
-      targets: aura,
-      scale: 10,
-      duration: 300,
-      yoyo: true,
-      repeat: 1,
-      onComplete: () => {
-        aura.destroy();
-        if (!bs.scene.isActive()) return;
-
-        if (release) attacker.play(release);
-        else bs.playFighterAnimation(attacker, transformLevel, "special");
-        const newHand = bs.getHandPosition(isPlayer);
-
-        const beam = bs.add
-          .rectangle(newHand.x, newHand.y, 0, 40, 0x00ffff)
-          .setOrigin(direction > 0 ? 0 : 1, 0.5)
-          .setDepth(16)
-          .setBlendMode(Phaser.BlendModes.ADD);
-
-        const core = bs.add
-          .rectangle(newHand.x, newHand.y, 0, 20, 0xffffff)
-          .setOrigin(direction > 0 ? 0 : 1, 0.5)
-          .setDepth(17);
-
-        const dist = Math.abs(target.x - newHand.x) + 200;
-
-        bs.tweens.add({
-          targets: [beam, core],
-          width: dist,
-          duration: 300,
-          ease: "Power2",
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-            const cancelled = bs.takeRangedDamage(!isPlayer, dmg);
-            if (cancelled) {
-              beam.destroy();
-              core.destroy();
-              bs.onSpecialComplete(isPlayer);
-              return;
-            }
-            bs.cameras.main.shake(300, 0.02);
-            bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-
-            bs.tweens.add({
-              targets: [beam, core],
-              alpha: 0,
-              duration: 200,
-              delay: 300,
-              onComplete: () => {
-                beam.destroy();
-                core.destroy();
-                if (bs.scene.isActive()) {
-                  bs.onSpecialComplete(isPlayer);
-                }
-              },
-            });
-          },
-        });
-      },
+    bs.effects.playDrawnBeam({
+      isPlayer, fighter: "goku", color:0x32cfff, damage:dmg,
+      halfHeight:30, extend:300, hold:300, fade:200, reach:135,
     });
 
     return null as any;
@@ -218,8 +145,6 @@ export class GokuFighter extends Fighter {
         if (bs.anims.exists(release)) attacker.play(release);
         else bs.playFighterAnimation(attacker, transformLevel, "punch");
 
-        bs.cameras.main.shake(300, 0.02);
-
         // Throw
         bs.tweens.add({
           targets: [bomb, bombGlow],
@@ -229,7 +154,7 @@ export class GokuFighter extends Fighter {
           ease: "Cubic.easeIn",
           onComplete: () => {
             if (!bs.scene.isActive()) return;
-            bs.cameras.main.shake(500, 0.04);
+
             bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
             bs.takeRangedDamage(!isPlayer, dmg);
 

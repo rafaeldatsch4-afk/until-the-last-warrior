@@ -1,5 +1,6 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
+import { kiChargeProfile } from "./KiChargeProfiles";
 import { motionTextureKey } from "./FighterMotionClips";
 import { createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from "./WalkCycle";
 import guardianHands from "./guardian-hands.json";
@@ -197,6 +198,26 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
     plan.land = [still(12), { frame: 12, stretch: 1.025 }, still(0)];
     plan.defend = [still(20), still(21), still(22), still(23)];
   }
+  if (guardian || custom) {
+    // Guardians act through the wrist on the authored firing cel (11);
+    // custom characters keep their fully composed color, sword and clothing.
+    const cock = guardian && texture.key.startsWith("spiderman") ? 10 : guard;
+    const prep = guardian ? 19 : (texture.has("11") ? 11 : guard);
+    plan.launch = [
+      still(0), between(0, cock, .52, -1), { frame: cock, lean: -2, stretch: .98 },
+      between(cock, prep, .68), between(prep, special, .75, 2), still(special),
+      between(special, cock, .35, 1), between(cock, 0, .64, -1), still(0),
+    ];
+  }
+  const spec = kiChargeProfile(texture.key);
+  const nativeKi = texture.key.startsWith("spiderman") ? [0,16,17,18,19,17]
+    : texture.key.startsWith("batman") ? [0,16,18,19,18,19]
+    : [0, texture.has("10") ? 10 : 0, charge, charge, charge, charge];
+  plan.ki = nativeKi.map((frame, i) => ({
+    frame: texture.has(String(frame)) ? frame : charge,
+    stretch: i < 2 ? undefined : spec.elevation[i - 2],
+    lean: i < 2 ? undefined : spec.sway[i - 2],
+  }));
   if (custom && texture.has("12")) {
     plan.genki = [still(0), between(0, 12, .42), between(0, 12, .74), still(12), between(12, 8, .84), still(0)];
   }
@@ -284,6 +305,12 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
       const latter = progress >= .5;
       const hand = hands?.[latter ? next : pose.frame];
       if (hand) frameHands[key] = poseHand(hand, adjusted, latter ? backward : forward, progress);
+      else if (action === "launch") {
+        const rest = profile?.cast ?? [110, 92] as const;
+        const extended = profile?.hand ?? [128, 84] as const;
+        frameHands[key] = poseHand((latter ? next : pose.frame) === special ? extended : rest,
+          adjusted, latter ? backward : forward, progress);
+      }
       names.push({ key, x, y });
     }
     row += Math.ceil(poses.length / columns);

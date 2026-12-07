@@ -85,7 +85,6 @@ export class MiniPekkaFighter extends Fighter {
     const baseDmg = isS ? 80 : 50;
     const dmg = Math.floor(baseDmg * bs.getDamageMultiplier(transLevel));
 
-    bs.log("PANCAKES!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     const animKeyIdle = bs.getSpriteAnimKey(attacker, transLevel, "idle");
@@ -134,28 +133,6 @@ export class MiniPekkaFighter extends Fighter {
               ease: "Bounce.easeOut",
               onComplete: () => {
                 if (!bs.scene.isActive()) return;
-
-                bs.createScreenFlash(0xffaa00, 300, 0.8);
-                bs.cameras.main.shake(500, 0.08); // Big shake
-
-                // Shockwave Rings
-                for (let i = 0; i < 3; i++) {
-                  const ring = bs.add
-                    .circle(target.x, startY, 20, 0xffaa00)
-                    .setStrokeStyle(6, 0xffaa00)
-                    .setDepth(20)
-                    .setAlpha(0)
-                    .setBlendMode(Phaser.BlendModes.ADD);
-                  ring.isFilled = false;
-                  bs.tweens.add({
-                    targets: ring,
-                    scale: 8 + i * 3,
-                    alpha: { start: 1, end: 0 },
-                    duration: 300 + i * 100,
-                    ease: "Cubic.easeOut",
-                    onComplete: () => ring.destroy(),
-                  });
-                }
 
                 // Impact dust
 
@@ -219,7 +196,6 @@ export class MiniPekkaFighter extends Fighter {
     // specialMegaPancake
     const dmg = Math.floor(130 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("MEGA PANCAKE!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     const animKeyIdle = bs.getSpriteAnimKey(attacker, transLevel, "idle");
@@ -291,28 +267,6 @@ export class MiniPekkaFighter extends Fighter {
               try {
                 if (trail.stop) trail.stop();
               } catch (e) {}
-            }
-
-            bs.createScreenFlash(0xffaa00, 500, 1);
-            bs.cameras.main.shake(1200, 0.12); // MASSIVE SHAKE
-
-            // Shockwave Rings
-            for (let i = 0; i < 6; i++) {
-              const ring = bs.add
-                .ellipse(target.x, target.y + 20, 120, 40, 0xffaa00)
-                .setStrokeStyle(12, 0xffaa00)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 10 + i * 4,
-                alpha: { start: 1, end: 0 },
-                duration: 500 + i * 150,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
             }
 
             // Impact dust

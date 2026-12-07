@@ -1,7 +1,8 @@
 import type Phaser from "phaser";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey } from "./FighterMotionClips";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
 import { plantedClips } from "./PlantedCombat";
+import { kiChargeProfile } from "./KiChargeProfiles";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 import { previewMotionResolution } from "../creator/PreviewResolution";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
@@ -102,6 +103,20 @@ export function registerFighterAnimations(
         ? clip : action === "idle" ? clips.idle : undefined;
       if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
       createTimedAnimation(`${baseKey}_${action}`, atlas, definitionToUse.frames, definitionToUse.repeat, definitionToUse.yoyo);
+    }
+    for (const [action, clip] of Object.entries(powerLaunchClips(texKey))) {
+      if (clip.frames.every(([frame]) => atlas.has(frame))) {
+        createTimedAnimation(`${baseKey}_${action}`, atlas, clip.frames);
+      }
+    }
+    if ([0, 1, 2, 3, 4, 5].every(i => atlas.has("ki-" + i))) {
+      const { beat } = kiChargeProfile(texKey);
+      createTimedAnimation(baseKey + "_chargestart", atlas, [["ki-0", beat[0] * .72], ["ki-1", beat[1] * .72]]);
+      createTimedAnimation(baseKey + "_charge", atlas,
+        [[2,beat[0]],[3,beat[1]],[4,beat[2]],[5,beat[3]],[4,beat[2]],[3,beat[1]]]
+          .map(([cel, ms]) => ["ki-" + cel, ms] as const), -1);
+      createTimedAnimation(baseKey + "_chargerecovery", atlas,
+        [5,4,3,2,1,0].map((cel,i) => ["ki-" + cel, (i < 4 ? beat[i] : beat[0]) * .57] as const));
     }
     // Only the dedicated fighter sheets carry a full, character-specific set.
     for (const [action, frames] of Object.entries(plantedClips(texKey, frame => atlas.has(frame),

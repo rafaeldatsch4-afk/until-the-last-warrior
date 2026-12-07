@@ -80,131 +80,10 @@ export class FrierenFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const transLevel = transformLevel;
-    const isS = false;
-
-    // specialZoltraak
-    const hand = bs.getHandPosition(isPlayer);
-    const circleOffset = attacker.x < target.x ? 40 : -40;
-    const baseDmg = isS ? 80 : 50;
-    const dmg = Math.floor(baseDmg * bs.getDamageMultiplier(transLevel));
-
-    bs.log("ZOLTRAAK!");
-
-    bs.cameras.main.shake(500, 0.01);
-
-    // Always 3 Circles for maximum epicness
-    const circles: Phaser.GameObjects.Graphics[] = [];
-    for (let i = 0; i < 3; i++) {
-      const c = bs.add
-        .graphics()
-        .setDepth(5)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      c.lineStyle(3 + i, 0xffffff, 0.8);
-      c.strokeCircle(0, 0, 30 + i * 10); // Concentric sizes
-      c.strokeRect(-20 - i * 5, -20 - i * 5, 40 + i * 10, 40 + i * 10);
-      c.setPosition(hand.x + circleOffset, hand.y);
-      c.setRotation(i * 0.5); // Different start rotations
-      circles.push(c);
-    }
-
-    // Gathering particles
-    let gatherParticles: any;
-    try {
-      gatherParticles = bs.add
-        .particles(0, 0, "particle", {
-          x: hand.x + circleOffset,
-          y: hand.y,
-          speed: { min: -150, max: 150 },
-          scale: { start: 1, end: 0 },
-          blendMode: "ADD",
-          lifespan: 400,
-          tint: 0xffffff,
-          gravityY: 0,
-        })
-        .setDepth(14);
-    } catch (e) {}
-
-    // Spin up
-    bs.tweens.add({
-      targets: circles,
-      angle: 360,
-      scale: 1.5,
-      duration: 600,
-      ease: "Cubic.easeIn",
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        circles.forEach((c) => c.destroy());
-        if (gatherParticles) gatherParticles.destroy();
-
-        bs.createScreenFlash(0xffffff, 300, 0.9);
-        bs.cameras.main.shake(600, 0.05);
-
-        // MASSIVE BEAM "JUDGEMENT" STYLE
-        const distance = Math.abs(target.x - hand.x) + 200;
-        const originX = 0; // FIX: Added origin direction logic
-
-        // Outer Glow
-        const beamOuter = bs.add
-          .rectangle(hand.x, hand.y, distance, 250, 0xffffff)
-          .setOrigin(originX, 0.5)
-          .setAlpha(0.4)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(9);
-        beamOuter.scaleX = getAttackDirection(attacker);
-
-        // Black void beam
-        const massiveBeam = bs.add
-          .rectangle(hand.x, hand.y, distance, 150, 0x000000)
-          .setOrigin(originX, 0.5) // FIX: Set Origin
-          .setAlpha(0.9)
-          .setDepth(10);
-        massiveBeam.scaleX = getAttackDirection(attacker);
-
-        // White hot core
-        const core = bs.add
-          .rectangle(hand.x, hand.y, distance, 60, 0xffffff)
-          .setOrigin(originX, 0.5) // FIX: Set Origin
-          .setDepth(11);
-        core.scaleX = getAttackDirection(attacker);
-
-        bs.createImpactEffect(target.x, hand.y, 0x000000, "beam");
-        bs.createImpactEffect(target.x, target.y + 120, 0xffffff, "beam");
-        bs.takeRangedDamage(!isPlayer, dmg); // Buffed dmg
-
-        // Massive Shockwave rings
-        for (let i = 0; i < 3; i++) {
-          const ring = bs.add
-            .circle(target.x, target.y + 120, 40, 0xffffff)
-            .setStrokeStyle(8, 0xffffff)
-            .setDepth(20)
-            .setAlpha(0)
-            .setBlendMode(Phaser.BlendModes.ADD);
-          ring.isFilled = false;
-          bs.tweens.add({
-            targets: ring,
-            scale: 8 + i * 4,
-            alpha: { start: 1, end: 0 },
-            duration: 300 + i * 100,
-            ease: "Cubic.easeOut",
-            onComplete: () => ring.destroy(),
-          });
-        }
-
-        bs.tweens.add({
-          targets: [beamOuter, massiveBeam, core],
-          scaleY: 0,
-          alpha: 0,
-          duration: 500,
-          ease: "Quad.easeIn",
-          onComplete: () => {
-            beamOuter.destroy();
-            massiveBeam.destroy();
-            core.destroy();
-            bs.onSpecialComplete(isPlayer);
-          },
-        });
-      },
+    const damage = Math.floor(50 * bs.getDamageMultiplier(transformLevel));
+    bs.effects.playDrawnBeam({
+      isPlayer, fighter:"frieren", color:0xd2f6ff, damage,
+      halfHeight:34, extend:225, hold:90, fade:360, reach:100,
     });
 
     return null as any;
@@ -224,7 +103,6 @@ export class FrierenFighter extends Fighter {
     // specialBlackHole
     const dmg = Math.floor(115 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("BLACK HOLE!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Create black hole on target
@@ -241,8 +119,6 @@ export class FrierenFighter extends Fighter {
       .setDepth(13)
       .setAlpha(0.5)
       .setBlendMode(Phaser.BlendModes.ADD);
-
-    bs.cameras.main.shake(800, 0.02);
 
     // Suck particles
     let suckParticles: any;
@@ -276,9 +152,6 @@ export class FrierenFighter extends Fighter {
       onComplete: () => {
         if (!bs.scene.isActive()) return;
 
-        bs.createScreenFlash(0x9b59b6, 300, 0.6);
-        bs.cameras.main.shake(600, 0.05);
-
         // Suck effect on target
         bs.tweens.add({
           targets: target,
@@ -304,8 +177,6 @@ export class FrierenFighter extends Fighter {
             }
 
             // Massive explosion
-            bs.createScreenFlash(0xffffff, 600, 1);
-            bs.cameras.main.shake(1000, 0.1);
 
             const explosion = bs.add
               .circle(target.x, target.y + 120, 10, 0x9b59b6)
@@ -315,25 +186,6 @@ export class FrierenFighter extends Fighter {
               .circle(target.x, target.y + 120, 5, 0xffffff)
               .setDepth(21)
               .setBlendMode(Phaser.BlendModes.ADD);
-
-            // Shockwave rings
-            for (let i = 0; i < 6; i++) {
-              const shockRing = bs.add
-                .circle(target.x, target.y + 120, 40, 0x9b59b6)
-                .setStrokeStyle(12, 0x9b59b6)
-                .setDepth(22)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              shockRing.isFilled = false;
-              bs.tweens.add({
-                targets: shockRing,
-                scale: 12 + i * 6,
-                alpha: { start: 1, end: 0 },
-                duration: 500 + i * 120,
-                ease: "Cubic.easeOut",
-                onComplete: () => shockRing.destroy(),
-              });
-            }
 
             bs.tweens.add({
               targets: [explosion, explosionCore],

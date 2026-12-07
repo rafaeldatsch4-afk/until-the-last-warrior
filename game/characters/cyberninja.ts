@@ -95,7 +95,6 @@ export class CyberNinjaFighter extends Fighter {
     const dmg = Math.floor(baseDmg * bs.getDamageMultiplier(transLevel));
     const dashColor = transLevel > 0 ? 0xff0055 : 0x00eaff;
 
-    bs.log("PLASMA DASH!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     // Vanish
@@ -126,8 +125,6 @@ export class CyberNinjaFighter extends Fighter {
       .setAlpha(0.9)
       .setBlendMode(Phaser.BlendModes.ADD);
 
-    bs.cameras.main.shake(300, 0.02);
-
     bs.tweens.add({
       targets: [dashLine, dashLineGlow],
       scaleY: 0,
@@ -154,8 +151,6 @@ export class CyberNinjaFighter extends Fighter {
     bs.time.delayedCall(400, () => {
       if (!bs.scene.isActive()) return;
 
-      bs.createScreenFlash(dashColor, 300, 0.7);
-      bs.cameras.main.shake(400, 0.04);
       if (bs.soundManager) bs.soundManager.playSwordSlash(true);
 
       // Minecraft Cyber Blade Sweep Slash
@@ -163,25 +158,6 @@ export class CyberNinjaFighter extends Fighter {
         bs.createSwordSweepSlash(target.x, target.y + 60, !isPlayer, dashColor, 1.6, true);
       } else if (bs.effects?.createSwordSweepSlash) {
         bs.effects.createSwordSweepSlash(target.x, target.y + 60, !isPlayer, dashColor, 1.6, true);
-      }
-
-      // Shockwave rings
-      for (let i = 0; i < 3; i++) {
-        const ring = bs.add
-          .circle(target.x, target.y + 120, 20, dashColor)
-          .setStrokeStyle(6, dashColor)
-          .setDepth(20)
-          .setAlpha(0)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        ring.isFilled = false;
-        bs.tweens.add({
-          targets: ring,
-          scale: 6 + i * 3,
-          alpha: { start: 1, end: 0 },
-          duration: 200 + i * 100,
-          ease: "Cubic.easeOut",
-          onComplete: () => ring.destroy(),
-        });
       }
 
       bs.createImpactEffect(target.x, target.y + 120, dashColor, "beam");
@@ -221,20 +197,9 @@ export class CyberNinjaFighter extends Fighter {
     const dmg = Math.floor(120 * bs.getDamageMultiplier(transLevel));
     const dashColor = 0xff0055; // Always red for overdrive
 
-    bs.log("CYBER OVERDRIVE!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     attacker.setVisible(false);
-
-    // Screen darkens slightly for contrast
-    const dark = bs.add
-      .rectangle(0, 0, 1000, 600, 0x000000, 0.8)
-      .setOrigin(0)
-      .setDepth(14);
-    
-    bs.time.delayedCall(3000, () => {
-      try { if (dark && dark.active) dark.destroy(); } catch (e) {}
-    });
 
     // Multiple high speed dashes
     for (let i = 0; i < 15; i++) {
@@ -292,7 +257,6 @@ export class CyberNinjaFighter extends Fighter {
         );
 
         if (i % 2 === 0) {
-          bs.cameras.main.shake(80, 0.02);
           if (bs.createSwordSweepSlash) {
             bs.createSwordSweepSlash(target.x + Phaser.Math.Between(-30, 30), target.y + 60 + Phaser.Math.Between(-30, 30), isPlayer, dashColor, 1.2);
           } else if (bs.effects?.createSwordSweepSlash) {
@@ -306,8 +270,6 @@ export class CyberNinjaFighter extends Fighter {
     bs.time.delayedCall(850, () => {
       if (!bs.scene.isActive()) return;
 
-      bs.createScreenFlash(dashColor, 600, 1);
-      bs.cameras.main.shake(1000, 0.1);
       if (bs.soundManager) bs.soundManager.playSwordSlash(true);
       if (bs.soundManager) bs.soundManager.playExplosion(true);
 
@@ -335,25 +297,6 @@ export class CyberNinjaFighter extends Fighter {
         .setDepth(16)
         .setRotation(Math.PI / 4);
 
-      // Shockwave rings
-      for (let i = 0; i < 6; i++) {
-        const ring = bs.add
-          .circle(target.x, target.y + 120, 50, dashColor)
-          .setStrokeStyle(12, dashColor)
-          .setDepth(20)
-          .setAlpha(0)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        ring.isFilled = false;
-        bs.tweens.add({
-          targets: ring,
-          scale: 12 + i * 6,
-          alpha: { start: 1, end: 0 },
-          duration: 500 + i * 150,
-          ease: "Cubic.easeOut",
-          onComplete: () => ring.destroy(),
-        });
-      }
-
       bs.tweens.add({
         targets: [slashGlow, slash, slashCore],
         alpha: 0,
@@ -368,12 +311,6 @@ export class CyberNinjaFighter extends Fighter {
       bs.createImpactEffect(target.x, target.y + 120, dashColor, "beam");
       bs.takeDamage(!isPlayer, dmg);
 
-      bs.tweens.add({
-        targets: dark,
-        alpha: 0,
-        duration: 400,
-        onComplete: () => dark.destroy(),
-      });
       attacker.setPosition(startX, startY);
       attacker.setVisible(true);
       bs.onSpecialComplete(isPlayer);

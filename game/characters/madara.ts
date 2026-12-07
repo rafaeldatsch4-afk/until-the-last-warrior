@@ -59,146 +59,12 @@ export class MadaraFighter extends Fighter {
   }
 
   performSpecial(params: AttackParams): AttackResult {
-    const {
-      scene,
-      attacker,
-      defender: target,
-      isPlayer,
-      transformLevel,
-    } = params;
+    const { scene, isPlayer, transformLevel } = params;
     const bs = scene as any;
-
-    const dmg = Math.floor(45 * bs.getDamageMultiplier(transformLevel));
-
-    bs.log("MAJESTIC DESTROYER FLAME!");
-    if (bs.soundManager) bs.soundManager.playBeamCharge();
-
-    const inhale = bs.add
-      .particles(0, 0, "particle", {
-        x: attacker.x + (isPlayer ? 20 : -20),
-        y: attacker.y - 20,
-        color: [0xffa500, 0xff4500],
-        colorEase: "quad.out",
-        lifespan: 400,
-        angle: { min: 0, max: 360 },
-        scale: { start: 0, end: 1 },
-        speed: { min: -150, max: -80 },
-        blendMode: "ADD",
-      })
-      .setDepth(14);
-
-    bs.time.delayedCall(500, () => {
-      if (!bs.scene.isActive()) return;
-      if (inhale) {
-        try {
-          if (inhale.stop) inhale.stop();
-        } catch (e) {}
-        bs.time.delayedCall(400, () => {
-          try { inhale.destroy(); } catch (e) {}
-        });
-      }
-
-      if (bs.soundManager) bs.soundManager.playBeamFire();
-
-      const fireGroup = bs.add.group();
-
-      const hand = bs.getHandPosition(isPlayer);
-      const fireParticles = bs.add
-        .particles(0, 0, "particle", {
-          x: hand.x,
-          y: hand.y,
-          color: [0xffffff, 0xffa500, 0xff0000],
-          colorEase: "quad.out",
-          lifespan: 1000,
-          angle: { min: isPlayer ? -45 : 135, max: isPlayer ? 45 : 225 },
-          scale: { start: 2, end: 5 },
-          speed: { min: 400, max: 800 },
-          blendMode: "ADD",
-        })
-        .setDepth(12);
-
-      bs.cameras.main.shake(800, 0.03);
-
-      for (let i = 0; i < 30; i++) {
-        const fireGlow = bs.add
-          .circle(
-            attacker.x + (attacker.x < target.x ? 40 : -40),
-            attacker.y - 60 + i * 8,
-            40,
-            0xff4500,
-          )
-          .setDepth(9)
-          .setAlpha(0.6)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        const fire = bs.add
-          .circle(
-            attacker.x + (attacker.x < target.x ? 40 : -40),
-            attacker.y - 60 + i * 8,
-            25,
-            0xff4500,
-          )
-          .setDepth(10);
-        const core = bs.add.circle(fire.x, fire.y, 15, 0xffa500).setDepth(11);
-        fireGroup.add(fire);
-        fireGroup.add(core);
-        fireGroup.add(fireGlow);
-
-        bs.tweens.add({
-          targets: [fire, core, fireGlow],
-          x: target.x + (attacker.x < target.x ? 200 : -200),
-          y: target.y - 80 + i * 12,
-          scale: 4,
-          duration: 800,
-          ease: "Power1",
-          onComplete: () => {
-            fire.destroy();
-            core.destroy();
-            fireGlow.destroy();
-          },
-        });
-      }
-
-      bs.time.delayedCall(800, () => {
-        if (!bs.scene.isActive()) return;
-        if (fireParticles) {
-          try {
-            if (fireParticles.stop) fireParticles.stop();
-          } catch (e) {}
-          bs.time.delayedCall(1000, () => {
-            try { fireParticles.destroy(); } catch (e) {}
-          });
-        }
-
-        bs.takeRangedDamage(!isPlayer, dmg);
-
-        bs.createScreenFlash(0xff4500, 500, 1);
-        bs.createImpactEffect(target.x, target.y + 120, 0xff4500, "beam");
-        bs.cameras.main.shake(1000, 0.1);
-        if (bs.soundManager) bs.soundManager.playExplosion(true);
-
-        for (let i = 0; i < 5; i++) {
-          const ring = bs.add
-            .circle(target.x, target.y + 120, 50, 0xff4500)
-            .setStrokeStyle(12, 0xff4500)
-            .setDepth(20)
-            .setAlpha(0)
-            .setBlendMode(Phaser.BlendModes.ADD);
-          ring.isFilled = false;
-          bs.tweens.add({
-            targets: ring,
-            scale: 12 + i * 6,
-            alpha: { start: 1, end: 0 },
-            duration: 500 + i * 150,
-            ease: "Cubic.easeOut",
-            onComplete: () => ring.destroy(),
-          });
-        }
-
-        target.setTint(0xff4500);
-        bs.time.delayedCall(500, () => target.clearTint());
-
-        bs.onSpecialComplete(isPlayer);
-      });
+    const damage = Math.floor(45 * bs.getDamageMultiplier(transformLevel));
+    bs.effects.playDrawnBeam({
+      isPlayer, fighter:"madara", color:0xff5423, damage,
+      halfHeight:56, extend:800, fade:300, reach:90,
     });
 
     return null as any;
@@ -216,23 +82,7 @@ export class MadaraFighter extends Fighter {
 
     const dmg = Math.floor(90 * bs.getDamageMultiplier(transformLevel));
 
-    bs.log("TENGAI SHINSEI!");
     bs.events.emit("super_activated", isPlayer);
-
-    const overlay = bs.add
-      .rectangle(0, 0, 960, 540, 0x000000, 0)
-      .setOrigin(0)
-      .setDepth(18);
-    
-    bs.time.delayedCall(5000, () => {
-      try { if (overlay && overlay.active) overlay.destroy(); } catch (e) {}
-    });
-
-    bs.tweens.add({
-      targets: overlay,
-      fillAlpha: 0.8,
-      duration: 1000,
-    });
 
     if (bs.soundManager) bs.soundManager.playBeamCharge();
 
@@ -252,9 +102,7 @@ export class MadaraFighter extends Fighter {
       x: target.x,
       duration: 1500,
       ease: "Cubic.easeIn",
-      onUpdate: () => {
-        bs.cameras.main.shake(100, 0.01);
-      },
+
       onComplete: () => {
         meteor.destroy();
         meteorGlow.destroy();
@@ -262,8 +110,7 @@ export class MadaraFighter extends Fighter {
         if (!bs.scene.isActive()) return;
 
         bs.takeRangedDamage(!isPlayer, dmg);
-        bs.createScreenFlash(0xffffff, 1000, 1);
-        bs.cameras.main.shake(1500, 0.2);
+
         if (bs.soundManager) bs.soundManager.playExplosion(true);
 
         for (let i = 0; i < 40; i++) {
@@ -281,15 +128,7 @@ export class MadaraFighter extends Fighter {
           });
         }
 
-        bs.tweens.add({
-          targets: overlay,
-          fillAlpha: 0,
-          duration: 1500,
-          onComplete: () => {
-            overlay.destroy();
-            bs.onSpecialComplete(isPlayer);
-          },
-        });
+        bs.time.delayedCall(1500, () => bs.onSpecialComplete(isPlayer));
       },
     });
 

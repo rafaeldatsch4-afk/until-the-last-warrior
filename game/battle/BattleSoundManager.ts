@@ -20,13 +20,12 @@ export class BattleSoundManager {
   ) {
     if (!this.scene.cache.audio.exists(key)) return;
 
-    const sfxVolume = this.scene.registry.get("sfxVolume") ?? 1.0;
     const detune =
       detuneBase + Phaser.Math.Between(-variationRange, variationRange);
 
     try {
       this.scene.sound.play(key, {
-        volume: Math.min(1.5, baseVolume * sfxVolume),
+        volume: Math.min(1.5, baseVolume),
         detune: detune,
       });
     } catch (e) {

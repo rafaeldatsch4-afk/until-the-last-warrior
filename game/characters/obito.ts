@@ -84,7 +84,6 @@ export class ObitoFighter extends Fighter {
     const dmg = Math.floor(60 * bs.getDamageMultiplier(transformLevel));
     const startX = attacker.x;
 
-    bs.log("KAMUI!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     // Swirl effect around attacker
@@ -112,8 +111,6 @@ export class ObitoFighter extends Fighter {
         blendMode: "MULTIPLY",
       })
       .setDepth(14);
-
-    bs.cameras.main.shake(300, 0.02);
 
     bs.tweens.add({
       targets: [swirl, swirlCore],
@@ -155,7 +152,6 @@ export class ObitoFighter extends Fighter {
                   "melee",
                 );
                 bs.takeDamage(!isPlayer, dmg);
-                bs.cameras.main.shake(200, 0.04);
 
                 bs.time.delayedCall(200, () => {
                   if (!bs.scene.isActive()) return;
@@ -208,7 +204,6 @@ export class ObitoFighter extends Fighter {
     // specialTenTailsBeastBomb
     const dmg = Math.floor(130 * bs.getDamageMultiplier(transformLevel));
 
-    bs.log("TEN-TAILS BEAST BOMB!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     const hand = bs.getHandPosition(isPlayer);
@@ -226,8 +221,6 @@ export class ObitoFighter extends Fighter {
       .setDepth(14)
       .setAlpha(0.6)
       .setBlendMode(Phaser.BlendModes.ADD);
-
-    bs.cameras.main.shake(1000, 0.02);
 
     // Gathering particles
     const gatherParticles = bs.add
@@ -250,9 +243,6 @@ export class ObitoFighter extends Fighter {
       onComplete: () => {
         if (!bs.scene.isActive()) return;
         gatherParticles.destroy();
-
-        bs.createScreenFlash(0xff4444, 200, 0.4);
-        bs.cameras.main.shake(400, 0.04);
 
         // Fire as a massive beam
         const beamOuter = bs.add
@@ -279,9 +269,6 @@ export class ObitoFighter extends Fighter {
             bomb.destroy();
             aura.destroy();
             bombGlow.destroy();
-
-            bs.createScreenFlash(0xff3333, 250, 0.5);
-            bs.cameras.main.shake(600, 0.07);
 
             bs.createImpactEffect(target.x, target.y + 120, 0xcc0000, "beam");
             bs.takeRangedDamage(!isPlayer, dmg);

@@ -19,6 +19,8 @@ const bundle = await build({
 });
 const defaultBounds = { left: 48, right: 912, top: 27, bottom: 513, centerX: 480, centerY: 270 };
 globalThis.__inputPhaser = {
+  Cameras: { Scene2D: { Events: { PRE_RENDER: "cameraprerender" } } },
+  Scale: { Events: { RESIZE: "resize" } },
   Geom: { Circle: class { constructor(x,y,radius) { Object.assign(this,{x,y,radius}); } } },
   Math: { Clamp: (v,a,b) => Math.max(a,Math.min(v,b)), Distance: { Between: (x,y,a,b) => Math.hypot(x-a,y-b) } },
   Input: { Keyboard: {
@@ -54,8 +56,8 @@ function setup(saved = {}, mobile = true, hudConfig, bounds = defaultBounds) {
   input.keyboard = new EventEmitter(); input.keyboard.removeAllKeys = () => {};
   input.keyboard.addKeys = mapping => Object.fromEntries(Object.entries(mapping).map(([k,code]) => [k,{code,isDown:false}]));
   const scene = {
-    input, events: new EventEmitter(), game: { events: new EventEmitter() },
-    sys: { game: { device: { input: { touch: mobile } } } }, cameras: { main: { width:960,height:540,scrollX:0,scrollY:0,getWorldPoint:(x,y)=>({x,y}) } },
+    input, scale: new EventEmitter(), events: new EventEmitter(), game: { events: new EventEmitter() },
+    sys: { game: { device: { input: { touch: mobile } } } }, cameras: { main: Object.assign(new EventEmitter(), { width:960,height:540,scrollX:0,scrollY:0,getWorldPoint:(x,y)=>({x,y}) }) },
     gameState: { settings: { hudConfig }, gameMode: 'local' }, localPlayerIndex:1, playerData:{transformAvailable:true},
     player:{flipX:false}, enemy:{flipX:true}, BUFFER_MS:200, p1AttackBuffer:0,p1KiBlastBuffer:0,p1TransformBuffer:0,
     add: { container:(x,y)=>new ObjectDouble(x,y), circle:(x,y)=>new ObjectDouble(x,y),
@@ -159,7 +161,7 @@ test('HUD editing cannot produce combat input and overlapping drag reverts', () 
   edit.emit('pointerdown',f.pointer(9)); assert.equal(f.battle.isEditingHUD,true);
   f.down('ATK',f.pointer(1)); assert.equal(f.battle.mobileP1Attack,false);
   const atk=f.button('ATK'),ki=f.button('KI'),before={x:ki.x,y:ki.y};
-  ki.emit('dragstart'); ki.emit('drag',{},atk.x,atk.y); ki.emit('dragend');
+  ki.emit('dragstart',f.pointer(3,ki.x,ki.y)); ki.emit('drag',f.pointer(3,atk.x,atk.y)); ki.emit('dragend');
   assert.deepEqual({x:ki.x,y:ki.y},before); f.battle.destroy();
 });
 test('desktop creates no mobile controls and preserves both players keyboard mappings', () => {
@@ -234,7 +236,47 @@ test('offscreen saved controls are rejected and newly dragged controls stay insi
   assert.ok(containsButton(defaultBounds,{x:ki.x,y:ki.y,radius:ki.input.hitArea.radius}));
   assert.ok(containsButton(defaultBounds,{x:atk.x,y:atk.y,radius:atk.input.hitArea.radius}));
   const edit=f.button('🛠 HUD').list.find(o=>o.input);
-  edit.emit('pointerdown',f.pointer(9)); ki.emit('dragstart'); ki.emit('drag',{},1500,-400); ki.emit('dragend');
+  edit.emit('pointerdown',f.pointer(9)); ki.emit('dragstart',f.pointer(3,ki.x,ki.y)); ki.emit('drag',f.pointer(3,1500,-400)); ki.emit('dragend');
   assert.ok(containsButton(defaultBounds,{x:ki.x,y:ki.y,radius:ki.input.hitArea.radius}));
   f.battle.destroy();
+});
+
+test('custom joystick only starts inside its painted area, including after a layout change', () => {
+  const cfg={positions:{JOYSTICK:{x:.74,y:.5},ATK:{x:.2,y:.8}}};
+  const f=setup({},true,cfg);
+  const check=(id,delta,expected)=>{
+    const joy=f.battle.mobileControls[0];
+    const p=f.pointer(id,joy.x,joy.y+delta);
+    f.input.emit('pointerdown',p,[]);
+    assert.equal(f.battle.mobileJoystickPointerId,expected ? id : null);
+    f.up(p);
+  };
+  check(1,45,true);
+  check(2,47,false);
+  check(3,79,false);
+  f.scene.scale.emit("resize");
+  check(4,-45,true);
+  check(5,-47,false);
+  assert.equal(f.scene.scale.listenerCount('resize'),1);
+  f.battle.destroy();
+  assert.equal(f.scene.scale.listenerCount('resize'),0);
+});
+
+
+test('mobile HUD cancels camera shake at render time', () => {
+  const f=setup(), cam=f.scene.cameras.main, hud=f.scene.battleUI.uiContainer;
+  cam.zoomX=cam.zoomY=.8;
+  cam.matrix=new TransformMatrix();
+  cam.matrix.applyITRS(96+21,54-13,0,.8,.8);
+  cam.scrollX=176;cam.scrollY=28;
+  cam.getWorldPoint=(x,y,out={})=>{
+    cam.matrix.applyInverse(x,y,out);
+    out.x+=cam.scrollX;out.y+=cam.scrollY;
+    return out;
+  };
+  cam.emit('cameraprerender');
+  const out=cam.matrix.transformPoint(hud.x+hud.scaleX*212,hud.y+hud.scaleY*330);
+  assert.ok(Math.hypot(out.x-212,out.y-330)<.001);
+  f.battle.destroy();
+  assert.equal(cam.listenerCount('cameraprerender'),0);
 });

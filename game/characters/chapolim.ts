@@ -85,7 +85,6 @@ export class ChapolimFighter extends Fighter {
     // specialChipote
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("CHIPOTE CHILLÓN!");
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
     // Create a giant mallet sprite (using graphics)
@@ -117,27 +116,6 @@ export class ChapolimFighter extends Fighter {
           duration: 200,
           ease: "Cubic.easeIn",
           onComplete: () => {
-            bs.createScreenFlash(0xff3333, 200, 0.45);
-            bs.cameras.main.shake(300, 0.035);
-
-            // Shockwave rings
-            for (let i = 0; i < 2; i++) {
-              const ring = bs.add
-                .circle(target.x, target.y + 120, 20, 0xff0000)
-                .setStrokeStyle(6, 0xff0000)
-                .setDepth(20)
-                .setAlpha(0)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              ring.isFilled = false;
-              bs.tweens.add({
-                targets: ring,
-                scale: 6 + i * 3,
-                alpha: { start: 1, end: 0 },
-                duration: 300 + i * 100,
-                ease: "Cubic.easeOut",
-                onComplete: () => ring.destroy(),
-              });
-            }
 
             // Stars effect
             for (let i = 0; i < 5; i++) {
@@ -193,10 +171,7 @@ export class ChapolimFighter extends Fighter {
     // specialAerolitos
     const dmg = Math.floor(110 * bs.getDamageMultiplier(transLevel));
 
-    bs.log("AEROLITOS!");
     if (bs.soundManager) bs.soundManager.playBeamFire();
-
-    bs.cameras.main.shake(1200, 0.03);
 
     // Drop multiple meteorites
     for (let i = 0; i < 20; i++) {
@@ -239,7 +214,7 @@ export class ChapolimFighter extends Fighter {
           ease: "Linear",
           onComplete: () => {
             bs.createImpactEffect(targetX, targetY, 0xe74c3c, "melee");
-            bs.cameras.main.shake(80, 0.02);
+
             if (bs.cache.audio.exists("sfx_hit"))
               if (bs.soundManager) bs.soundManager.playPunchImpact(false);
 
@@ -268,8 +243,7 @@ export class ChapolimFighter extends Fighter {
 
             // Deal damage on the last hit
             if (i === 19) {
-              bs.createScreenFlash(0xffaa00, 400, 0.9);
-              bs.cameras.main.shake(600, 0.06);
+
               if (bs.soundManager) bs.soundManager.playExplosion(true);
 
               // Massive final shockwave

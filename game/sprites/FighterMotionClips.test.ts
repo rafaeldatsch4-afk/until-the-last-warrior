@@ -156,7 +156,14 @@ test('generated auxiliary atlases include every new phase without changing sourc
     const { width, height, hasAlpha } = await sharp(png).metadata();
     assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
     const refined = new Set<string>(atlas.walkRefinement?.frames ?? []);
-    assert.deepEqual(atlas.motions, original.motions);
+    const launchKeys = Object.keys(atlas.motions.frames).filter(key => key.startsWith('launch-'));
+    assert.equal(launchKeys.length, 9, file);
+    for (const key of launchKeys) assert.ok(atlas.frames[key], file + ': ' + key);
+    const originalAnchors = { ...atlas.motions };
+    if (original.motions.frames) originalAnchors.frames = Object.fromEntries(
+      Object.entries(atlas.motions.frames).filter(([key]) => !key.startsWith('launch-')));
+    else delete originalAnchors.frames;
+    assert.deepEqual(originalAnchors, original.motions);
     const approved = ['madara_ssj','jotaro_ssj','leonardo','vegeta_ui','gojo','itachi_ssj','goku'].includes(file.slice(0,-5));
     if (atlas.walkRefinement) {
       assert.ok(approved && atlas.walkRefinement.after <= atlas.walkRefinement.before);

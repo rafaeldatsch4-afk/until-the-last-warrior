@@ -1,3 +1,4 @@
+import { readAudioPreferences, audioOutput, routeSoundEffects } from "../utils/SettingsPreferences";
 import { detectLowEndDevice } from "../systems/DeviceCapability";
 import { transitionTo } from "../utils/sceneTransition";
 import { saveToCloud } from "../systems/CloudSave";
@@ -213,6 +214,14 @@ console.log("Initializing Game State...");
     }
 
     // Ensure registry is synced
+    window.UTLW.game = this.game;
+    const audioPrefs = readAudioPreferences(window.UTLW.state.settings);
+    const audio = audioOutput(audioPrefs);
+    this.registry.set("bgmVolume", audio.music);
+    this.registry.set("bgmEnabled", audio.music > 0);
+    this.registry.set("sfxVolume", audio.effects);
+    this.sound.setMute(audioPrefs.audioMuted);
+    routeSoundEffects(this.sound, () => this.registry.get("sfxVolume") ?? 1);
     this.registry.set("gameState", window.UTLW.state);
     setTimeout(() => AchievementSystem.checkAchievements(), 2000);
 
