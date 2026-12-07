@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import type { AttackParams } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
-import { DIO_TIME_STOP_MS } from "../utils/DioTimeStop";
+import { DIO_ALARM_DAMAGE, DIO_ALARM_ADVANCE_MS, DIO_ALARM_RANGE, dioAlarmMotion, dioAlarmHits, DIO_TIME_STOP_MS } from "../utils/DioTimeStop";
 import { dioRollerHits, dioRollerMotion, DIO_ROLLER_IMPACT_MS, DIO_ROLLER_RECOVERY_MS } from "../utils/DioRollerMotion";
 import gripByFrame from "../assets/powers/dio-world-grips.json";
 
@@ -44,6 +44,89 @@ export class DioFighter extends Fighter {
     const scene = p.scene as BattleScene;
     if (p.transformLevel > 0) this.roadRoller(scene, p);
     else this.knives(scene, p, 6, 67, 665);
+  }
+
+  performAlarm(scene: BattleScene, p: AttackParams, remoteVisual = false) {
+    const {attacker, defender, isPlayer, transformLevel} = p;
+    // The roller cels show DIO without the baked Stand; the carried Stand
+    // below is the single visible The World throughout this move.
+    if(scene.anims.exists("dio_ssj_roller"))attacker.play("dio_ssj_roller");
+    const facing = attacker.flipX ? -1 : 1;
+    const hand = scene.getHandPosition(isPlayer);
+    const reaches = dioAlarmHits(defender.x - attacker.x, defender.y - attacker.y);
+    const goalX = reaches ? defender.x - facing * 26 : attacker.x + facing * DIO_ALARM_RANGE * .63;
+    const goalY = reaches ? defender.y + 82 : hand.y + 16;
+    const dial = scene.add.image(0,0,"dio-alarm").setOrigin(.5,.72).setDepth(11).setName("dio-alarm-clock");
+    const stand = scene.add.image(0,0,"dio-world-carry",0).setDepth(12)
+      .setScale(facing*1.8,1.8).setName("dio-alarm-stand");
+    const cursor={t:0};
+    const animateCarry=()=>{
+      const shot=dioAlarmMotion(hand.x,hand.y-28,goalX,goalY,facing,cursor.t);
+      const [gx,gy]=gripByFrame[shot.frame];
+      stand.setFrame(shot.frame).setDisplayOrigin(gx,gy).setPosition(shot.x,shot.y);
+      dial.setPosition(shot.x,shot.y).setAngle(shot.angle).setFlipX(facing<0)
+        .setDisplaySize(125*shot.scale,125*shot.scale);
+    };
+    animateCarry();
+    scene.soundManager?.playSwordSlash(false);
+    // Damage resolves at the actual input timestamp. The cosmetic swing may
+    // finish after the freeze, but it cannot extend it or bypass its half damage.
+    if(reaches && !remoteVisual) {
+      scene.takeRangedDamage(!isPlayer,Math.floor(DIO_ALARM_DAMAGE*scene.getDamageMultiplier(transformLevel,isPlayer)));
+    }
+    scene.tweens.add({
+      targets:cursor,t:DIO_ALARM_ADVANCE_MS,duration:DIO_ALARM_ADVANCE_MS,ease:"Linear",onUpdate:animateCarry,
+      onComplete:()=>{
+        if(!scene.scene.isActive()||!dial.active)return;
+        cursor.t=DIO_ALARM_ADVANCE_MS;animateCarry();
+        const ring=scene.add.graphics().setPosition(goalX,goalY).setDepth(9).setName("dio-alarm-ring");
+        ring.lineStyle(3,GOLD,.82).strokeCircle(0,0,44);
+        ring.lineStyle(2,0xfff0cb,.64).strokeCircle(0,0,54);
+        for(const d of [-1,1]){
+          ring.lineBetween(d*28,-44,d*38,-56);ring.lineBetween(d*42,-36,d*58,-44);
+        }
+        scene.soundManager?.playWithVariation("sfx_dio_alarm", .85, 0, 70);
+        scene.time.delayedCall(62,()=>{
+          if(scene.scene.isActive() && dial.active)scene.soundManager?.playWithVariation("sfx_dio_alarm", .77, 0, -50);
+        });
+        scene.tweens.add({targets:ring,scale:1.38,alpha:0,duration:135,onComplete:()=>ring.destroy()});
+        scene.tweens.add({targets:dial,rotation:{from:-.16,to:.16},yoyo:true,repeat:2,duration:22,
+          onComplete:()=>{
+            if(!scene.scene.isActive()||!dial.active)return;
+            dial.destroy();
+            const [gx,gy]=gripByFrame[3];
+            stand.setFrame(3).setDisplayOrigin(gx,gy);
+            scene.tweens.add({targets:stand,alpha:0,duration:48,onComplete:()=>stand.destroy()});
+            scene.soundManager?.playWithVariation("sfx_explosion", .47, 40, 160);
+            const puff=scene.add.graphics().setDepth(10).setPosition(goalX,goalY).setName("dio-alarm-pop");
+            puff.fillStyle(0xe9d5bd,.82);
+            for(const [x,y,r] of [[-24,4,21],[-11,-12,25],[13,-15,24],[26,-1,19],[9,12,24]])puff.fillCircle(x,y,r);
+            puff.fillStyle(0xfffae1,.96).fillCircle(-12,-8,18).fillCircle(12,-9,15);
+            scene.tweens.add({targets:puff,scale:1.6,alpha:0,duration:177,onComplete:()=>puff.destroy()});
+            for(let i=0;i<7;i++){
+              const angle=i*Math.PI*2/7, r=(i%2===0?67:51);
+              const part=scene.add.graphics().setPosition(goalX,goalY).setDepth(11).setScale(.85);
+              if(i%2===0){
+                part.fillStyle(0xb8744b).fillCircle(0,0,7);
+                part.fillStyle(GOLD).fillRect(-9,-2,18,4).fillRect(-2,-9,4,18).fillCircle(0,0,6);
+                part.fillStyle(0x593d49).fillCircle(0,0,2);
+              }else{
+                part.lineStyle(2,0x59445a,.95);
+                for(let j=-2;j<2;j++)part.lineBetween(j*3,j%2===0?-4:4,(j+1)*3,j%2===0?4:-4);
+              }
+              scene.tweens.add({targets:part,x:goalX+r*Math.cos(angle),y:goalY+r*Math.sin(angle),
+                rotation:angle+1,alpha:0,duration:190,ease:"Quad.Out",onComplete:()=>part.destroy()});
+            }
+          },
+        });
+      },
+    });
+    scene.time.delayedCall(DIO_ALARM_ADVANCE_MS+194,()=>{
+      if(!scene.scene.isActive()||scene.isBattleOver)return;
+      if(!remoteVisual)scene.onSpecialComplete(isPlayer);
+      else if(attacker.anims.currentAnim?.key==="dio_ssj_roller")
+        scene.playFighterAnimation(attacker,transformLevel,"idle");
+    });
   }
 
   private clock(scene: BattleScene, target: Phaser.GameObjects.Sprite, victim: boolean) {

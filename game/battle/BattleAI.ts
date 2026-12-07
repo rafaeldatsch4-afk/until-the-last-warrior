@@ -82,6 +82,10 @@ export class BattleAI {
     const s = this.scene;
     if (s.isBattleOver || s.p2ActionActive || !s.scene.isActive()) return;
     if (s.isDioActionLocked(false) || s.time.now < s.p2StunnedUntil) return; // AI is stunned from Guard Break!
+    if (s.canAiUseDioFollowup?.()) {
+      this.specialOrBasic(false, Math.abs(s.enemy.x - s.player.x));
+      return;
+    }
 
     const r = Math.random();
     const playerHpPct = s.playerHp / s.playerData.maxHp;
