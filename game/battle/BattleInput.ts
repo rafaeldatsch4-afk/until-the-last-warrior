@@ -61,6 +61,27 @@ export class BattleInput {
   private mobileButtons = new MobileButtonInput();
   private localP2Cleanup: (() => void)[] = [];
   private mobileCleanup: (() => void)[] = [];
+  private touchControlsSuspended = false;
+  private resetTopTouchButtons: (() => void) | null = null;
+
+  public setTouchControlsSuspended(suspended: boolean) {
+    if (this.touchControlsSuspended === suspended) return;
+    this.touchControlsSuspended = suspended;
+    if (suspended && this.mobileControls.length) {
+      this.resetMobile();
+      this.resetTopTouchButtons?.();
+    }
+    this.syncTouchControlVisibility();
+  }
+
+  private syncTouchControlVisibility() {
+    for (const control of this.mobileControls) {
+      const hint = control === this.editHudTextObj;
+      // Battle health/Ki containers are separate; leave their visibility untouched.
+      (control as Phaser.GameObjects.Container | Phaser.GameObjects.Text)
+        .setVisible(!this.touchControlsSuspended && (!hint || this.isEditingHUD));
+    }
+  }
 
   private listenMobile(emitter: Phaser.Events.EventEmitter, event: string, handler: (...args: any[]) => void) {
     emitter.on(event, handler);
@@ -433,13 +454,13 @@ export class BattleInput {
         dragOffset={x:btnGroup.x-loc.x,y:btnGroup.y-loc.y};
       });
       btnGroup.on("drag", (pointer:Phaser.Input.Pointer) => {
-        if (!this.isEditingHUD) return;
+        if (this.touchControlsSuspended || !this.isEditingHUD) return;
         const loc=getLocalPnt(pointer);
         const point=clampButton({x:loc.x+dragOffset.x,y:loc.y+dragOffset.y},radius,actionBounds);
         btnGroup.setPosition(point.x,point.y);
       });
       btnGroup.on("dragend", () => {
-        if (!this.isEditingHUD) return;
+        if (this.touchControlsSuspended || !this.isEditingHUD) return;
         const candidate={x:btnGroup.x,y:btnGroup.y,radius};
         if (buttonsOverlap(candidate,{x:defaultJoyX,y:defaultJoyY,radius:joyRadius}) ||
             buttonLayouts.some(other=>other.group!==btnGroup &&
@@ -449,7 +470,7 @@ export class BattleInput {
       });
 
       btnGroup.on("pointerdown", (pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
-        if (this.isEditingHUD || this.mobileJoystickPointerId === pointer.id) return;
+        if (this.touchControlsSuspended || this.isEditingHUD || this.mobileJoystickPointerId === pointer.id) return;
         this.mobileButtons.press(pointer.id, text);
         // One touch must not also start the floating joystick or another button.
         event.stopPropagation();
@@ -518,14 +539,14 @@ export class BattleInput {
       joyOffset={x:joyContainer.x-loc.x,y:joyContainer.y-loc.y};
     });
     joyContainer.on("drag", (pointer: Phaser.Input.Pointer) => {
-      if (!this.isEditingHUD) return;
+      if (this.touchControlsSuspended || !this.isEditingHUD) return;
       const loc=getLocalPnt(pointer);
       const p=clampButton({x:loc.x+joyOffset.x,y:loc.y+joyOffset.y},joyRadius,actionBounds);
       joyContainer.setPosition(p.x,p.y);
     });
 
     joyContainer.on("dragend", () => {
-      if (!this.isEditingHUD) return;
+      if (this.touchControlsSuspended || !this.isEditingHUD) return;
       const candidate = { x: joyContainer.x, y: joyContainer.y, radius: joyRadius };
       if (buttonLayouts.some(button => buttonsOverlap(candidate, { x: button.group.x, y: button.group.y, radius: button.radius }))) {
         joyContainer.setPosition(defaultJoyX, defaultJoyY);
@@ -595,7 +616,7 @@ export class BattleInput {
     this.releaseJoystickFn = releaseJoystick;
 
     this.listenMobile(this.scene.input, "pointerdown", (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
-      if (this.isEditingHUD) return;
+      if (this.touchControlsSuspended || this.isEditingHUD) return;
 
       // Only actual mobile controls reserve touches. An editable health HUD
       // or other interactive decoration must not disable the movement zone.
@@ -775,6 +796,7 @@ export class BattleInput {
 
       // Immediate trigger on pointerdown for instant response on mobile touch
       hitZone.on("pointerdown", () => {
+        if (this.touchControlsSuspended) return;
         isPressed = true;
         drawState(activeState, true);
         container.setScale(0.92);
@@ -811,7 +833,12 @@ export class BattleInput {
         txt.setText(newLabel);
       };
 
-      return { container, bg, txt, hitZone, setActive, setLabel };
+      const resetPress = () => {
+        isPressed = false;
+        drawState(activeState, false);
+        container.setScale(1);
+      };
+      return { container, bg, txt, hitZone, setActive, setLabel, resetPress };
     };
 
     // 1. Pause Button (Left of center)
@@ -911,6 +938,13 @@ export class BattleInput {
     this.scene.battleUI?.uiContainer?.add(topControls);
 
     this.mobileControls.push(...topControls);
+    this.resetTopTouchButtons = () => {
+      pauseBtnObj.resetPress();
+      editBtnObj.resetPress();
+      toggleBtnObj.resetPress();
+    };
+    // Resize / Settings can recreate the touch controls with PauseScene asleep.
+    this.syncTouchControlVisibility();
   }
 
   public destroy() {
@@ -919,6 +953,7 @@ export class BattleInput {
   }
 
   private destroyMobile() {
+    this.resetTopTouchButtons = null;
     if (this.mobileCleanup.length) this.resetMobile();
     this.isEditingHUD=false;
     this.scene.trnBtnGroup=undefined;
