@@ -148,12 +148,12 @@ export const INITIAL_CHARACTERS: CharacterData[] = [
   {
     id: 9,
     key: "minipekka",
-    description: "Um poderoso lutador pronto para a batalha.",
+    description: "Cavaleira compacta com espada curta e uma forma heroica dourada.",
     name: "Mini P.E.K.K.A",
     price: 900,
     unlocked: false,
     maxHp: 230,
-    transformAvailable: true, // Rage Mode
+    transformAvailable: true, // Forma Heroica
     sprite: "",
     frameWidth: 64,
     frameHeight: 64,

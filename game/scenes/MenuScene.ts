@@ -7,6 +7,8 @@ import { ArenaTextureBuilder } from "../battle/ArenaTextureBuilder";
 import { LogoTextureBuilder } from "../utils/LogoTextureBuilder";
 import { MAIN_MENU_BUTTON, mainMenuLayout } from "../utils/MainMenuLayout";
 
+import gameVersion from "../version.json";
+
 const ARENAS_LIST = [
   { id: "arena", name: "Planeta Terra", icon: "🌍", color: 0x3498db },
   { id: "arena_namek", name: "Namekusei", icon: "🪐", color: 0x2ecc71 },
@@ -222,9 +224,20 @@ export default class MenuScene extends Phaser.Scene {
     ]);
 
     this.menuButtons = this.add.container(0, 0);
+    const versionLabel = this.add.text(0, 0, `V${gameVersion.major}.${gameVersion.minor}`, {
+      fontFamily: "system-ui, sans-serif",
+      fontSize: "13px",
+      fontStyle: "bold",
+      color: "#ffffff",
+      stroke: "#111827",
+      strokeThickness: 2,
+      padding: { left: 1, right: 1, top: 1, bottom: 1 },
+      resolution: 2,
+    }).setOrigin(0, 1).setDepth(90).setName("game-version");
     const layoutMenu = () => {
-      const layout = mainMenuLayout(ResponsiveUtils.getSafeBounds(this));
+      const layout = mainMenuLayout(ResponsiveUtils.getSafeBounds(this), versionLabel);
       this.menuButtons.setPosition(layout.menuX, layout.menuY).setScale(layout.menuScale);
+      versionLabel.setPosition(layout.versionX, layout.versionY);
       titleContainer.setPosition(layout.brandX, layout.brandY).setScale(layout.brandScale);
       coinDisplay.setPosition(layout.brandX, layout.coinY);
       this.arenaBadgeContainer.setPosition(layout.brandX, layout.arenaY).setScale(layout.arenaScale);

@@ -193,6 +193,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
+      if (fighter.startsWith('minipekka') && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }

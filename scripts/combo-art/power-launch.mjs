@@ -78,7 +78,7 @@ export default function addPowerLaunch({fighter,atlas,cell,packCell,W,H}) {
   for (let i=0;i<shape.length;i++){
     const key='launch-'+i;
     const px=upperWeight(cell('special-'+shape[i]),W,H,weight[i],drop[i]);
-    const p=points[i];
+    const p=(fighter.startsWith("minipekka") ? allHands["special-"+shape[i]] : undefined) ?? points[i];
     const w=Math.max(0,Math.min(1,(103-p[1])/17));
     const point=[p[0]+Math.round(weight[i]*w),p[1]+Math.round(drop[i]*w)];
     if(/^goku(?:_ssj|_ui)?$/.test(fighter)) {
