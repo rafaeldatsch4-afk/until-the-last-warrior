@@ -1,3 +1,4 @@
+import dioAlarmUrl from "../assets/powers/dio-alarm.png?url";
 import dioCarryUrl from "../assets/powers/dio-world-carry.png?url";
 import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
@@ -46,6 +47,7 @@ export default class PreloadScene extends Phaser.Scene {
 
   preload() {
     this.load.image("dio-road-roller", dioRollerUrl);
+    this.load.image("dio-alarm", dioAlarmUrl);
     this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: 128, frameHeight: 112 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
@@ -442,6 +444,7 @@ export default class PreloadScene extends Phaser.Scene {
     generateSynthSound("sfx_hit", 0.16, "sawtooth", 220, 45, 0.7, 0.45, 75);
     generateSynthSound("sfx_punch_heavy", 0.28, "square", 120, 25, 0.9, 0.4, 50);
     generateSynthSound("sfx_block", 0.12, "sine", 500, 320, 0.45, 0.15);
+    generateSynthSound("sfx_dio_alarm", 0.105, "triangle", 1530, 1150, 0.45, 0.4);
     generateSynthSound("sfx_clash", 0.24, "sawtooth", 900, 180, 0.8, 0.4, 80);
     generateSynthSound("sfx_parry", 0.3, "sawtooth", 1800, 400, 0.85, 0.2);
     generateSynthSound("sfx_parry_ping", 0.38, "sine", 2400, 700, 0.8);

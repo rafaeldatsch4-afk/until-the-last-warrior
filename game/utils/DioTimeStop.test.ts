@@ -38,3 +38,20 @@ test("a stopped match doesn't advance the clock, and scene reset clears all stat
   assert.equal(stop.owner, null);
   assert.equal(stop.remaining, 0);
 });
+
+for(const owner of [true,false]){
+  test(`DIO ${owner?1:2} can use one follow-up even just before thaw, without extending the stop`,()=>{
+    const stop=new DioTimeStop();
+    assert.equal(stop.tryFollowup(owner),false);
+    stop.begin(owner);
+    assert.equal(stop.tryFollowup(!owner),false);
+    stop.step(DIO_TIME_STOP_MS-1);
+    assert.equal(stop.tryFollowup(owner),true);
+    assert.equal(stop.remaining,1);
+    assert.equal(stop.tryFollowup(owner),false);
+    assert.equal(stop.step(1),true);
+    assert.equal(stop.tryFollowup(owner),false);
+    stop.begin(owner);
+    assert.equal(stop.tryFollowup(owner),true);
+  });
+}

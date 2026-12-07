@@ -1,5 +1,5 @@
 import { sampleAlternatingGait, type AlternatingGait } from "../sprites/AlternatingGait";
-import { DioTimeStop } from "../utils/DioTimeStop";
+import { dioAlarmHits, DioTimeStop } from "../utils/DioTimeStop";
 import { KiChargeEffects, isKiChargeAnimation } from "../battle/KiChargeEffects";
 import { kiChargeRecoveryIndex } from "../sprites/KiChargeProfiles";
 import { drawPowerAccent } from "../battle/vfx/PowerArt";
@@ -28,6 +28,7 @@ import { triggerVibration } from "../utils/haptics";
 import Phaser from "phaser";
 import { CharacterData, GameState, isOnlineMode } from "../types";
 import { getFighter } from "../characters/FighterRegistry";
+import type { DioFighter } from "../characters/dio";
 import { DailyChallenges } from "../systems/DailyChallenges";
 import { auth } from "../../firebase/init";
 import { MultiplayerManager } from "../systems/MultiplayerManager";
@@ -704,6 +705,11 @@ export default class BattleScene extends Phaser.Scene {
               break;
             case "special":
               this.performSpecial(action.isPlayer, action.isSuper);
+              break;
+            case "dio-alarm":
+              if (typeof action.isPlayer === "boolean" && action.isPlayer !== (this.localPlayerIndex === 1)) {
+                this.playDioFollowup(action.isPlayer, true);
+              }
               break;
             case "transform":
               this.performTransform(action.isPlayer);
@@ -3526,6 +3532,25 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
+  public canAiUseDioFollowup(): boolean {
+    return this.enemyData.key === "dio" && this.enemyTransformLevel > 0 &&
+      this.enemyKi >= specialKiCost(false) && this.dioTimeStop.canUseFollowup(false) &&
+      dioAlarmHits(this.player.x - this.enemy.x, this.player.y - this.enemy.y);
+  }
+
+  private playDioFollowup(isPlayer: boolean, remoteVisual: boolean) {
+    const data = isPlayer ? this.playerData : this.enemyData;
+    const transformLevel = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+    const attacker = isPlayer ? this.player : this.enemy;
+    const defender = isPlayer ? this.enemy : this.player;
+    if (data.key !== "dio" || transformLevel < 1 || !attacker.active || !defender.active || this.isBattleOver) return;
+    attacker.setFlipX(attacker.x > defender.x);
+    (getFighter("dio") as DioFighter).performAlarm(this, {
+      scene: this, attacker, defender, isPlayer, attackType: "ki", comboCount: 0,
+      isComboFinisher: false, transformLevel,
+    }, remoteVisual);
+  }
+
   performSpecial(isPlayer: boolean, isSuper: boolean) {
     if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
@@ -3534,12 +3559,29 @@ export default class BattleScene extends Phaser.Scene {
 
     if (ki < cost) return;
 
+    const data = isPlayer ? this.playerData : this.enemyData;
+    const transLevel = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
+    if (!isSuper && data.key === "dio" && transLevel > 0 && this.dioTimeStop.ownsTimeStop(isPlayer)) {
+      // Resolve the input before the generic windup: the player may press the
+      // button with only a few milliseconds left. A replay packet must never
+      // spend Ki again, create another stop, or apply a second hit.
+      if (this.isIncomingNetworkAction || (isPlayer ? this.p1ActionActive : this.p2ActionActive) ||
+          !this.dioTimeStop.tryFollowup(isPlayer)) return;
+      this.setActionState(isPlayer, true);
+      this.modifyKi(isPlayer, -cost);
+      if (isPlayer && this.gameState.gameMode !== "training") DailyChallenges.onSpecialUsed(false);
+      if (isPlayer) this.p1ComboCount = 0;
+      else this.p2ComboCount = 0;
+      if (isLocal) this.emitNetworkAction({ type: "dio-alarm", isPlayer });
+      this.playDioFollowup(isPlayer, false);
+      return;
+    }
+
     if (isLocal) {
       this.emitNetworkAction({ type: "special", isPlayer, isSuper });
     }
 
-    const data = isPlayer ? this.playerData : this.enemyData;
     const sprite = isPlayer ? this.player : this.enemy;
 
     sprite.setFlipX(sprite.x > (isPlayer ? this.enemy : this.player).x);
@@ -3560,9 +3602,6 @@ export default class BattleScene extends Phaser.Scene {
       this.p2ComboCount = 0;
     }
 
-    const transLevel = isPlayer
-      ? this.playerTransformLevel
-      : this.enemyTransformLevel;
     const abilityBase = data.key === "custom_999"
       ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
       : data.key;
