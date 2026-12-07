@@ -17,7 +17,7 @@
       // no sw.js.
       if ("serviceWorker" in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
         window.addEventListener("load", function () {
-          navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+          navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(function () {});
         });
       }
     </script>
