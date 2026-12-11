@@ -56,7 +56,7 @@ function setup(saved = {}, mobile = true, hudConfig, bounds = defaultBounds) {
   input.keyboard = new EventEmitter(); input.keyboard.removeAllKeys = () => {};
   input.keyboard.addKeys = mapping => Object.fromEntries(Object.entries(mapping).map(([k,code]) => [k,{code,isDown:false}]));
   const scene = {
-    input, scale: new EventEmitter(), events: new EventEmitter(), game: { events: new EventEmitter() },
+    input, scale: Object.assign(new EventEmitter(), { displaySize: { height: 540 } }), events: new EventEmitter(), game: { events: new EventEmitter() },
     sys: { game: { device: { input: { touch: mobile } } } }, cameras: { main: Object.assign(new EventEmitter(), { width:960,height:540,scrollX:0,scrollY:0,getWorldPoint:(x,y)=>({x,y}) }) },
     gameState: { settings: { hudConfig }, gameMode: 'local' }, localPlayerIndex:1, playerData:{transformAvailable:true},
     player:{flipX:false}, enemy:{flipX:true}, BUFFER_MS:200, p1AttackBuffer:0,p1KiBlastBuffer:0,p1TransformBuffer:0,

@@ -742,6 +742,10 @@ export class BattleInput {
     const btnW = 72; // Fits the widest label ("💾 SALVAR")
     const btnH = 32;
     const btnRadius = 10;
+    // The touch layer cancels camera zoom. Convert through the CSS canvas scale
+    // and keep the extra height above the reserved band for combat controls.
+    const cssPerUnit = this.scene.scale.displaySize.height / gh;
+    const pauseHitHeight = Phaser.Math.Clamp(Math.ceil(44 / cssPerUnit), btnH + 16, actionBounds.top - bounds.top);
 
     // Helper to create top mobile button with dedicated interactive hit zone & instant touch response
     const createTopBtn = (
@@ -751,7 +755,8 @@ export class BattleInput {
       bgColor: number,
       borderColor: number,
       fontSize: string = "13px",
-      onClick: () => void
+      onClick: () => void,
+      hitHeight = btnH + 16,
     ) => {
       const container = this.scene.add.container(x, y).setScrollFactor(0).setDepth(250);
       const bg = this.scene.add.graphics();
@@ -783,7 +788,7 @@ export class BattleInput {
 
       // Dedicated hit zone with touch padding, narrower than the spacing so neighbours never overlap
       const hitZone = this.scene.add
-        .zone(0, 0, btnW + 8, btnH + 16)
+        .zone(0, Math.max(0, bounds.top - y + hitHeight / 2), btnW + 8, hitHeight)
         .setOrigin(0.5)
         // Phaser's hit test reads the child's own scroll factor, not the container's
         .setScrollFactor(0)
@@ -857,7 +862,8 @@ export class BattleInput {
           this.scene.scene.pause();
           this.scene.scene.launch("PauseScene", { online: false });
         }
-      }
+      },
+      pauseHitHeight,
     );
 
     // 2. HUD Edit Button (Center)
