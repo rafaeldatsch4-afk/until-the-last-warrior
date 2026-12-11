@@ -26,7 +26,7 @@ test("every roster form with authored motion gets 48 ground-tracked gait drawing
   const gen=new URL("../assets/fighter-motion-generated/", import.meta.url);
   if (!existsSync(gen)) return; // Builds generate the atlas, unit-only runs need no generated binaries.
   for(const file of readdirSync(src).filter(f=>f.endsWith(".json"))) {
-    const a=JSON.parse(readFileSync(new URL(file,gen),"utf8")) as { frames: Record<string,unknown>; contactGait: AlternatingGait };
+    const a=JSON.parse(readFileSync(new URL(file,/^luffy(?:_ssj|_ui)?\.json$/.test(file)?src:gen),"utf8")) as { frames: Record<string,unknown>; contactGait: AlternatingGait };
     assert.equal(a.contactGait.contacts.length,GAIT_CELS,file);
     if (!a.contactGait.wheeled) assert.ok(new Set(a.contactGait.contacts.map(c=>c[0])).size>8,file);
     for(let i=0;i<GAIT_CELS;i++){

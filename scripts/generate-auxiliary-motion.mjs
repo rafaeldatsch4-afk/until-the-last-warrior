@@ -29,7 +29,7 @@ function walkScore(fighter, contacts, smooth = false) {
   }
   return { cycle, rms: Math.sqrt(sum/count), jump };
 }
-const files = (await readdir(src)).filter(f => f.endsWith('.json')).sort();
+const files = (await readdir(src)).filter(f => f.endsWith('.json') && !/^luffy(?:_ssj|_ui)?\.json$/.test(f)).sort();
 await mkdir(out, { recursive: true });
 
 const pose = (key, stretch = 1, lean = 0) => ({ key, stretch, lean });

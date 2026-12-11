@@ -11,6 +11,7 @@ import { ObitoFighter } from "./obito";
 import { ItachiFighter } from "./itachi";
 import { JotaroFighter } from "./jotaro";
 import { DioFighter } from "./dio";
+import { LuffyFighter } from "./luffy";
 import { NarutoFighter } from "./naruto";
 import { SpidermanFighter } from "./spiderman";
 import { ThukunaFighter } from "./thukuna";
@@ -40,6 +41,7 @@ export class FighterRegistry {
     this.registerFighter(new ItachiFighter());
     this.registerFighter(new JotaroFighter());
     this.registerFighter(new DioFighter());
+    this.registerFighter(new LuffyFighter());
     this.registerFighter(new NarutoFighter());
     this.registerFighter(new SpidermanFighter());
     this.registerFighter(new ThukunaFighter());

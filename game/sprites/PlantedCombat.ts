@@ -34,6 +34,7 @@ const profiles: Record<string, Profile> = {
   gojo:       fighter(["punch","kick","power"], [12,12,22], [24,29,42], 22,30,29,[34,36,38]),
   obito:      fighter(["kick","punch","power"], [12,12,22], [36,40,50], 32,39,39,[38,36,39]),
   itachi:     fighter(["punch","power","kick"], [12,12,22], [30,40,49], 28,38,36,[35,38,40]),
+  luffy:      fighter(["punch","kick","power"], [10,11,19], [29,37,48], 25,34,33,[63,58,70]),
   dio:        fighter(["punch","punch","power"], [12,12,21], [33,35,52], 26,38,38,[38,38,42]),
   jotaro:     fighter(["punch","power","kick"], [15,15,25], [36,29,50], 24,38,41,[38,38,40]),
   spiderman:  fighter(["kick","punch","power"], [12,12,24], [27,29,43], 22,29,30,[39,35,40]),
@@ -95,6 +96,7 @@ export function comboImplement(fighter: string, slot: 0 | 1 | 2, equippedSword =
 // The new poses keep the root fixed. These horizontal reaches follow
 // the impact drawing (art tip relative to x=96, plus body contact padding).
 const authoredReach: Record<string, Trio<number>> = {
+  luffy: [49,54,49], // drawn knuckles / sandal + five art pixels of contact
   frieren: [50,48,49], frieren_ssj: [56,54,55], obito_ssj: [59,57,58],
   minipekka: [47,45,48], minipekka_ssj: [62,60,62],
   cyberninja: [35,55,57], cyberninja_ssj: [35,63,65],

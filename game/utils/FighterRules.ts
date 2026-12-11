@@ -6,5 +6,5 @@ export function specialKiCost(isSuper: boolean): number {
 
 export function maxTransformLevel(data: Pick<CharacterData, "key" | "baseKey">): number {
   const key = data.key === "custom_999" ? data.baseKey || "goku" : data.key;
-  return ["goku", "vegeta", "naruto", "gohan"].includes(key) ? 2 : 1;
+  return ["goku", "vegeta", "naruto", "gohan", "luffy"].includes(key) ? 2 : 1;
 }

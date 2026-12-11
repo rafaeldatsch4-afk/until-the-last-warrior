@@ -37,6 +37,7 @@ export const CHARGE_STYLES = {
   gojo:       profile("orbit",   "forward",[0x528fff,0xf5e5ff], .61, .78,[s(0),s(0),s(1),s(0),s(1)], [1,1,.99,1], [1,0,1,0], [119,138,119,139]),
   obito:      profile("warp",    "core",   [0xbc8af9,0xf6e6fe], .96, .92,[c(1),s(0),s(0),c(5),s(0)], [.99,1,.99,1], [1,-2,1,-1], [92,112,74,120]),
   itachi:     profile("embers", "forward",[0xff595f,0xffd39a], .83, .83,[s(0),s(1),s(1),s(0),s(1)], [.99,1,1,.99], [-1,0,1,0], [104,126,96,125]),
+  luffy:      profile("breeze", "feet", [0xffbf95,0xffefd6], .92, .72,[c(1),c(2),c(3),c(4),c(5)], [1,.98,.99,1], [0,0,0,0], [90,89,100,105]),
   dio:        profile("stand",   "core",  [0xffcd64,0x97cf86], .74, .94,[c(1),c(0),s(0),c(0),s(1)], [1,.995,1,1], [0,-1,0,-1], [118,138,104,134]),
   jotaro:     profile("stand",   "core",   [0xcaa9ff,0xffe27f], .71, .94,[c(1),c(0),s(0),c(0),s(1)], [1,.995,1,1], [0,-1,0,-1], [120,144,108,132]),
   spiderman:  profile("web",     "forward",[0xd3efff,0xfaffff], 1.31, .74,[c(2),c(3),c(4),c(3),c(2)], [.95,.965,.99,.97], [2,0,2,1], [78,92,68,103]),
@@ -46,6 +47,7 @@ export const CHARGE_STYLES = {
 } as const satisfies Record<string, ChargeSpec>;
 
 const alternate: Record<string, readonly [number, number]> = {
+  luffy_ssj:[0xe9aacb,0xffecf4], luffy_ui:[0xdcd4f7,0xffffff],
   goku_ssj:[0xffd243,0xfff7bc], goku_ui:[0xc8dcff,0xffffff],
   vegeta_ssj:[0xffca2f,0xfef4bb], vegeta_ui:[0x9d22ef,0xe8b4ff],
   gohan_ssj:[0xffdc50,0xfff6ae], gohan_ui:[0xb179f3,0xff7490],
