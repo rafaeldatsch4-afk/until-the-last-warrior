@@ -1,3 +1,6 @@
+import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
+import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_CONTACT_FRAME, LUFFY_GEAR2_POSES, LUFFY_GEAR2_RECOVERY_MS, luffyGear2StartsGrounded } from "../utils/LuffyGear2Transform";
+import { installLuffyGear5Ribbon } from "../battle/LuffyGear5Ribbon";
 import { sampleAlternatingGait, type AlternatingGait } from "../sprites/AlternatingGait";
 import { dioAlarmHits, DioTimeStop } from "../utils/DioTimeStop";
 import { KiChargeEffects, isKiChargeAnimation } from "../battle/KiChargeEffects";
@@ -6,6 +9,7 @@ import { drawPowerAccent } from "../battle/vfx/PowerArt";
 import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
+import { luffyWalkMultiplier } from "../utils/LuffyElastic";
 import { ARENA_WIDTH, ARENA_WALL_LEFT, ARENA_WALL_RIGHT, arenaLandingWeight, placeArenaStep } from "../battle/ArenaPlacement";
 import { standingOriginY } from "../battle/FighterFootprint";
 import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
@@ -382,6 +386,7 @@ export default class BattleScene extends Phaser.Scene {
     this.clearDioTimeStop();
     this.dioKnockdowns.clear();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.clearDioTimeStop, this);
+    installLuffyGear5Ribbon(this);
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.soundManager = new BattleSoundManager(this);
     this.battleAI = new BattleAI(this);
@@ -653,7 +658,7 @@ export default class BattleScene extends Phaser.Scene {
             : animSuffix === "castrelease" ? "release"
             : animSuffix === "castrecovery" ? "recovery" : undefined;
           const fullAnimKey = castPhase
-            ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
+            ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase, s_superActive) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
             : this.getAnimKey(opponentData.key, animationLevel, animSuffix);
 
           if (
@@ -984,7 +989,7 @@ export default class BattleScene extends Phaser.Scene {
           this.lastP1RightTime = time;
         }
 
-        let moveSpeed = 6 * frameScale;
+        let moveSpeed = 6 * frameScale * luffyWalkMultiplier(this.playerData.key, this.playerTransformLevel);
         if (this.gameState.gameMode === "story") {
           const speedStat = this.gameState.storyState?.stats.speed || 0;
           const speedBonus = StoryStatsMath.getSpeedBonus(speedStat);
@@ -1081,7 +1086,7 @@ export default class BattleScene extends Phaser.Scene {
           this.lastP2RightTime = time;
         }
 
-        let moveSpeed = 6 * frameScale;
+        const moveSpeed = 6 * frameScale * luffyWalkMultiplier(this.enemyData.key, this.enemyTransformLevel);
         let isMoving = false;
         let moveL = false;
         let moveR = false;
@@ -1162,7 +1167,7 @@ export default class BattleScene extends Phaser.Scene {
         if (moveR && this.enemy.x > this.player.x && distToPlayer > 600)
           moveR = false;
 
-        let moveSpeed = 6 * frameScale;
+        const moveSpeed = 6 * frameScale * luffyWalkMultiplier(this.enemyData.key, this.enemyTransformLevel);
         let isMoving = false;
 
         if (this.enemyDefending) {
@@ -2352,7 +2357,22 @@ export default class BattleScene extends Phaser.Scene {
     return this.getAnimKey(data.key, level, action);
   }
 
-  getSpriteCastAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, phase: "windup" | "release" | "recovery") {
+  getSpriteCastAnimKey(attacker: Phaser.GameObjects.Sprite, level: number, phase: "windup" | "release" | "recovery", isSuper?:boolean) {
+    const isPlayer = attacker === this.player;
+    const data = isPlayer ? this.playerData : this.enemyData;
+    if (data.key === "luffy") {
+      const current = attacker.anims.currentAnim?.key ?? "";
+      // Recovery snapshots clear the super flag. Keep the pose from the
+      // cast we actually saw, rather than inferring a different move.
+      const wasSpecialized = current.startsWith("luffy_bazooka_cast") ? "bazooka"
+        : current.startsWith("luffy_cymbal_cast") ? "cymbal" : undefined;
+      const variant = phase === "recovery" && current.endsWith("_castrelease")
+        ? wasSpecialized : luffySignature(level, isSuper ?? (isPlayer ? this.p1SuperActive : this.p2SuperActive));
+      if (variant) {
+        const key = signatureCastKey(variant, phase);
+        if (this.anims.exists(key)) return key;
+      }
+    }
     const special = this.getSpriteAnimKey(attacker, level, "special");
     const key = special.replace(/_special$/, "_cast" + phase);
     return this.anims.exists(key) ? key : undefined;
@@ -2685,6 +2705,7 @@ export default class BattleScene extends Phaser.Scene {
         });
         return true;
       }
+      case "luffy":
       case "dio":
       case "jotaro": {
         const fighter = getFighter(attackerBaseKey);
@@ -3324,12 +3345,17 @@ export default class BattleScene extends Phaser.Scene {
     if (!data.transformAvailable || currentLevel >= maxTransformLevel(data) || ki < 100)
       return;
 
+    const sprite = isPlayer ? this.player : this.enemy;
+    const groundGear2 = luffyGear2StartsGrounded(data.key, currentLevel)
+      && this.textures.exists(LUFFY_GEAR2_POSES) && this.anims.exists(LUFFY_GEAR2_ANIMATION);
+    const floorY = isPlayer ? this.p1StartPos.y : this.p2StartPos.y;
+    if (groundGear2 && !this.isIncomingNetworkAction && (Math.abs(sprite.y - floorY) > 3
+      || (isPlayer ? this.isP1Jumping : this.isP2Jumping))) return;
+
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
     if (isLocal) {
       this.emitNetworkAction({ type: "transform", isPlayer });
     }
-
-    const sprite = isPlayer ? this.player : this.enemy;
 
     this.setActionState(isPlayer, true);
     this.modifyKi(isPlayer, -100);
@@ -3343,6 +3369,11 @@ export default class BattleScene extends Phaser.Scene {
       }
     } else {
       this.enemyTransformLevel = nextLevel;
+    }
+
+    if (groundGear2) {
+      this.playGroundedLuffyGear2(sprite, isPlayer);
+      return;
     }
 
     const animKeyTransform = this.getAnimKey(
@@ -3368,8 +3399,6 @@ export default class BattleScene extends Phaser.Scene {
 
           const idle = this.getAnimKey(data.key, nextLevel, "idle");
           if (this.anims.exists(idle)) sprite.play(idle);
-
-
           this.soundManager?.playTransform(nextLevel);
 
         },
@@ -3378,6 +3407,72 @@ export default class BattleScene extends Phaser.Scene {
           this.time.delayedCall(500, () => this.setActionState(isPlayer, false));
         },
       });
+    });
+  }
+
+  private playGroundedLuffyGear2(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let steam = false;
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, contact);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    };
+    const contact = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== LUFFY_GEAR2_ANIMATION || steam || !stillActing()) return;
+      if (Number(frame.frame.name) < LUFFY_GEAR2_CONTACT_FRAME) return;
+      steam = true;
+      this.playLuffyGear2Steam(sprite);
+      this.soundManager?.playTransform(1);
+    };
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== LUFFY_GEAR2_ANIMATION) return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      sprite.play(this.getAnimKey("luffy",1,"idle"));
+      this.time.delayedCall(LUFFY_GEAR2_RECOVERY_MS, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) this.setActionState(isPlayer,false);
+      });
+    };
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== LUFFY_GEAR2_ANIMATION) return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer,false);
+        });
+      }
+    };
+    sprite.on(events.ANIMATION_UPDATE,contact);
+    sprite.on(events.ANIMATION_COMPLETE,finish);
+    sprite.on(events.ANIMATION_STOP,onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN,cleanup);
+    sprite.play(LUFFY_GEAR2_ANIMATION);
+  }
+
+  private playLuffyGear2Steam(sprite: Phaser.GameObjects.Sprite) {
+    if (!sprite.active || this.isBattleOver || !this.textures.exists("luffy-gear2-steam")) return;
+    const ground = getAttackSocket(sprite,[96,126]);
+    const x = ground.x + (sprite.flipX ? -1 : 1) * 22;
+    const ink = this.add.image(x, ground.y, "luffy-gear2-steam", 0)
+      .setName("luffy-gear2-steam").setOrigin(.5, .83)
+      .setDepth(sprite.depth + 1).setScale(1.38);
+    const state = { time: 0 };
+    const duration = 620;
+    this.tweens.add({
+      targets: state, time: duration, duration, ease: "Linear",
+      onUpdate: () => {
+        if (!ink.active) return;
+        if (!sprite.active || this.isBattleOver) { ink.destroy(); return; }
+        const fraction = state.time / duration;
+        ink.setFrame(Math.min(7, Math.floor(fraction * 8)))
+          .setPosition(x, ground.y - 13 * fraction)
+          .setAlpha(fraction < .58 ? .94 : .94 * (1 - fraction) / .42);
+      },
+      onComplete: () => { if (ink.active) ink.destroy(); },
     });
   }
 
@@ -3394,8 +3489,8 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     const genki = isSuper && fighter === "goku";
-    const windup = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "windup");
-    const release = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "release");
+    const windup = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "windup",isSuper);
+    const release = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "release",isSuper);
     const fallback = this.getSpriteAnimKey(attacker, level, genki ? "genki" : "special");
     // Replace the beams' former charge tweens with a longer pose hold, not
     // a second delay after release. Existing impact windows stay comparable.
@@ -4018,6 +4113,7 @@ export default class BattleScene extends Phaser.Scene {
               });
             break;
           }
+          case "luffy":
           case "dio":
           case "jotaro": {
             const fighter = getFighter(specialBaseKey);
@@ -4173,13 +4269,14 @@ export default class BattleScene extends Phaser.Scene {
     const attacker = isPlayer ? this.player : this.enemy;
     const defender = isPlayer ? this.enemy : this.player;
 
+    const wasSuper = isPlayer ? this.p1SuperActive : this.p2SuperActive;
     if (isPlayer) this.p1SuperActive = false;
     else this.p2SuperActive = false;
 
     if (this.scene.isActive()) {
       if (attacker && attacker.active) {
         const current = attacker.anims.currentAnim?.key;
-        const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery");
+        const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery",wasSuper);
         if (recovery && (current?.endsWith("_special") || current?.endsWith("_castrelease"))) {
           attacker.play(recovery);
         } else {

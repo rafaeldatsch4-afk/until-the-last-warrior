@@ -1,3 +1,5 @@
+import { LUFFY_SIGNATURE_POSES, signatureCastKey } from "../utils/LuffySignature";
+import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_POSES, LUFFY_GEAR2_POSE_MS } from "../utils/LuffyGear2Transform";
 import type Phaser from "phaser";
 import { GAIT_CELS } from "./AlternatingGait";
 import { getCombatPose } from "./CombatPoses";
@@ -142,6 +144,19 @@ export function registerFighterAnimations(
   }
   createAllForTex(key, key);
   createAllForTex(`${key}_ssj`, `${key}_ssj`);
+  if (key === "luffy") {
+    for (const move of ["bazooka","cymbal"] as const) {
+      if (!scene.textures.exists(LUFFY_SIGNATURE_POSES[move])) continue;
+      const pos = scene.textures.get(LUFFY_SIGNATURE_POSES[move]);
+      createTimedAnimation(signatureCastKey(move,"windup"),pos,[[0,move==="cymbal"?205:125]]);
+      createTimedAnimation(signatureCastKey(move,"release"),pos,[[1,move==="cymbal"?220:160]]);
+      createTimedAnimation(signatureCastKey(move,"recovery"),pos,[[2,115]]);
+    }
+  }
+  if (key === "luffy" && scene.textures.exists(LUFFY_GEAR2_POSES)) {
+    createTimedAnimation(LUFFY_GEAR2_ANIMATION, scene.textures.get(LUFFY_GEAR2_POSES),
+      LUFFY_GEAR2_POSE_MS.map((ms, i) => [i, ms] as const));
+  }
 
   if (
     key === "goku" ||
@@ -149,6 +164,7 @@ export function registerFighterAnimations(
     key === "naruto" ||
     key === "gohan" ||
     key === "itachi" ||
+    key === "luffy" ||
     key === "custom_999"
   ) {
     createAllForTex(`${key}_ui`, `${key}_ui`);

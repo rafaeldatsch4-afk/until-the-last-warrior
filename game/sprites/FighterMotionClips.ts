@@ -58,6 +58,11 @@ export function fighterMotionClip(fighter: string, action: string, clip: MotionC
 /** Prefer reviewed launch cels, preserving the old network animation names. */
 export function powerLaunchClips(fighter: string): Record<string, MotionClip> {
   const [entry, draw, hold, carry, extend] = powerLaunchProfile(fighter).spacing;
+  if (fighter === 'luffy') return {
+    castwindup: { frames: strip('punch', [entry, draw/2, hold/2]) },
+    castrelease: { frames: [['punch-2', carry], ['punch-2', extend], ['punch-3', 160]] },
+    castrecovery: { frames: [['punch-4', 48], ['punch-5', 62]] },
+  };
   return {
     castwindup: { frames: strip('launch', [entry, draw, hold]) },
     castrelease: { frames: strip('launch', [carry, extend, 160], 3) },

@@ -12,7 +12,7 @@ test('each roster member has a finite preparation, carry, release and recovery',
   for (const {key} of INITIAL_CHARACTERS) {
     assert.ok(key in POWER_LAUNCH_PROFILES, key);
     const clips = powerLaunchClips(key);
-    assert.equal(clips.castrelease.frames.at(-1)?.[0], POWER_RELEASE_FRAME);
+    assert.equal(clips.castrelease.frames.at(-1)?.[0], key === 'luffy' ? 'punch-3' : POWER_RELEASE_FRAME);
     for (const clip of Object.values(clips)) assert.ok(!clip.repeat && !clip.yoyo);
     const preEmission = [...clips.castwindup.frames, ...clips.castrelease.frames.slice(0,-1)];
     const expected = preEmission.reduce((total,[,duration]) => total + duration + 1000 / 60, 0);

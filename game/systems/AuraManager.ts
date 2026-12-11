@@ -238,7 +238,10 @@ export class AuraManager {
       auraColor = 0xffd700; // SSJ Gold
       ringColor = 0xffff00;
 
-      if (isUI) {
+      if (characterKey === "luffy") {
+        auraColor = transformLevel === 1 ? 0xf1accb : 0xf2e8ff;
+        ringColor = auraColor;
+      } else if (isUI) {
         auraColor = 0xffffff;
         ringColor = 0x00ffff;
       } else if (isUE) {

@@ -1,3 +1,17 @@
+import luffyBajrangPaletteUrl from "../assets/powers/luffy-bajrang-palette.png?url";
+import luffyBajrangFreeArmUrl from "../assets/powers/luffy-bajrang-free-arm.png?url";
+import luffyGear5LimbsUrl from "../assets/powers/luffy-gear5-limbs.png?url";
+import luffyShouldersUrl from "../assets/powers/luffy-gear5-shoulders.png?url";
+import { BAJRANG_LIMB_PALETTE, GEAR5_LIMBS, GEAR5_SHOULDERS } from "../battle/LuffyGear5Arms";
+import luffyPalmsUrl from "../assets/powers/luffy-signature-palms.png?url";
+import luffyBazookaPoseUrl from "../assets/powers/luffy-jet-bazooka-pose.png?url";
+import luffyCymbalPoseUrl from "../assets/powers/luffy-dawn-cymbal-pose.png?url";
+import { LUFFY_SIGNATURE_POSES, LUFFY_PALMS } from "../utils/LuffySignature";
+import gear2PosesUrl from "../assets/powers/luffy-gear2-poses.png?url";
+import { LUFFY_GEAR2_POSES } from "../utils/LuffyGear2Transform";
+import gear5RibbonUrl from "../assets/powers/luffy-gear5-ribbon.png?url";
+import luffyRubberUrl from "../assets/powers/luffy-rubber-strike.png?url";
+import luffySteamUrl from "../assets/powers/luffy-gear2-steam.png?url";
 import dioAlarmUrl from "../assets/powers/dio-alarm.png?url";
 import dioCarryUrl from "../assets/powers/dio-world-carry.png?url";
 import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
@@ -46,6 +60,17 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.spritesheet(GEAR5_LIMBS, luffyGear5LimbsUrl, {frameWidth:128,frameHeight:80});
+    this.load.image(BAJRANG_LIMB_PALETTE, luffyBajrangPaletteUrl);
+    this.load.image("luffy-bajrang-free-arm", luffyBajrangFreeArmUrl);
+    this.load.spritesheet(GEAR5_SHOULDERS, luffyShouldersUrl, {frameWidth:192,frameHeight:128});
+    this.load.spritesheet(LUFFY_PALMS, luffyPalmsUrl, {frameWidth:96,frameHeight:96});
+    this.load.spritesheet(LUFFY_SIGNATURE_POSES.bazooka, luffyBazookaPoseUrl, {frameWidth:192,frameHeight:128});
+    this.load.spritesheet(LUFFY_SIGNATURE_POSES.cymbal, luffyCymbalPoseUrl, {frameWidth:192,frameHeight:128});
+    this.load.spritesheet(LUFFY_GEAR2_POSES, gear2PosesUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet("luffy-gear5-ribbon", gear5RibbonUrl, { frameWidth: 144, frameHeight: 80 });
+    this.load.spritesheet("luffy-rubber-strike", luffyRubberUrl, { frameWidth: 96, frameHeight: 96 });
+    this.load.spritesheet("luffy-gear2-steam", luffySteamUrl, { frameWidth: 192, frameHeight: 192 });
     this.load.image("dio-road-roller", dioRollerUrl);
     this.load.image("dio-alarm", dioAlarmUrl);
     this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: 128, frameHeight: 112 });
@@ -222,6 +247,9 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   finishPreload() {
+    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", ...Object.values(LUFFY_SIGNATURE_POSES)]) {
+      if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
     registerPowerPoses(this);
     registerFighterMotionSockets(this);
     const currentState = window.UTLW?.state;

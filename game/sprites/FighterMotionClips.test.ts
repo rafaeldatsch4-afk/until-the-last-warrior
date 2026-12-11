@@ -151,8 +151,9 @@ test('generated auxiliary atlases include every new phase without changing sourc
   const keys = [...new Set(Object.values(FIGHTER_AUXILIARY_CLIPS).flatMap(clip => clip.frames.map(([frame]) => frame)))];
   for (const file of atlasFiles) {
     const original = JSON.parse(readFileSync(new URL(file, assetDir), 'utf8'));
-    const atlas = JSON.parse(readFileSync(new URL(file, generated), 'utf8'));
-    const png = readFileSync(new URL(atlas.meta.image, generated));
+    const runtime = /^luffy(?:_ssj|_ui)?\.json$/.test(file) ? assetDir : generated;
+    const atlas = JSON.parse(readFileSync(new URL(file, runtime), 'utf8'));
+    const png = readFileSync(new URL(atlas.meta.image, runtime));
     const { width, height, hasAlpha } = await sharp(png).metadata();
     assert.ok(hasAlpha && width! <= 2048 && height! <= 2048, file + ': texture size');
     const refined = new Set<string>(atlas.walkRefinement?.frames ?? []);
