@@ -1,3 +1,4 @@
+import { enforceAvailableModes } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import { openChallenge } from "../ui/ChallengeDialog";
 import Phaser from "phaser";
@@ -51,6 +52,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
   create() {
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.state = this.registry.get("gameState") as GameState;
+    enforceAvailableModes(this.state);
 
     if (this.cache.audio.exists("bgm_battle")) {
       this.sound.stopByKey("bgm_battle");

@@ -1,123 +1,116 @@
-"""Exercise the playable workshop and export comparable crops from its real preview atlas."""
-import base64
-import io
+"""Release regression for the archived Workshop and its legacy entry points."""
 import json
 import os
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter
 from playwright.sync_api import sync_playwright
 
-root = Path(__file__).resolve().parents[1]
-assets = root / "game/assets/custom-v2"
-anchors = json.loads((assets / "anchors.json").read_text())
-out = Path(os.environ.get("EVIDENCE_DIR", "test-results/workshop"))
-out.mkdir(parents=True, exist_ok=True)
-frames = [0, 4, 5, 6, 7, 10, 9]
+OUT = Path(os.getenv("EVIDENCE_DIR", "test-results/retirement"))
+OUT.mkdir(parents=True, exist_ok=True)
+URL = os.getenv("GAME_URL", "http://127.0.0.1:4173").rstrip("/")
+VERSION = os.getenv("EXPECTED_VERSION", "V7.20")
+STORY_RETIRED = os.getenv("EXPECT_STORY_RETIRED", "1") == "1"
+legacy = {"id": 999, "key": "custom_999", "name": "Fixture arquivada", "unlocked": True,
+          "customData": {"gi1": 1193046, "part_torso": "jotaro"}}
+story = {"level": 3, "exp": 40, "statPoints": 0, "stage": 5, "customCharacter": legacy,
+         "stats": {"attack": 10, "defense": 10, "ki": 10, "speed": 10, "health": 100}}
+original = {"gameMode": "story", "coins": 789, "p1CharacterId": 999, "p2CharacterId": 999,
+            "characters": [{"id": 0, "unlocked": True}, {"id": 1, "unlocked": True}, legacy],
+            "storyState": story, "unlockedTitles": ["Colecionador"], "settings": {"lowPerformanceMode": True}}
+record = json.dumps(original, ensure_ascii=False)
 
+def snapshot(page, scene):
+    return page.evaluate("""key=>{const s=gameInstance.scene.keys[key];
+      const all=[];const visit=nodes=>nodes.forEach(n=>{if(n.visible&&typeof n.text==='string')all.push(n.text);if(n.list)visit(n.list)});
+      visit(s.children.list);return all;}""", scene)
 
-def cell(image, frame):
-    w, h = image.width // 4, image.height // 4
-    x, y = frame % 4 * w, frame // 4 * h
-    return image.crop((x, y, x + w, y + h)).resize((384, 256), Image.Resampling.LANCZOS)
+def click(page, scene, label, mobile):
+    xy = page.wait_for_function("""([key,label])=>{
+      const s=gameInstance.scene.keys[key],c=gameInstance.canvas.getBoundingClientRect();
+      if (!s?.scene.isActive()) return null;
+      const find=a=>{for(const n of a){if(n.visible&&n.text===label)return n;
+        const q=n.list&&find(n.list);if(q)return q;}};
+      const r=label==='fight' ? s.fightBtn?.list.at(-1) : find(s.children.list);
+      if(!r||r.parentContainer?.alpha<.95)return null;
+      const q=r.getBounds(),x=c.x+q.centerX*c.width/s.cameras.main.width,y=c.y+q.centerY*c.height/s.cameras.main.height;
+      return document.elementFromPoint(x,y)===gameInstance.canvas ? [x,y] : null;
+    }""", arg=[scene,label], timeout=12000).json_value()
+    (page.touchscreen.tap if mobile else page.mouse.click)(*xy)
 
+def active(page, scene):
+    page.wait_for_function("name=>window.gameInstance?.scene.isActive(name)", arg=scene, timeout=90000)
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"),
                                  executable_path=os.getenv("CHROME_PATH"),
                                  args=["--disable-webgl"])
-    page = browser.new_page(viewport={"width": 1363, "height": 936})
-    page.goto(os.environ.get("GAME_URL", "http://127.0.0.1:4173"))
-    page.wait_for_function("window.gameInstance?.scene.isActive('MenuScene')", timeout=90000)
-    page.evaluate("""() => { gameInstance.scene.getScene('MenuScene').scene.start('CharacterCreatorScene'); }""")
-    page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
-
-    defaults = page.evaluate("""() => {
-      const state = gameInstance.scene.getScene('CharacterCreatorScene').state;
-      return state.toCustomData('goku','goku');
-    }""")
-
-    def render(head, accessory, primary=0xff8800, secondary=0x1849dc):
-        png = page.evaluate("""([defaults, head, accessory, primary, secondary]) => {
-          const scene = gameInstance.scene.getScene('CharacterCreatorScene');
-          const state = scene.state;
-          state.loadCustomData({...defaults, part_head:head,
-            part_torso:'spiderman', part_legs:'goku', part_feet:'saitama',
-            part_accessory:accessory, color_legs_1:primary, color_legs_2:secondary});
-          scene.preview.updatePreviewImmediate(state, 0, 0, 'goku', 'goku');
-          const tex = scene.preview.previewSprite.texture;
-          if (tex.key !== 'custom_preview' || !tex.customWardrobeArt) throw Error('missing posed preview');
-          return tex.getSourceImage().toDataURL();
-        }""", [defaults, head, accessory, primary, secondary])
-        return Image.open(io.BytesIO(base64.b64decode(png.split(",")[1]))).convert("RGBA")
-
-    original = None
-    for head, accessory in [("jotaro", "none"), ("jotaro", "scarf"), ("jotaro", "sword"),
-                            ("chapolim", "scarf"), ("goku", "headband"), ("chapolim", "straw_hat")]:
-        atlas = render(head, accessory)
-        row = Image.new("RGBA", (len(frames) * 384, 256))
-        for i, frame in enumerate(frames):
-            row.paste(cell(atlas, frame), (i * 384, 0))
-        row.save(out / f"{head}-{accessory}.png")
-        if head == "jotaro" and accessory == "none":
-            original = atlas
-
-    assert original is not None
-    secondary = render("jotaro", "none", secondary=0x00ff41)
-    primary = render("jotaro", "none", primary=0xd415ff)
-    boots = Image.open(assets / "feet-saitama.png")
-    instep = Image.open(assets / "instep-saitama.png")
-    diff_count = 0
-    for frame in frames:
-        base = cell(original, frame).convert("RGB")
-        recolored = cell(secondary, frame).convert("RGB")
-        diff_count += sum(max(px) > 12 for px in ImageChops.difference(base, recolored).getdata())
-        shaft = ImageChops.lighter(cell(boots, frame).getchannel("A"), cell(instep, frame).getchannel("A"))
-        shaft = shaft.filter(ImageFilter.MaxFilter(7))
-        pixels = ImageChops.difference(base, cell(primary, frame).convert("RGB"))
-        top = (anchors[frame]["ankleY"] - 7) * 2
-        spill = sum(max(pixels.getpixel((x,y))) > 48 and shaft.getpixel((x,y)) < 8
-                    for y in range(int(top + 2), 256) for x in range(384))
-        print(f"frame {frame}: {spill} trouser pixels beyond shaft")
-        assert spill == 0, (frame, spill)
-    assert diff_count > 20, "secondary colour must affect visible Dogi pixels with Hero boots"
-    # Isolate the collar by toggling only the accessory. The central strip
-    # crosses the chin and the front of the neck, excluding the flying tails.
-    for head in ["chapolim", "jotaro"]:
-        def default_render(accessory):
-            return render(head, accessory, defaults["color_legs_1"], defaults["color_legs_2"])
-        bare = default_render("none")
-        wrapped = default_render("scarf")
-        detail = Image.new("RGBA", (len(frames) * 96, 160))
-        for column, frame in enumerate(frames):
-            x,y = (round(v*2) for v in anchors[frame]["neck"])
-            clean, scarf = cell(bare, frame), cell(wrapped, frame)
-            crop = (x-52,y-42,x+44,y+38)
-            detail.paste(clean.crop(crop), (column*96,0))
-            detail.paste(scarf.crop(crop), (column*96,80))
-            delta = ImageChops.difference(clean.convert("RGB"), scarf.convert("RGB"))
-            rows = [dy for dy in range(-22,28) for dx in range(-3,7)
-                    if max(delta.getpixel((x+dx,y+dy))) > 40]
-            assert rows, (head, frame, "collar missing")
-            # Units are double-resolution pixels relative to this pose's neck.
-            # Jotaro's painted chin reaches below the anchor; the hood sits higher.
-            low, high = (3, 15) if head == "jotaro" else (-3, 13)
-            assert low <= min(rows) <= low+6 and 3 <= max(rows) <= high, (head, frame, min(rows), max(rows))
-            print(head, frame, "collar rows", min(rows), max(rows))
-        detail.resize((detail.width*2,detail.height*2), Image.Resampling.NEAREST).save(out / f"collar-{head}.png")
-
-    # Refresh the piece labels after loading the representative outfit.
-    page.evaluate("""() => { gameInstance.scene.getScene('CharacterCreatorScene').ui.refresh(); }""")
-    # Jotaro with the scarf is the outfit currently displayed in the editor.
-    for pose in ["Parado","Andar","Soco","Chute","Defesa"]:
-        if pose != "Parado":
-            x,y = page.evaluate("""() => {
-              const s = gameInstance.scene.getScene('CharacterCreatorScene');
-              const b = s.poseButtonLabel.getBounds(), c = gameInstance.canvas.getBoundingClientRect();
-              return [c.left+b.centerX*c.width/s.cameras.main.width, c.top+b.centerY*c.height/s.cameras.main.height];
-            }""")
-            page.mouse.click(x,y)
-        page.wait_for_function("""pose => gameInstance.scene.getScene('CharacterCreatorScene').preview.poseLabel === pose""", arg=pose)
-        if pose != "Soco":
-            page.screenshot(path=out / f"editor-jotaro-{pose}.png")
+    for mobile in (False, True):
+        kind = "mobile" if mobile else "desktop"
+        opts = {"viewport": {"width": 844, "height": 390} if mobile else {"width": 1363, "height": 936}}
+        if mobile:
+            opts.update(is_mobile=True, has_touch=True, user_agent="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        page = browser.new_page(**opts)
+        page.add_init_script("if(!localStorage.getItem('utlw_save_v1'))localStorage.setItem('utlw_save_v1'," + json.dumps(record) + ");")
+        tailwind = os.getenv("TAILWIND")
+        if tailwind:
+            page.route("https://cdn.tailwindcss.com/**",lambda route:route.fulfill(path=tailwind,content_type="application/javascript"))
+        # No sign-in, multiplayer request or production write is part of this test.
+        page.route("https://**/*firebase*/**",lambda route:route.abort())
+        old_url = URL + ("/mod-storage" if mobile else "/oficina")
+        if os.getenv("EXPECT_REMOTE_REWRITES") != "1":
+            # The CI static host lacks the production SPA rewrite.
+            page.route(old_url, lambda route: route.fulfill(response=page.request.get(URL + "/")))
+        page.goto(old_url)
+        active(page, "MenuScene")
+        page.evaluate("()=>window.UTLW.save()")
+        assert page.evaluate("localStorage.getItem('utlw_save_v1')") == record
+        assert page.evaluate("""story=>{const g=gameInstance,s=window.UTLW.state;
+          return !g.scene.keys.CharacterCreatorScene && (!story || !g.scene.keys.StoryHubScene)
+            && !s.characters.some(c=>c.id===999) && !s.storyState?.customCharacter
+            && s.p1CharacterId===0 && s.p2CharacterId===1 && (!story || s.gameMode==='single');
+        }""",STORY_RETIRED)
+        # An old Phaser entry cannot activate an unregistered scene.
+        page.evaluate("""story=>{const g=gameInstance;g.scene.start('CharacterCreatorScene');
+          if(story)g.scene.start('StoryHubScene');}""",STORY_RETIRED)
+        assert page.evaluate("gameInstance.scene.isActive('MenuScene')")
+        menu = snapshot(page,"MenuScene")
+        assert "CRIAR PERSONAGEM" not in menu and VERSION in menu and "CONFIGURAÇÕES" in menu, menu
+        assert page.evaluate("""v=>{const s=gameInstance.scene.keys.MenuScene;
+          const label=s.children.list.find(n=>n.text===v);
+          return label.x < s.cameras.main.width*.25 && label.y > s.cameras.main.height*.7;
+        }""",VERSION)
+        page.screenshot(path=OUT / f"{kind}-menu.png")
+        click(page,"MenuScene","COMEÇAR",mobile)
+        active(page,"ModeSelectScene")
+        modes=snapshot(page,"ModeSelectScene")
+        assert {"TREINAMENTO","1 VS 1 (CPU)","ARCADE","TORNEIO"}.issubset(modes),modes
+        assert ("HISTÓRIA" in modes) != STORY_RETIRED, modes
+        assert ("1 VS 1 (LOCAL)" in modes) != mobile, modes
+        assert any("ONLINE" in mode for mode in modes), modes
+        page.screenshot(path=OUT / f"{kind}-modos.png")
+        click(page,"ModeSelectScene","TREINAMENTO",mobile)
+        active(page,"CharacterSelectScene")
+        assert "Fixture arquivada" not in snapshot(page,"CharacterSelectScene")
+        page.screenshot(path=OUT / f"{kind}-seletor.png")
+        click(page,"CharacterSelectScene","fight",mobile)
+        active(page,"BattleScene")
+        assert page.evaluate("""()=>{const b=gameInstance.scene.keys.BattleScene;
+          return b.playerData.id!==999 && b.enemyData.id!==999 && b.gameState.gameMode==='training';}""")
+        attack_time = page.evaluate("gameInstance.scene.keys.BattleScene.p1LastAttackTime")
+        if mobile:
+            x, y = page.evaluate("""()=>{const g=gameInstance,b=g.scene.keys.BattleScene;
+              const c=g.canvas.getBoundingClientRect(),button=b.battleInput.mobileControls.find(o=>o.name==='touch-ATK');
+              return [c.left+button.x*c.width/b.cameras.main.width,c.top+button.y*c.height/b.cameras.main.height];}""")
+            page.touchscreen.tap(x,y)
+        else:
+            page.keyboard.press("e",delay=65)
+        page.wait_for_function("time=>gameInstance.scene.keys.BattleScene.p1LastAttackTime>time",arg=attack_time)
+        page.evaluate("()=>{window.UTLW.state.coins+=1;window.UTLW.save();}")
+        saved=page.evaluate("JSON.parse(localStorage.getItem('utlw_save_v1'))")
+        assert saved["coins"] == 790 and saved["storyState"] == story
+        assert [c for c in saved["characters"] if c["id"]==999] == [legacy]
+        (OUT/f"{kind}-resultado.json").write_text(json.dumps({"menu":menu,"modes":modes,
+            "ataquePorEntradaReal":True,"saveIntactoNaEntrada":True,"registroPreservadoNoSaveNormal":True}, ensure_ascii=False,indent=2))
+        page.close()
+        print(f"PASS {kind}: menu, rota antiga, Treino, save intacto e registro preservado",flush=True)
     browser.close()

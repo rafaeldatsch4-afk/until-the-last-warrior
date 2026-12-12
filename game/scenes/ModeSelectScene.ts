@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import Phaser from "phaser";
 import { GameState } from "../types";
@@ -199,6 +200,7 @@ export default class ModeSelectScene extends Phaser.Scene {
       },
     ];
 
+    if (!AVAILABLE_MODES.story) modes.splice(modes.findIndex(m => m.mode === "story"), 1);
     if (isMobile) {
       const idx = modes.findIndex((m) => m.mode === "local_pvp");
       if (idx !== -1) modes.splice(idx, 1);

@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES } from "../utils/AvailableModes";
 import Phaser from "phaser";
 import { transitionTo } from "../utils/sceneTransition";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
@@ -240,7 +241,7 @@ export default class ProfileScene extends Phaser.Scene {
     // --- SECTION 3: PROGRESSO DO MODO HISTÓRIA (Left Bottom) ---
     const storyY = columnsY + statsH + 8;
     const storyH = totalColsH - statsH - 8;
-    this.createStoryProgressSection(leftColX, storyY, colW, storyH);
+    if (AVAILABLE_MODES.story) this.createStoryProgressSection(leftColX, storyY, colW, storyH);
 
     // --- SECTION 4: CONQUISTAS & TÍTULOS (Right Column) ---
     this.createAchievementsSection(rightColX, columnsY, colW, totalColsH);

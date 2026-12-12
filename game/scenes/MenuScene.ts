@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import Phaser from "phaser";
 import { GameState } from "../types";
@@ -302,7 +303,7 @@ export default class MenuScene extends Phaser.Scene {
       0xf1c40f,
     );
 
-    this.createMenuButton(
+    if (AVAILABLE_MODES.workshop) this.createMenuButton(
       5,
       "CRIAR PERSONAGEM",
       () => {
@@ -314,7 +315,7 @@ export default class MenuScene extends Phaser.Scene {
     );
 
     this.createMenuButton(
-      6,
+      AVAILABLE_MODES.workshop ? 6 : 5,
       "CONFIGURAÇÕES",
       () => {
         this.resumeAudioContext();

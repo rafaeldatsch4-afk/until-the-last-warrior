@@ -1,4 +1,5 @@
-import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
+import { AVAILABLE_MODES, activeStory, enforceAvailableModes, isWorkshopCharacter, preserveWorkshopRecords } from "../utils/AvailableModes";
+import { doc, setDoc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../../firebase/init";
 import { GameState } from "../types";
 
@@ -93,11 +94,25 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
   try {
     const payload = sanitizePayload({
       ...saveData,
+      storyState: activeStory(saveData.storyState),
       lastSyncedAt: Date.now(),
     });
 
     const progressRef = doc(db, "users", userId, "save", "progress");
-    await setDoc(progressRef, payload, { merge: true });
+    if (!AVAILABLE_MODES.workshop && Array.isArray(payload.characters)) {
+      // Firestore replaces arrays. Read the latest archived entries within the
+      // transaction so saving stock unlocks cannot erase a legacy fighter.
+      await runTransaction(db, async tx => {
+        const previous = await tx.get(progressRef);
+        const roster = previous.data()?.characters;
+        tx.set(progressRef, {
+          ...payload,
+          characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+        }, { merge: true });
+      });
+    } else {
+      await setDoc(progressRef, payload, { merge: true });
+    }
 
     // Also update core user document for leaderboard / profile stats
     if (saveData.stats || saveData.coins !== undefined) {
@@ -186,8 +201,8 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
   }
 
   // 3. Status da Campanha Atual (Modo História)
-  if (cloudSave.storyState) {
-    const cloudStory = cloudSave.storyState;
+  const cloudStory = activeStory(cloudSave.storyState);
+  if (cloudStory) {
     if (!state.storyState) {
       state.storyState = cloudStory;
       changed = true;
@@ -235,7 +250,7 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
           match.unlocked = true;
           changed = true;
         }
-      } else if (savedChar.id === 999 && savedChar.customData) {
+      } else if (AVAILABLE_MODES.workshop && savedChar.id === 999 && savedChar.customData) {
         state.characters.push(savedChar);
         changed = true;
       }
@@ -250,13 +265,18 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
     state.settings = { ...(state.settings || {}), ...cloudSave.settings };
   }
 
+  enforceAvailableModes(state);
   if (changed && window.UTLW && window.UTLW.save) {
     window.UTLW.save();
   }
 
   window.dispatchEvent(
     new CustomEvent("cloud-save-loaded", {
-      detail: { cloudSave, merged: changed },
+      detail: {
+        cloudSave: { ...cloudSave, storyState: cloudStory, characters: AVAILABLE_MODES.workshop
+          ? cloudSave.characters : cloudSave.characters?.filter(c => !isWorkshopCharacter(c)) },
+        merged: changed,
+      },
     })
   );
 

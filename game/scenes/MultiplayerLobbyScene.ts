@@ -1,3 +1,4 @@
+import { enforceAvailableModes } from "../utils/AvailableModes";
 import Phaser from "phaser";
 import { auth } from "../../firebase/init";
 import { CharacterData, GameState } from "../types";
@@ -43,6 +44,7 @@ export default class MultiplayerLobbyScene extends Phaser.Scene {
 
   create() {
     this.gameState = this.registry.get("gameState") as GameState;
+    enforceAvailableModes(this.gameState);
     this.localCharacterId = this.gameState.p1CharacterId;
     this.playerName = auth.currentUser?.displayName || auth.currentUser?.email?.split("@")[0] || `Guerreiro ${Phaser.Math.Between(100, 999)}`;
     this.currentMode = "menu";
