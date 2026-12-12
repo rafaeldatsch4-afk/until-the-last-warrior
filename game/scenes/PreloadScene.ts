@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES } from "../utils/AvailableModes";
 import luffyBajrangPaletteUrl from "../assets/powers/luffy-bajrang-palette.png?url";
 import luffyBajrangFreeArmUrl from "../assets/powers/luffy-bajrang-free-arm.png?url";
 import luffyGear5LimbsUrl from "../assets/powers/luffy-gear5-limbs.png?url";
@@ -79,7 +80,7 @@ export default class PreloadScene extends Phaser.Scene {
     preloadItachiAtlases(this);
     preloadRosterAtlases(this);
     preloadFighterMotionAtlases(this);
-    preloadCustomArt(this);
+    if (AVAILABLE_MODES.workshop) preloadCustomArt(this);
     const width = this.cameras.main.width;
     const height = this.cameras.main.height;
 
@@ -256,7 +257,7 @@ export default class PreloadScene extends Phaser.Scene {
     const chars = currentState?.characters ?? INITIAL_CHARACTERS;
 
     const customChar = chars.find((c: any) => c.key === "custom_999");
-    if (customChar) {
+    if (AVAILABLE_MODES.workshop && customChar) {
       generateCustomSprite(this, customChar as any);
     }
     generateItachiSprite(this);

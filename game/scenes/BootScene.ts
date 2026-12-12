@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES, activeStory, enforceAvailableModes, preserveLocalArchive } from "../utils/AvailableModes";
 import { readAudioPreferences, audioOutput, routeSoundEffects } from "../utils/SettingsPreferences";
 import { detectLowEndDevice } from "../systems/DeviceCapability";
 import { transitionTo } from "../utils/sceneTransition";
@@ -23,7 +24,7 @@ export default class BootScene extends Phaser.Scene {
     this.cameras.main.fadeIn(300, 0, 0, 0);
     // Initialize Global Game State if it doesn't exist
     if (!window.UTLW) {
-console.log("Initializing Game State...");
+      console.log("Initializing Game State...");
 
       // Default State
       const defaultState: GameState = {
@@ -63,7 +64,6 @@ console.log("Initializing Game State...");
         const savedData = localStorage.getItem("utlw_save_v1");
         if (savedData) {
           const parsed = JSON.parse(savedData);
-          console.log("Found save data:", parsed);
 
           // Restore basic stats safely
           if (typeof parsed.coins === "number" && !isNaN(parsed.coins))
@@ -101,7 +101,7 @@ console.log("Initializing Game State...");
                   match.unlocked = true;
                   console.log(`Restored unlocked char: ${match.name}`);
                 }
-              } else if (!match && savedChar.id === 999) {
+              } else if (AVAILABLE_MODES.workshop && !match && savedChar.id === 999) {
                 if (savedChar.key === "custom_999" && savedChar.customData) {
                   defaultState.characters.push(savedChar);
                   console.log("Restored custom character from save.");
@@ -117,7 +117,7 @@ console.log("Initializing Game State...");
 
           // Restore achievements safely
           if (parsed.storyState) {
-            defaultState.storyState = parsed.storyState;
+            defaultState.storyState = activeStory(parsed.storyState);
           }
           if (parsed.stats) {
             defaultState.stats = { ...defaultState.stats, ...parsed.stats };
@@ -145,29 +145,37 @@ console.log("Initializing Game State...");
         // Fallback to default state silently if corrupt
       }
 
-      // Set Global Object with Save Method
+      enforceAvailableModes(defaultState);
+      const currentSave = () => ({
+        coins: defaultState.coins,
+        difficulty: defaultState.difficulty,
+        gameMode: defaultState.gameMode,
+        p1CharacterId: defaultState.p1CharacterId,
+        p2CharacterId: defaultState.p2CharacterId,
+        stats: defaultState.stats,
+        storyState: defaultState.storyState,
+        unlockedTitles: defaultState.unlockedTitles,
+        equippedTitle: defaultState.equippedTitle,
+        settings: defaultState.settings,
+        characters: defaultState.characters.map((c) => {
+          if (c.id === 999) return c; // Save full raw data for custom character
+          return { id: c.id, unlocked: c.unlocked };
+        }),
+      });
+      const initial = currentSave();
+      let lastState = JSON.stringify(initial);
       window.UTLW = {
         state: defaultState,
         save: () => {
           try {
-            const dataToSave = {
-              coins: window.UTLW.state.coins,
-              difficulty: window.UTLW.state.difficulty,
-              gameMode: window.UTLW.state.gameMode,
-              p1CharacterId: window.UTLW.state.p1CharacterId,
-              p2CharacterId: window.UTLW.state.p2CharacterId,
-              stats: window.UTLW.state.stats,
-              storyState: window.UTLW.state.storyState,
-              unlockedTitles: window.UTLW.state.unlockedTitles,
-              equippedTitle: window.UTLW.state.equippedTitle,
-              settings: window.UTLW.state.settings,
-              characters: window.UTLW.state.characters.map((c) => {
-                if (c.id === 999) return c; // Save full raw data for custom character
-                return { id: c.id, unlocked: c.unlocked };
-              }),
-            };
-            localStorage.setItem("utlw_save_v1", JSON.stringify(dataToSave));
-            // console.log('Game Saved'); // Uncomment for debugging
+            const current = currentSave();
+            const serialized = JSON.stringify(current);
+            if (serialized === lastState) return;
+            const stored = localStorage.getItem("utlw_save_v1");
+            let previous = {};
+            try { previous = stored ? JSON.parse(stored) ?? {} : {}; } catch { /* Existing corrupt-save fallback. */ }
+            localStorage.setItem("utlw_save_v1", JSON.stringify(preserveLocalArchive(current, previous, initial)));
+            lastState = serialized;
           } catch (e) {
             console.error("Failed to save game:", e);
           }
@@ -211,6 +219,8 @@ console.log("Initializing Game State...");
         }
       });
       console.log("Auto-Save initialized (5s interval)");
+    } else {
+      enforceAvailableModes(window.UTLW.state);
     }
 
     // Ensure registry is synced

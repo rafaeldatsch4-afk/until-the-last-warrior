@@ -1,3 +1,4 @@
+import { AVAILABLE_MODES } from "../game/utils/AvailableModes";
 import React, { useState, useEffect, useCallback } from 'react';
 import { auth, db } from '../firebase/init';
 import { 
@@ -712,7 +713,7 @@ export const AuthButton: React.FC = () => {
                   {/* RIGHT COLUMN: Campaign Status & Trophy Room */}
                   <div className="flex flex-col flex-1 min-w-0 md:w-1/2 gap-3">
                      {/* Campaign State Card */}
-                     <div className="bg-black/60 rounded-xl p-4 border border-purple-500/30 shadow-[inset_0_0_20px_rgba(0,0,0,0.8)] relative overflow-hidden">
+                     {AVAILABLE_MODES.story && <div className="bg-black/60 rounded-xl p-4 border border-purple-500/30 shadow-[inset_0_0_20px_rgba(0,0,0,0.8)] relative overflow-hidden">
                        <div className="flex items-center justify-between mb-3">
                          <div className="flex items-center gap-2">
                            <span className="text-lg">📜</span>
@@ -780,7 +781,7 @@ export const AuthButton: React.FC = () => {
                            <p className="text-[10px] text-gray-500 mt-1">Acesse o Modo História no menu para criar seu guerreiro!</p>
                          </div>
                        )}
-                     </div>
+                     </div>}
 
                      {/* Conquistas Card (Emparelhado com ProfileScene) */}
                      <div className="bg-black/70 rounded-xl p-3 sm:p-4 border border-yellow-500/40 shadow-[inset_0_0_20px_rgba(0,0,0,0.8)] flex-1 flex flex-col min-h-[220px] max-h-[260px]">

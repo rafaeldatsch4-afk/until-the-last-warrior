@@ -1,3 +1,4 @@
+import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
 import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_CONTACT_FRAME, LUFFY_GEAR2_POSES, LUFFY_GEAR2_RECOVERY_MS, luffyGear2StartsGrounded } from "../utils/LuffyGear2Transform";
 import { installLuffyGear5Ribbon } from "../battle/LuffyGear5Ribbon";
@@ -447,6 +448,7 @@ export default class BattleScene extends Phaser.Scene {
     if (this.p1StunTween) { this.p1StunTween.stop(); this.p1StunTween = undefined; }
     if (this.p2StunTween) { this.p2StunTween.stop(); this.p2StunTween = undefined; }
 
+    enforceAvailableModes(this.gameState);
     const chars = this.gameState.characters;
     this.playerData =
       chars.find((c) => c.id === this.gameState.p1CharacterId) || chars[0];

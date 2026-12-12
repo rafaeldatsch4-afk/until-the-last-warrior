@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { AVAILABLE_MODES } from "./utils/AvailableModes";
 import BootScene from "./scenes/BootScene";
 import PreloadScene from "./scenes/PreloadScene";
 import MenuScene from "./scenes/MenuScene";
@@ -36,9 +37,9 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
     SettingsScene,
     PauseScene,
     MultiplayerLobbyScene,
-    CharacterCreatorScene,
+    ...(AVAILABLE_MODES.workshop ? [CharacterCreatorScene] : []),
     LeaderboardScene,
-    StoryHubScene,
+    ...(AVAILABLE_MODES.story ? [StoryHubScene] : []),
     ProfileScene,
   ],
 
