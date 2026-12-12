@@ -1,0 +1,2700 @@
+diff --git a/components/AchievementToast.tsx b/components/AchievementToast.tsx
+index f2d159c..37c71dc 100644
+--- a/components/AchievementToast.tsx
++++ b/components/AchievementToast.tsx
+@@ -103,7 +103,7 @@ export const AchievementToast: React.FC = () => {
+   }, []);
+ 
+   return (
+-    <div className="absolute z-50 flex flex-col gap-2 pointer-events-none" style={{ top: 'max(4rem, calc(3rem + env(safe-area-inset-top)))', left: 'max(1rem, env(safe-area-inset-left))' }}>
++    <div className="absolute z-50 flex flex-col gap-2 pointer-events-none" style={{ top: 'max(4rem, calc(3rem + env(safe-area-inset-top)))', left: 'max(1rem, env(safe-area-inset-left))', pointerEvents: 'none' }}>
+       <AnimatePresence>
+         {toasts.map(toast => (
+           <motion.div
+@@ -111,7 +111,8 @@ export const AchievementToast: React.FC = () => {
+             initial={{ opacity: 0, x: -50, scale: 0.9 }}
+             animate={{ opacity: 1, x: 0, scale: 1 }}
+             exit={{ opacity: 0, scale: 0.8 }}
+-            className="bg-[#111625] border-2 border-[#f1c40f] rounded-lg p-3 w-72 shadow-[0_0_15px_rgba(241,196,15,0.4)] flex items-start gap-3 pointer-events-auto"
++            className="bg-[#111625] border-2 border-[#f1c40f] rounded-lg p-3 w-72 shadow-[0_0_15px_rgba(241,196,15,0.4)] flex items-start gap-3 pointer-events-none"
++            style={{ pointerEvents: 'none' }}
+           >
+             <div className="bg-[#f1c40f] rounded-full p-2 flex-shrink-0 mt-1 shadow-[0_0_10px_rgba(241,196,15,0.8)] flex items-center justify-center h-10 w-10">
+               <span className="text-xl">🏆</span>
+diff --git a/game/creator/CreatorEquipment.ts b/game/creator/CreatorEquipment.ts
+new file mode 100644
+index 0000000..55ab195
+--- /dev/null
++++ b/game/creator/CreatorEquipment.ts
+@@ -0,0 +1,29 @@
++import { accessoryFitsHead } from "./CreatorPartOptions";
++
++/** Independent gear slots. The retired neck accessory is intentionally absent. */
++export const EQUIPMENT = {
++  head: ['straw_hat','headband'],
++  face: ['scouter'],
++  back: ['cape'],
++  hand: ['sword'],
++} as const;
++export type EquipmentSlot = keyof typeof EQUIPMENT;
++export type CreatorEquipment = Partial<{ [S in EquipmentSlot]: typeof EQUIPMENT[S][number] }>;
++const slots = Object.keys(EQUIPMENT) as EquipmentSlot[];
++
++export function resolveEquipment(data: { equipment?: CreatorEquipment; part_accessory?: string; part_head?: string }): CreatorEquipment {
++  const equipped: CreatorEquipment = {};
++  const legacy = !data.equipment && data.part_accessory;
++  for (const slot of slots) {
++    const item = data.equipment?.[slot] ?? legacy;
++    if (typeof item === 'string' && (EQUIPMENT[slot] as readonly string[]).includes(item)) {
++      Object.assign(equipped, { [slot]: item });
++    }
++  }
++  if (equipped.head && !accessoryFitsHead(equipped.head, data.part_head ?? '')) delete equipped.head;
++  return equipped;
++}
++
++export function legacyAccessory(equipped: CreatorEquipment) {
++  return equipped.hand ?? equipped.head ?? equipped.face ?? equipped.back ?? 'none';
++}
+diff --git a/game/creator/CreatorPartOptions.ts b/game/creator/CreatorPartOptions.ts
+index 00a9b9c..a59c5e4 100644
+--- a/game/creator/CreatorPartOptions.ts
++++ b/game/creator/CreatorPartOptions.ts
+@@ -18,7 +18,7 @@ export const partOptions = {
+   ],
+   legs: ["goku", "spiderman", "jotaro", "saitama", "vegeta", "chapolim", "naruto", "sasuke", "luffy", "shinigami"],
+   feet: ["goku", "spiderman", "chapolim", "saitama", "vegeta", "jotaro", "naruto", "sasuke", "luffy", "shinigami"],
+-  accessory: ["none", "straw_hat", "sword", "headband", "cape", "scouter", "scarf"],
++  accessory: ["none", "straw_hat", "sword", "headband", "cape", "scouter"],
+ };
+ 
+ /** Every head works under a hat; the saved head choice stays available and unchanged. */
+diff --git a/game/creator/CreatorState.ts b/game/creator/CreatorState.ts
+index abd25ab..9c627ae 100644
+--- a/game/creator/CreatorState.ts
++++ b/game/creator/CreatorState.ts
+@@ -1,3 +1,4 @@
++import { EQUIPMENT, legacyAccessory, resolveEquipment, type CreatorEquipment, type EquipmentSlot } from "./CreatorEquipment";
+ import { partOptions, getAvailableHeadOptions, accessoryFitsHead, skinColors, hairColors, giColors } from "./CreatorPartOptions";
+ import type { CharacterData } from "../types";
+ 
+@@ -41,7 +42,36 @@ export class CreatorState {
+     accessory: 0,
+   };
+ 
++  private gear?: CreatorEquipment;
++  public equipment(): CreatorEquipment {
++    return resolveEquipment({ equipment: this.gear, part_accessory: partOptions.accessory[this.style_idx.accessory],
++      part_head: partOptions.head[this.style_idx.head] });
++  }
++  public equip(slot: EquipmentSlot, item: string) {
++    // Keep temporarily hidden headgear when editing an independent slot.
++    const next = this.gear ? { ...this.gear } : this.equipment();
++    if (!this.gear && this.removedAccessory === 'headband') next.head = 'headband';
++    if (item === 'none') delete next[slot];
++    else if ((EQUIPMENT[slot] as readonly string[]).includes(item) && accessoryFitsHead(item, this.getEquippedHead())) {
++      Object.assign(next, { [slot]: item });
++    } else return false;
++    this.gear = next;
++    this.removedAccessory = null;
++    return true;
++  }
++  public randomizeAccessory(index: number) {
++    this.gear = undefined;
++    this.style_idx.accessory = index;
++  }
++  public selectPart(part: 'head' | 'torso' | 'legs' | 'feet', item: string) {
++    const index = partOptions[part].indexOf(item);
++    if (index < 0) return;
++    this.style_idx[part] = index;
++    this.validateConstraints();
++  }
++
+   public getEquippedAccessory(): string {
++    if (this.gear) return legacyAccessory(this.equipment());
+     return partOptions.accessory[this.style_idx.accessory] || "none";
+   }
+ 
+@@ -58,6 +88,7 @@ export class CreatorState {
+   }
+ 
+   public validateConstraints() {
++    if (this.gear) return;
+     const heads = this.getAvailableHeads();
+     if (this.style_idx.head >= heads.length) {
+       this.style_idx.head = 0;
+@@ -80,7 +111,7 @@ export class CreatorState {
+   private stepPart(part: keyof typeof this.style_idx, options: string[], step: 1 | -1) {
+     if (!options.length) return;
+     // Choosing an accessory yourself replaces the one a head took off.
+-    if (part === "accessory") this.removedAccessory = null;
++    if (part === "accessory") { this.removedAccessory = null; this.gear = undefined; }
+     const head = this.getEquippedHead();
+     do {
+       this.style_idx[part] = (this.style_idx[part] + step + options.length) % options.length;
+@@ -117,6 +148,7 @@ export class CreatorState {
+   /** Restore IDs after applying accessory constraints; array positions are not save IDs. */
+   public loadCustomData(data: CustomData) {
+     this.importedColors = {};
++    this.gear = data.equipment ? resolveEquipment(data) : undefined;
+     for (const part of ["accessory", "torso", "legs", "feet"] as const) {
+       const id = data[`part_${part}`];
+       this.style_idx[part] = Math.max(0, partOptions[part].indexOf(id ?? ""));
+@@ -147,6 +179,7 @@ export class CreatorState {
+       skin: this.getColor("skin"), hair: this.getColor("hair"),
+       sp1_id: sp1, sp2_id: sp2, aura_id: this.aura_preset_id, aura_mode: this.aura_mode,
+       part_head: this.getEquippedHead(), part_accessory: this.getEquippedAccessory(),
++      ...(this.gear ? { equipment: this.equipment() } : {}),
+       part_torso: partOptions.torso[this.style_idx.torso] ?? "goku",
+       part_legs: partOptions.legs[this.style_idx.legs] ?? "goku",
+       part_feet: partOptions.feet[this.style_idx.feet] ?? "goku",
+diff --git a/game/creator/CreatorUI.ts b/game/creator/CreatorUI.ts
+index cef0452..cc4e7c4 100644
+--- a/game/creator/CreatorUI.ts
++++ b/game/creator/CreatorUI.ts
+@@ -1,8 +1,9 @@
+ import Phaser from "phaser";
++import { EQUIPMENT, type EquipmentSlot } from "./CreatorEquipment";
++import { accessoryFitsHead } from "./CreatorPartOptions";
+ import { CreatorState } from "./CreatorState";
+ import {
+   partOptions,
+-  getAvailableHeadOptions,
+   auraColors,
+   skinColors,
+   hairColors,
+@@ -10,13 +11,19 @@ import {
+ } from "./CreatorPartOptions";
+ import { AURA_PRESETS, AuraManager, AuraPreset } from "../systems/AuraManager";
+ 
+-export type CreatorTab = "style" | "colors" | "aura" | "skills";
++export type CreatorTab = "style" | "equipment" | "colors" | "aura" | "skills";
++type PartGroup = 'head' | 'torso' | 'legs' | 'feet';
++const pieceGroups: Record<PartGroup, string> = {head:'Cabeça',torso:'Peitoral',legs:'Calça',feet:'Calçado'};
++const equipmentGroups: Record<EquipmentSlot, string> = {head:'Cabeça',face:'Rosto',back:'Costas',hand:'Mão'};
++
+ 
+ export class CreatorUI {
+   private scene: Phaser.Scene;
+   private onUpdate: () => void;
+   public onTestCharge?: () => void;
+   private currentTab: CreatorTab = "style";
++  private catalogGroup?: PartGroup | EquipmentSlot;
++  private catalogPage = 0;
+   private panelContainer?: Phaser.GameObjects.Container;
+   private tabButtons: Phaser.GameObjects.Container[] = [];
+   private activeModalContainer?: Phaser.GameObjects.Container;
+@@ -115,7 +122,7 @@ export class CreatorUI {
+     bg.strokeRoundedRect(0, 0, panelW, panelH, 12);
+ 
+     // Corner accents
+-    bg.lineStyle(2, 0xf5b85b, 0.7);
++    bg.lineStyle(2, 0x80f0cd, 0.7);
+     const bLen = 14;
+     // Top-Left
+     bg.moveTo(0, bLen).lineTo(0, 0).lineTo(bLen, 0);
+@@ -133,10 +140,11 @@ export class CreatorUI {
+     const tabH = 40;
+     const tabY = 7;
+     const tabs: { key: CreatorTab; label: string; icon: string }[] = [
+-      { key: "style", label: "PEÇAS", icon: "👕" },
+-      { key: "colors", label: "CORES", icon: "🎨" },
+-      { key: "aura", label: "AURA", icon: "⚡" },
+-      { key: "skills", label: "GOLPES", icon: "🔥" },
++      { key: "style", label: "Peças", icon: "" },
++      { key: "equipment", label: "Equipar", icon: "" },
++      { key: "colors", label: "Cores", icon: "🎨" },
++      { key: "aura", label: "Aura", icon: "⚡" },
++      { key: "skills", label: "Golpes", icon: "🔥" },
+     ];
+     const tabWidth = (panelW - 28) / tabs.length;
+ 
+@@ -153,7 +161,7 @@ export class CreatorUI {
+         tab.key === this.currentTab,
+         () => {
+           if (this.currentTab === tab.key) return;
+-          this.currentTab = tab.key;
++          this.currentTab = tab.key; this.catalogGroup = undefined; this.catalogPage = 0;
+           this.refreshTabs(panelW, panelH);
+         }
+       );
+@@ -183,7 +191,7 @@ export class CreatorUI {
+       .text(0, 0, label, {
+         fontSize: "12px",
+         fontStyle: "bold",
+-        color: isActive ? "#f5b85b" : "#aeb9ca",
++        color: isActive ? "#80f0cd" : "#aeb9ca",
+         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+         letterSpacing: 0.5,
+         resolution: 2,
+@@ -205,7 +213,7 @@ export class CreatorUI {
+     hit.on("pointerout", () => {
+       if (this.isDestroyed) return;
+       this.drawTabBg(bg, w, h, isActive, false);
+-      txt.setColor(isActive ? "#f5b85b" : "#aeb9ca");
++      txt.setColor(isActive ? "#80f0cd" : "#aeb9ca");
+     });
+ 
+     hit.on("pointerdown", () => {
+@@ -226,12 +234,12 @@ export class CreatorUI {
+   ) {
+     graphics.clear();
+     if (isActive) {
+-      graphics.fillStyle(0x3a2b1c, 0.95);
++      graphics.fillStyle(0x23423b, 0.95);
+       graphics.fillRoundedRect(-w / 2, -h / 2, w, h, 6);
+-      graphics.lineStyle(1.5, 0xf5b85b, 1);
++      graphics.lineStyle(1.5, 0x80f0cd, 1);
+       graphics.strokeRoundedRect(-w / 2, -h / 2, w, h, 6);
+     } else {
+-      graphics.fillStyle(isHover ? 0x1e293b : 0x0f172a, 0.8);
++      graphics.fillStyle(isHover ? 0x1e293b : 0x141d1e, 0.8);
+       graphics.fillRoundedRect(-w / 2, -h / 2, w, h, 6);
+       graphics.lineStyle(1, isHover ? 0x475569 : 0x1e293b, 0.8);
+       graphics.strokeRoundedRect(-w / 2, -h / 2, w, h, 6);
+@@ -256,8 +264,8 @@ export class CreatorUI {
+     const contentContainer = this.scene.add.container(0, 52);
+     this.panelContainer.add(contentContainer);
+ 
+-    if (this.currentTab === "style") {
+-      this.renderStyleTab(contentContainer, panelW, panelH);
++    if (this.currentTab === "style" || this.currentTab === "equipment") {
++      this.renderCatalog(contentContainer, panelW, panelH, this.currentTab === "equipment");
+     } else if (this.currentTab === "colors") {
+       this.renderColorsTab(contentContainer, panelW, panelH);
+     } else if (this.currentTab === "aura") {
+@@ -267,14 +275,8 @@ export class CreatorUI {
+     }
+   }
+ 
+-  // --- TAB 1: ESTILO & PEÇAS ---
+-  private renderStyleTab(
+-    container: Phaser.GameObjects.Container,
+-    panelW: number,
+-    panelH: number
+-  ) {
++  private renderCatalog(container: Phaser.GameObjects.Container, panelW: number, panelH: number, gear: boolean) {
+     const state = this.stateRef!;
+-
+     const getHeadName = (id: string) => {
+       const map: { [key: string]: string } = {
+         goku: "Goku (Saiyajin)",
+@@ -342,191 +344,106 @@ export class CreatorUI {
+ 
+     const getAccName = (id: string) => {
+       const map: { [key: string]: string } = {
+-        none: "Nenhum Acessório",
+-        straw_hat: "Chapéu de Palha",
+-        sword: "Katana Suprema",
+-        headband: "Bandana Ninja",
+-        cape: "Capa Heroica",
+-        scouter: "Scouter Saiyajin",
+-        scarf: "Cachecol Shinobi",
++        none: "Sem peça",
++        straw_hat: "Chapéu de palha",
++        sword: "Katana",
++        headband: "Bandana",
++        cape: "Capa",
++        scouter: "Scouter",
+       };
+       return map[id] || id;
+     };
+ 
+-    const getAvailableHeads = () => {
+-      const acc = partOptions.accessory[state.style_idx.accessory] || "none";
+-      return getAvailableHeadOptions(acc);
+-    };
+-
+-    let headValTxtRef: Phaser.GameObjects.Text | null = null;
+ 
+-    const rows = [
+-      {
+-        id: "head",
+-        label: "CABEÇA / ROSTO",
+-        icon: "👤",
+-        getVal: () => {
+-          const heads = getAvailableHeads();
+-          const headId = heads[state.style_idx.head] || "goku";
+-          return getHeadName(headId);
+-        },
+-        onPrev: () => {
+-          const heads = getAvailableHeads();
+-          state.prevPart("head", heads);
+-        },
+-        onNext: () => {
+-          const heads = getAvailableHeads();
+-          state.nextPart("head", heads);
+-        },
+-      },
+-      {
+-        id: "torso",
+-        label: "TRONCO / TRAJE",
+-        icon: "🥋",
+-        getVal: () => getTorsoName(partOptions.torso[state.style_idx.torso]),
+-        onPrev: () => state.prevPart("torso", partOptions.torso),
+-        onNext: () => state.nextPart("torso", partOptions.torso),
+-      },
+-      {
+-        id: "legs",
+-        label: "PERNAS / CALÇA",
+-        icon: "👖",
+-        getVal: () => getLegsName(partOptions.legs[state.style_idx.legs]),
+-        onPrev: () => state.prevPart("legs", partOptions.legs),
+-        onNext: () => state.nextPart("legs", partOptions.legs),
+-      },
+-      {
+-        id: "feet",
+-        label: "PÉS / CALÇADO",
+-        icon: "🥾",
+-        getVal: () => getFeetName(partOptions.feet[state.style_idx.feet]),
+-        onPrev: () => state.prevPart("feet", partOptions.feet),
+-        onNext: () => state.nextPart("feet", partOptions.feet),
+-      },
+-      {
+-        id: "accessory",
+-        label: "ACESSÓRIO EXTRA",
+-        icon: "⚔️",
+-        getVal: () => getAccName(partOptions.accessory[state.style_idx.accessory]),
+-        onPrev: () => {
+-          state.prevPart("accessory", partOptions.accessory);
+-          state.validateConstraints();
+-          if (headValTxtRef) {
+-            const heads = getAvailableHeads();
+-            const headId = heads[state.style_idx.head] || "goku";
+-            headValTxtRef.setText(getHeadName(headId));
+-          }
+-        },
+-        onNext: () => {
+-          state.nextPart("accessory", partOptions.accessory);
+-          state.validateConstraints();
+-          if (headValTxtRef) {
+-            const heads = getAvailableHeads();
+-            const headId = heads[state.style_idx.head] || "goku";
+-            headValTxtRef.setText(getHeadName(headId));
+-          }
+-        },
+-      },
+-    ];
+-
+-    const availH = panelH - 58;
+-    const gapY = 8;
+-    const cardH = Math.min(68, Math.max(40, Math.floor((availH - 4 * gapY - 6) / 5)));
+-    const startY = 4;
+-
+-    rows.forEach((row, idx) => {
+-      const rowY = startY + idx * (cardH + gapY);
+-
+-      // Row Container
+-      const rowBox = this.scene.add.graphics();
+-      rowBox.fillStyle(0x0f172a, 0.7);
+-      rowBox.fillRoundedRect(14, rowY, panelW - 28, cardH, 6);
+-      rowBox.lineStyle(1, 0x1e293b, 0.8);
+-      rowBox.strokeRoundedRect(14, rowY, panelW - 28, cardH, 6);
+-
+-      // Label
+-      const txtLabel = this.scene.add
+-        .text(26, rowY + 12, row.label, {
+-          fontSize: "10px",
+-          fontStyle: "bold",
+-          color: "#cbd5e1",
+-          fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+-          resolution: 2,
+-        })
+-        .setOrigin(0, 0.5);
+-
+-      // Selector Pill on the right
+-      const pillW = panelW - 48;
+-      const pillX = panelW / 2;
+-      const pillH = Math.min(38, cardH - 23);
+-      const pillY = rowY + cardH - pillH / 2 - 2;
+-
+-      const pillBg = this.scene.add.graphics();
+-      pillBg.fillStyle(0x1e293b, 0.95);
+-      pillBg.fillRoundedRect(pillX - pillW / 2, pillY - pillH / 2, pillW, pillH, 5);
+-      pillBg.lineStyle(1.5, 0x334155, 0.9);
+-      pillBg.strokeRoundedRect(pillX - pillW / 2, pillY - pillH / 2, pillW, pillH, 5);
+-
+-      const valTxt = this.scene.add
+-        .text(pillX, pillY, row.getVal(), {
+-          fontSize: "12px",
+-          fontStyle: "bold",
+-          color: "#fff3df",
+-          fontFamily: "system-ui, sans-serif",
+-          resolution: 2,
+-        })
+-        .setOrigin(0.5);
+-
+-      if (row.id === "head") {
+-        headValTxtRef = valTxt;
+-      }
+-      this.fitText(valTxt, pillW - 88);
+-
+-      // Left Arrow with larger hit area
+-      const arrowL = this.scene.add
+-        .text(pillX - pillW / 2 + 16, pillY, "◀", {
+-          fontSize: "13px",
+-          color: "#f5b85b",
+-        })
+-        .setOrigin(0.5)
+-        .setPadding(10, 8)
+-        .setInteractive({ useHandCursor: true });
+-
+-      arrowL.on("pointerdown", () => {
+-        if (this.isDestroyed) return;
+-        row.onPrev();
+-        valTxt.setText(row.getVal());
+-        this.fitText(valTxt, pillW - 88);
+-        this.onUpdate();
++    const nameOf = (group: string, id: string) => gear ? getAccName(id) :
++      ({head:getHeadName,torso:getTorsoName,legs:getLegsName,feet:getFeetName}[group as PartGroup])(id);
++    const picked = state.equipment();
++    const groups = gear ? equipmentGroups : pieceGroups;
++    const current = (group: string) => gear ? picked[group as EquipmentSlot] ?? 'none'
++      : partOptions[group as PartGroup][state.style_idx[group as PartGroup]];
++
++    const t = (x:number,y:number,label:string,size:number,color='#e6f4ef') => this.scene.add
++      .text(x,y,label,{fontFamily:'system-ui,sans-serif',fontSize:size+'px',fontStyle:'bold',color,resolution:2});
++    const card = (x:number,y:number,w:number,h:number, label:string, value:string, onClick:()=>void, selected=false, thumb?:string) => {
++      const bg = this.scene.add.graphics();
++      bg.fillStyle(selected ? 0x203c36 : 0x172222,1); bg.fillRoundedRect(x,y,w,h,6);
++      bg.lineStyle(selected ? 2 : 1, selected ? 0x80f0cd : 0x304644,1); bg.strokeRoundedRect(x,y,w,h,6);
++      const img = thumb ? this.thumbFor(thumb,x+19,y+h/2,Math.min(27,h-6)) : undefined;
++      const inset = img ? 37 : 10;
++      const subtitle=t(x+inset,y+7,label,10,'#a4b9b4');
++      const main=t(x+inset,y+(label ? h-23 : Math.floor(h/2)-8),value,13,selected?'#80f0cd':'#e6f4ef');
++      this.fitText(main,w-inset-8);
++      const hit=this.scene.add.rectangle(x+w/2,y+h/2,w,h,0,0).setInteractive({useHandCursor:true});
++      hit.on('pointerdown',()=>{ if (!this.isDestroyed) onClick(); });
++      container.add([bg,...(img ? [img] : []),subtitle,main,hit]);
++    };
++    const group = this.catalogGroup;
++    const pad=12, gap=7, cellW=(panelW-pad*2-gap)/2;
++    if (!group || !(group in groups)) {
++      container.add(t(pad,6,gear?'Combine os detalhes':'Monte o lutador',19));
++      container.add(t(pad,30,gear?'Uma peça por região':'Toque numa categoria para abrir o catálogo',10,'#a4b9b4'));
++      Object.entries(groups).forEach(([id,label],i)=> {
++        const item=current(id);
++        card(pad+(i%2)*(cellW+gap),50+Math.floor(i/2)*53,cellW,46,label,nameOf(id,item),()=>{
++          this.catalogGroup=id as typeof this.catalogGroup; this.catalogPage=0; this.refresh();
++        });
+       });
+-      arrowL.on("pointerover", () => arrowL.setColor("#facc15").setScale(1.2));
+-      arrowL.on("pointerout", () => arrowL.setColor("#f5b85b").setScale(1));
+-
+-      // Right Arrow with larger hit area
+-      const arrowR = this.scene.add
+-        .text(pillX + pillW / 2 - 16, pillY, "▶", {
+-          fontSize: "13px",
+-          color: "#f5b85b",
+-        })
+-        .setOrigin(0.5)
+-        .setPadding(10, 8)
+-        .setInteractive({ useHandCursor: true });
+-
+-      arrowR.on("pointerdown", () => {
+-        if (this.isDestroyed) return;
+-        row.onNext();
+-        valTxt.setText(row.getVal());
+-        this.fitText(valTxt, pillW - 88);
++      return;
++    }
++    const selected=current(group);
++    const list = gear
++      ? ['none', ...EQUIPMENT[group as EquipmentSlot]].filter(id=>id!=='headband' ||
++        (selected!=='straw_hat' && accessoryFitsHead(id,state.getEquippedHead())))
++      : partOptions[group as PartGroup];
++    const title=(groups as Record<string,string>)[group];
++    card(pad,4,94,35,'','‹ Categorias',()=>{this.catalogGroup=undefined;this.refresh();});
++    container.add(t(pad+105,12,title,16));
++    const rowH=40,top=47, room=panelH-52-top-44;
++    const pageSize=Math.max(2,Math.floor(room/(rowH+5))*2);
++    const pages=Math.max(1,Math.ceil(list.length/pageSize));
++    this.catalogPage=Math.min(pages-1,this.catalogPage);
++    list.slice(this.catalogPage*pageSize,(this.catalogPage+1)*pageSize).forEach((id,i)=>{
++      const thumb = id==='none' || id==='muscle' ? undefined : gear ? 'wardrobe:accessory-'+id
++        : group==='head' ? 'wardrobe:portrait-'+id : 'wardrobe2:'+group+'-'+id;
++      card(pad+(i%2)*(cellW+gap),top+Math.floor(i/2)*(rowH+5),cellW,rowH,'',nameOf(group,id),()=>{
++        if (gear) state.equip(group as EquipmentSlot,id); else state.selectPart(group as PartGroup,id);
+         this.onUpdate();
+-      });
+-      arrowR.on("pointerover", () => arrowR.setColor("#facc15").setScale(1.2));
+-      arrowR.on("pointerout", () => arrowR.setColor("#f5b85b").setScale(1));
+-
+-      container.add([rowBox, txtLabel, pillBg, valTxt, arrowL, arrowR]);
++        this.refresh();
++      },selected===id,thumb);
+     });
++    if (pages>1) {
++      const y=panelH-52-39;
++      card(pad,y,76,31,'','‹',()=>{this.catalogPage=Math.max(0,this.catalogPage-1);this.refresh();});
++      card(panelW-pad-76,y,76,31,'','›',()=>{this.catalogPage=Math.min(pages-1,this.catalogPage+1);this.refresh();});
++      container.add(t(panelW/2-12,y+8,`${this.catalogPage+1}/${pages}`,12));
++    }
++  }
++
++  private thumbFor(sourceKey: string,x: number,y: number,size: number) {
++    if (!this.scene.textures.exists(sourceKey)) return;
++    const key='editor-icon:'+sourceKey;
++    if (!this.scene.textures.exists(key)) {
++      const source=this.scene.textures.get(sourceKey).getSourceImage();
++      if (!(source instanceof HTMLImageElement || source instanceof HTMLCanvasElement)) return;
++      const scale=sourceKey.startsWith('wardrobe2:') ? 4 : 1;
++      const w=source.width/scale,h=source.height/scale;
++      const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;
++      const ctx=tmp.getContext('2d');if (!ctx) return;
++      ctx.drawImage(source,0,0,w,h,0,0,w,h);
++      const data=ctx.getImageData(0,0,w,h).data;
++      let a=w,b=h,c=0,d=0;
++      for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++)if(data[(yy*w+xx)*4+3]>70){
++        a=Math.min(a,xx);b=Math.min(b,yy);c=Math.max(c,xx+1);d=Math.max(d,yy+1);
++      }
++      if (a>=c || b>=d) return;
++      const cropped=document.createElement('canvas');cropped.width=c-a;cropped.height=d-b;
++      cropped.getContext('2d')?.drawImage(tmp,a,b,c-a,d-b,0,0,c-a,d-b);
++      this.scene.textures.addCanvas(key,cropped);
++    }
++    const img=this.scene.add.image(x,y,key);
++    return img.setScale(size/Math.max(img.width,img.height));
+   }
+ 
+-  // --- TAB 2: PALETA & CORES ---
+   private renderColorsTab(
+     container: Phaser.GameObjects.Container,
+     panelW: number,
+@@ -599,7 +516,7 @@ export class CreatorUI {
+       const cardY = startY + row * (cardH + gapY);
+ 
+       const card = this.scene.add.graphics();
+-      card.fillStyle(0x0f172a, 0.8);
++      card.fillStyle(0x141d1e, 0.8);
+       card.fillRoundedRect(cardX, cardY, colW, cardH, 6);
+       card.lineStyle(1, 0x1e293b, 0.8);
+       card.strokeRoundedRect(cardX, cardY, colW, cardH, 6);
+@@ -657,7 +574,7 @@ export class CreatorUI {
+       const arrowL = this.scene.add
+         .text(pillCenterX - pillW / 2 + 10, pillCenterY, "◀", {
+           fontSize: "11px",
+-          color: "#f5b85b",
++          color: "#80f0cd",
+         })
+         .setOrigin(0.5)
+         .setPadding(8, 6)
+@@ -676,7 +593,7 @@ export class CreatorUI {
+       const arrowR = this.scene.add
+         .text(pillCenterX + pillW / 2 - 10, pillCenterY, "▶", {
+           fontSize: "11px",
+-          color: "#f5b85b",
++          color: "#80f0cd",
+         })
+         .setOrigin(0.5)
+         .setPadding(8, 6)
+@@ -713,7 +630,7 @@ export class CreatorUI {
+     const bannerY = 4;
+     const bannerH = 46;
+     const bannerCard = this.scene.add.graphics();
+-    bannerCard.fillStyle(0x0f172a, 0.92);
++    bannerCard.fillStyle(0x141d1e, 0.92);
+     bannerCard.fillRoundedRect(14, bannerY, cardW, bannerH, 6);
+     bannerCard.lineStyle(1.5, auraHex, 0.9);
+     bannerCard.strokeRoundedRect(14, bannerY, cardW, bannerH, 6);
+@@ -788,11 +705,11 @@ export class CreatorUI {
+       const pBg = this.scene.add.graphics();
+       const drawCard = (hover: boolean) => {
+         pBg.clear();
+-        pBg.fillStyle(isSelected ? 0x1e293b : 0x0f172a, 0.95);
++        pBg.fillStyle(isSelected ? 0x1e293b : 0x141d1e, 0.95);
+         pBg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 5);
+         pBg.lineStyle(
+           isSelected ? 1.5 : 1,
+-          isSelected ? 0xf5b85b : hover ? 0x475569 : 0x1e293b,
++          isSelected ? 0x80f0cd : hover ? 0x475569 : 0x1e293b,
+           1
+         );
+         pBg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 5);
+@@ -809,7 +726,7 @@ export class CreatorUI {
+         .text(-btnW / 2 + 24, 0, preset.name, {
+           fontSize: "11px",
+           fontStyle: isSelected ? "bold" : "normal",
+-          color: isSelected ? "#f5b85b" : "#cbd5e1",
++          color: isSelected ? "#80f0cd" : "#cbd5e1",
+           fontFamily: "system-ui, sans-serif",
+           resolution: 2,
+         })
+@@ -822,7 +739,7 @@ export class CreatorUI {
+           .text(btnW / 2 - 10, 0, "✓", {
+             fontSize: "12px",
+             fontStyle: "bold",
+-            color: "#f5b85b",
++            color: "#80f0cd",
+           })
+           .setOrigin(0.5);
+       }
+@@ -949,7 +866,7 @@ export class CreatorUI {
+     // Card 1: Especial 1
+     const sp1CardY = 4;
+     const sp1Card = this.scene.add.graphics();
+-    sp1Card.fillStyle(0x0f172a, 0.85);
++    sp1Card.fillStyle(0x141d1e, 0.85);
+     sp1Card.fillRoundedRect(14, sp1CardY, cardW, cardH, 6);
+     sp1Card.lineStyle(1.5, 0x0284c7, 0.9);
+     sp1Card.strokeRoundedRect(14, sp1CardY, cardW, cardH, 6);
+@@ -958,7 +875,7 @@ export class CreatorUI {
+       .text(26, sp1CardY + 22, "GOLPE ESPECIAL", {
+         fontSize: "12px",
+         fontStyle: "900",
+-        color: "#f5b85b",
++        color: "#80f0cd",
+         letterSpacing: 1,
+         fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+         resolution: 2,
+@@ -1007,7 +924,7 @@ export class CreatorUI {
+     // Card 2: Super Especial 2
+     const sp2CardY = sp1CardY + cardH + gapY;
+     const sp2Card = this.scene.add.graphics();
+-    sp2Card.fillStyle(0x0f172a, 0.85);
++    sp2Card.fillStyle(0x141d1e, 0.85);
+     sp2Card.fillRoundedRect(14, sp2CardY, cardW, cardH, 6);
+     sp2Card.lineStyle(1.5, 0xeab308, 0.9);
+     sp2Card.strokeRoundedRect(14, sp2CardY, cardW, cardH, 6);
+@@ -1170,7 +1087,7 @@ export class CreatorUI {
+         {
+           fontSize: "15px",
+           fontStyle: "900",
+-          color: isSuper ? "#facc15" : "#f5b85b",
++          color: isSuper ? "#facc15" : "#80f0cd",
+           fontFamily: "system-ui, sans-serif",
+           letterSpacing: 1,
+           resolution: 2,
+@@ -1226,7 +1143,7 @@ export class CreatorUI {
+         const card = this.scene.add.container(bx, by);
+ 
+         const bBg = this.scene.add.graphics();
+-        bBg.fillStyle(0x0f172a, 0.9);
++        bBg.fillStyle(0x141d1e, 0.9);
+         bBg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+         bBg.lineStyle(1, 0x1e293b, 0.9);
+         bBg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+@@ -1249,14 +1166,14 @@ export class CreatorUI {
+           bBg.clear();
+           bBg.fillStyle(isSuper ? 0x2e2008 : 0x0c2742, 1);
+           bBg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+-          bBg.lineStyle(1.5, isSuper ? 0xfacc15 : 0xf5b85b, 1);
++          bBg.lineStyle(1.5, isSuper ? 0xfacc15 : 0x80f0cd, 1);
+           bBg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+           bTxt.setColor(isSuper ? "#fef08a" : "#7dd3fc");
+         });
+ 
+         hit.on("pointerout", () => {
+           bBg.clear();
+-          bBg.fillStyle(0x0f172a, 0.9);
++          bBg.fillStyle(0x141d1e, 0.9);
+           bBg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+           bBg.lineStyle(1, 0x1e293b, 0.9);
+           bBg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+diff --git a/game/scenes/BattleScene.ts b/game/scenes/BattleScene.ts
+index 01ea941..c46925e 100644
+--- a/game/scenes/BattleScene.ts
++++ b/game/scenes/BattleScene.ts
+@@ -1,3 +1,5 @@
++import { resolveEquipment } from "../creator/CreatorEquipment";
++import { KATANA_CONTACT_CELS, KATANA_TARGET_AREAS, KATANA_WORKSHOP_TARGET_AREAS, katanaContact, type BladePose } from "../sprites/CustomKatana";
+ import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
+ import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_CONTACT_FRAME, LUFFY_GEAR2_POSES, LUFFY_GEAR2_RECOVERY_MS, luffyGear2StartsGrounded } from "../utils/LuffyGear2Transform";
+ import { installLuffyGear5Ribbon } from "../battle/LuffyGear5Ribbon";
+@@ -2412,10 +2414,16 @@ export default class BattleScene extends Phaser.Scene {
+       this.setActionState(isPlayer, false);
+       return;
+     }
+-    const impact = clip.frames[key === form || isFighterMotionTexture(clip.frames[0].textureKey) ? comboContactIndex : 2];
+-    const accessory = data.customData?.part_accessory;
++    const katana = data.key === "custom_999" && !!data.customData && resolveEquipment(data.customData).hand === "sword";
++    const bladeFrames = (clip.frames[0].frame.texture as Phaser.Textures.Texture & {
++      customFrameBlades?: Record<string, BladePose>;
++    }).customFrameBlades;
++    const katanaSwing = katana && bladeFrames && clip.frames[KATANA_CONTACT_CELS[0]] &&
++      bladeFrames[String(clip.frames[KATANA_CONTACT_CELS[0]].textureFrame)];
++    const contactIndex = key === form || isFighterMotionTexture(clip.frames[0].textureKey) ? comboContactIndex : 2;
++    const impact = clip.frames[contactIndex];
+     const stats = strikeProperties(key.replace(/_(combo[1-3]|punch|kick)$/, ""), slot, attacker.scaleX,
+-      data.key === "custom_999" && accessory === "sword");
++      katana);
+     const facing = target.x < attacker.x ? -1 : 1;
+     attacker.setFlipX(facing < 0);
+     let resolved = false;
+@@ -2434,13 +2442,43 @@ export default class BattleScene extends Phaser.Scene {
+       if (batmanFinisher && frame === clip.frames[5]) {
+         this.launchComboBatarang(isPlayer, facing, stats.damage, level, batmanShoved);
+       }
+-      if (frame !== impact || resolved) return;
+-      resolved = true;
+-      if (!inPlantedReach(target.x - attacker.x, target.y - attacker.y, facing,
+-        stats.reach)) {
++      if (resolved) return;
++      let contact: { x: number; y: number } | undefined;
++      if (katanaSwing) {
++        const index = clip.frames.indexOf(frame);
++        if (!KATANA_CONTACT_CELS.some(active => active === index)) return;
++        if (target.active && (target.x - attacker.x) * facing >= 0) {
++          const previous = bladeFrames[String(clip.frames[index - 1].textureFrame)];
++          const current = bladeFrames[String(frame.textureFrame)];
++          if (previous && current) {
++            // Test in the defender's art space. A rotated jump still uses the
++            // head/body, without adding the empty corners of a world-space box.
++            const transform = target.getWorldTransformMatrix();
++            const customBody = (target.texture as Phaser.Textures.Texture & { customBodyNormalized?: boolean }).customBodyNormalized;
++            const local = katanaContact(previous, current, point => {
++              const world = getAttackSocket(attacker, point);
++              const q = transform.applyInverse(world.x, world.y);
++              const x = q.x + target.displayOriginX, y = q.y + target.displayOriginY;
++              return { x: target.flipX ? target.width - x : x, y: target.flipY ? target.height - y : y };
++            }, customBody ? KATANA_WORKSHOP_TARGET_AREAS : KATANA_TARGET_AREAS);
++            if (local) contact = getAttackSocket(target, [local.x, local.y]);
++          }
++        }
++        if (!contact) {
++          if (index === KATANA_CONTACT_CELS[1]) {
++            resolved = true;
++            this.soundManager?.playMeleeWhiff();
++          }
++          return;
++        }
++      } else if (frame !== impact) {
++        return;
++      } else if (!inPlantedReach(target.x - attacker.x, target.y - attacker.y, facing, stats.reach)) {
++        resolved = true;
+         this.soundManager?.playMeleeWhiff();
+         return;
+       }
++      resolved = true;
+       if (batmanFinisher) {
+         batmanShoved = true;
+         const defended = isPlayer ? this.enemyDefending : this.playerDefending;
+@@ -2454,7 +2492,7 @@ export default class BattleScene extends Phaser.Scene {
+       }
+       if (isOnlineMode(this.gameState.gameMode) && isPlayer !== (this.localPlayerIndex === 1)) return;
+       if (stats.implement === "blade") this.soundManager?.playSwordSlash(slot === 2);
+-      this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)));
++      this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)), false, false, undefined, contact);
+       if (stats.ki) this.modifyKi(isPlayer, stats.ki);
+     };
+     const onComplete = (animation: Phaser.Animations.Animation) => {
+@@ -4802,7 +4840,8 @@ export default class BattleScene extends Phaser.Scene {
+     return this.takeDamage(isP, baseDmg, false, true) === true;
+   }
+ 
+-  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller") {
++  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller",
++    meleeContact?: { x: number; y: number }) {
+     if (this.isBattleOver || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
+     // This reaction belongs to transformed DIO's super, never to standard hits.
+     if (reaction && ((isP ? this.enemyData : this.playerData).key !== "dio" ||
+@@ -5165,8 +5204,8 @@ export default class BattleScene extends Phaser.Scene {
+ 
+       // Special reactions already drew their impact: avoid doubling the sparks.
+       if (signature !== "absorb" && signature !== "shield") this.createImpactEffect(
+-        target.x,
+-        target.y + 40,
++        meleeContact?.x ?? target.x,
++        meleeContact?.y ?? target.y + 40,
+         isGuardStrained ? 0xff4400 : 0x3498db,
+         "block",
+       ); // Blue shield spark or red strained spark
+@@ -5260,7 +5299,7 @@ export default class BattleScene extends Phaser.Scene {
+       // Add requested screen-shake and particle burst
+       if (targetActing) {
+         // CLASH EFFECT! (Both attacking / exchanging blows)
+-        this.createImpactEffect(target.x, target.y + 60, 0xfffc00, "clash", dmg);
++        this.createImpactEffect(meleeContact?.x ?? target.x, meleeContact?.y ?? target.y + 60, 0xfffc00, "clash", dmg);
+         if (this.soundManager) this.soundManager.playDamageImpact(dmg, isCritical, false, true);
+ 
+         // Haptic feedback: Quick double pulse for clash
+@@ -5270,7 +5309,7 @@ export default class BattleScene extends Phaser.Scene {
+         if (this.battleCamera) {
+           this.battleCamera.shake(isCritical ? 145 : 95, isCritical ? 0.016 : 0.008);
+         }
+-        this.createImpactEffect(target.x, target.y + 60, 0xffaa00, "melee", dmg);
++        this.createImpactEffect(meleeContact?.x ?? target.x, meleeContact?.y ?? target.y + 60, 0xffaa00, "melee", dmg);
+         if (this.soundManager) this.soundManager.playDamageImpact(dmg, isCritical, false, false);
+ 
+         // Haptic feedback: Standard vs Critical hits
+diff --git a/game/scenes/CharacterCreatorScene.ts b/game/scenes/CharacterCreatorScene.ts
+index f4830dd..452bba3 100644
+--- a/game/scenes/CharacterCreatorScene.ts
++++ b/game/scenes/CharacterCreatorScene.ts
+@@ -119,23 +119,6 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+     for (let y = 0; y < height; y += 44) grid.moveTo(0, y).lineTo(width, y);
+     grid.strokePath();
+ 
+-    // Ambient floating embers/energy particles
+-    if (this.textures.exists("particle")) {
+-      this.particleEmitter = this.add.particles(0, 0, "particle", {
+-        x: { min: 0, max: width },
+-        y: { min: 0, max: height },
+-        lifespan: 4000,
+-        speedY: { min: -10, max: -26 },
+-        speedX: { min: -6, max: 6 },
+-        scale: { start: 0.4, end: 0 },
+-        alpha: { start: 0.3, end: 0 },
+-        tint: [0xf5b85b, 0xfacc15, 0x818cf8],
+-        quantity: 1,
+-        frequency: 300,
+-        blendMode: "ADD",
+-      });
+-    }
+-
+     if (this.cameras.main.postFX) {
+       this.cameras.main.postFX.addVignette(0.5, 0.5, 0.75, 0.35);
+     }
+@@ -149,7 +132,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       .text(0, -5, "OFICINA DO GUERREIRO", {
+         fontSize: "19px",
+         fontStyle: "900",
+-        color: "#f5b85b",
++        color: "#80f0cd",
+         stroke: "#000000",
+         strokeThickness: 3.5,
+         letterSpacing: 2,
+@@ -160,7 +143,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       .setOrigin(0.5);
+ 
+     const headerSub = this.add
+-      .text(0, 13, "ESCOLHA AS PEÇAS. DÊ A SUA IDENTIDADE.", {
++      .text(0, 13, "PROJETO DE LUTADOR / UTLW", {
+         fontSize: "9.5px",
+         fontStyle: "bold",
+         color: "#aeb9ca",
+@@ -310,13 +293,13 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+     // 1. Right Glass Panel Background (Depth 3: underneath character preview, pedestal & auras)
+     const bg = this.add.graphics().setDepth(3);
+     this.rightPanelBg = bg;
+-    bg.fillStyle(0x0a0f1d, 0.88);
++    bg.fillStyle(0x111919, 1);
+     bg.fillRoundedRect(panelX, panelY, panelW, panelH, 12);
+     bg.lineStyle(1.5, 0x1e293b, 0.9);
+     bg.strokeRoundedRect(panelX, panelY, panelW, panelH, 12);
+ 
+     // Corner accents
+-    bg.lineStyle(2, 0xfacc15, 0.7);
++    bg.lineStyle(2, 0x80f0cd, 0.7);
+     const bLen = 14;
+     // Top-Left
+     bg.moveTo(panelX, panelY + bLen).lineTo(panelX, panelY).lineTo(panelX + bLen, panelY);
+@@ -343,7 +326,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       nameCardBg.clear();
+       nameCardBg.fillStyle(isHover ? 0x1e293b : 0x0f172a, 0.95);
+       nameCardBg.fillRoundedRect(12, nameCardY, nameCardW, nameCardH, 6);
+-      nameCardBg.lineStyle(1.5, isHover ? 0xf5b85b : 0x334155, 0.9);
++      nameCardBg.lineStyle(1.5, isHover ? 0x80f0cd : 0x334155, 0.9);
+       nameCardBg.strokeRoundedRect(12, nameCardY, nameCardW, nameCardH, 6);
+     };
+     drawNameBg(false);
+@@ -352,7 +335,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       .text(nameCardCenterX - 8, nameCardY + nameCardH / 2, `⚔️ ${this.builderData.name}`, {
+         fontSize: "14px",
+         fontStyle: "bold",
+-        color: "#f5b85b",
++        color: "#80f0cd",
+         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+         resolution: 2,
+       })
+@@ -361,7 +344,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+     this.editIconTxt = this.add
+       .text(nameCardCenterX + this.nameDisplayTxt.width / 2 + 10, nameCardY + nameCardH / 2, "✎", {
+         fontSize: "13px",
+-        color: "#f5b85b",
++        color: "#80f0cd",
+       })
+       .setOrigin(0.5);
+ 
+@@ -537,7 +520,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       bg.clear();
+       bg.fillStyle(0x000000, 0.4);
+       bg.fillRoundedRect(-w / 2 + 2, -h / 2 + 2, w, h, 8);
+-      bg.fillStyle(isHover ? 0xffcf87 : 0xf5b85b, 1);
++      bg.fillStyle(isHover ? 0xffcf87 : 0x80f0cd, 1);
+       bg.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
+       bg.lineStyle(2, isHover ? 0xffe0ac : 0xffcb7c, 1);
+       bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
+@@ -599,7 +582,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+       bg.fillRoundedRect(-btnW / 2 + 2, -btnH / 2 + 2, btnW, btnH, 6);
+       bg.fillStyle(isHover ? 0x334155 : 0x1e293b, 0.95);
+       bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+-      bg.lineStyle(1.5, isHover ? 0xf5b85b : 0x475569, 0.9);
++      bg.lineStyle(1.5, isHover ? 0x80f0cd : 0x475569, 0.9);
+       bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+     };
+     drawBg(false);
+@@ -663,7 +646,7 @@ export default class CharacterCreatorScene extends Phaser.Scene {
+     if (this.isShuttingDown) return;
+ 
+     // Randomize styles
+-    this.state.style_idx.accessory = Phaser.Math.Between(0, partOptions.accessory.length - 1);
++    this.state.randomizeAccessory(Phaser.Math.Between(0, partOptions.accessory.length - 1));
+     const availableHeads = this.state.getAvailableHeads();
+     this.state.style_idx.head = Phaser.Math.Between(0, availableHeads.length - 1);
+     this.state.style_idx.torso = Phaser.Math.Between(0, partOptions.torso.length - 1);
+diff --git a/game/sprites/CustomArmStrike.ts b/game/sprites/CustomArmStrike.ts
+new file mode 100644
+index 0000000..554261f
+--- /dev/null
++++ b/game/sprites/CustomArmStrike.ts
+@@ -0,0 +1,57 @@
++import type { ArmPose, KatanaPoint } from "./CustomKatana";
++
++type DrawArt = (ctx: CanvasRenderingContext2D) => void;
++
++const SHOULDER = [92,58.4] as const;
++const ELBOW = [107,57.9] as const;
++const PALM = [122.8,57.1] as const;
++
++function drawLimbSection(ctx: CanvasRenderingContext2D, art: DrawArt, from: KatanaPoint, to: KatanaPoint,
++  start: KatanaPoint, end: KatanaPoint, cut: readonly [number, number, number, number]) {
++  const sx = to[0] - from[0], sy = to[1] - from[1];
++  const dx = end[0] - start[0], dy = end[1] - start[1];
++  ctx.save();
++  ctx.translate(...start);
++  ctx.rotate(Math.atan2(dy, dx));
++  ctx.scale(Math.hypot(dx, dy) / Math.hypot(sx, sy), 1);
++  ctx.rotate(-Math.atan2(sy, sx));
++  ctx.translate(-from[0], -from[1]);
++  ctx.beginPath();
++  ctx.roundRect(...cut, 2);
++  ctx.clip();
++  art(ctx);
++  ctx.restore();
++}
++
++export function drawStrikeArm(ctx: CanvasRenderingContext2D, art: DrawArt, pose: ArmPose) {
++  drawLimbSection(ctx, art, SHOULDER, ELBOW, pose.shoulder, pose.elbow, [87,52,23,13]);
++  drawLimbSection(ctx, art, ELBOW, PALM, pose.elbow, pose.grip, [103,53,24,9]);
++}
++
++/** Keep the source fist outline and glove colors. Expose the back end and
++ * guard of the handle while the folded fingers pass in front of its center. */
++export function drawGripFingers(ctx: CanvasRenderingContext2D, grip: KatanaPoint, angle: number, art: DrawArt) {
++  ctx.save();
++  ctx.translate(...grip);
++  ctx.rotate(angle);
++  ctx.beginPath();
++  ctx.moveTo(-1.65,-1.4);
++  ctx.quadraticCurveTo(-.1,-2.12,1.65,-1.1);
++  ctx.lineTo(1.6,.65);
++  ctx.quadraticCurveTo(.9,2.3,-1.15,1.65);
++  ctx.quadraticCurveTo(-2.1,.75,-1.65,-1.4);
++  ctx.clip();
++  ctx.rotate(-angle);
++  ctx.translate(-grip[0],-grip[1]);
++  art(ctx);
++  // The palm crease and the thumb fold leave the wrap visible on both sides.
++  ctx.translate(...grip);
++  ctx.rotate(angle);
++  ctx.strokeStyle = "rgba(27,18,19,.38)";
++  ctx.lineWidth = .35;
++  ctx.beginPath();
++  ctx.moveTo(.95,-1.25); ctx.quadraticCurveTo(.1,-.15,.7,.6);
++  ctx.moveTo(-.65,.45); ctx.lineTo(-.38,1.45);
++  ctx.stroke();
++  ctx.restore();
++}
+diff --git a/game/sprites/CustomArt.ts b/game/sprites/CustomArt.ts
+index 1e84c48..8b09ab0 100644
+--- a/game/sprites/CustomArt.ts
++++ b/game/sprites/CustomArt.ts
+@@ -1,9 +1,13 @@
+ /// <reference types="vite/client" />
++import { resolveEquipment } from '../creator/CreatorEquipment';
+ import type Phaser from 'phaser';
+ import type { CharacterData } from '../types';
+ import { buildCustomPortrait } from './CustomPortrait';
+-import { ACCESSORY_TAILS, CUSTOM_DASH_FRAMES, CUSTOM_FRAME, COVERED_HEADS, COLLAR_OVER_NECK, HEAD_ANCHORS, headDropOf, headScaleOf, headShiftOf, headbandFront, plausibleHem, RING, SCARF_TAIL_SWING, scarfCollarRect, SHEATH_GUARD, tailState, taperIntoHem } from './CustomArtLayout';
++import { ACCESSORY_TAILS, CUSTOM_DASH_FRAMES, CUSTOM_FRAME, COVERED_HEADS, COLLAR_OVER_NECK, HEAD_ANCHORS, headDropOf, headScaleOf, headShiftOf, headbandFront, plausibleHem, RING, SCARF_TAIL_SWING, scarfCollarRect, tailState, taperIntoHem } from './CustomArtLayout';
+ import { genkiTorsoRect } from './GenkiTorsoLayout';
++import { BLADE_GRIP, KATANA_BLADE_WIDTH, KATANA_HANDLE_LENGTH, KATANA_STEEL_X, KATANA_POSE_HANDS, KATANA_SWING, CUSTOM_NEAR_PUNCH, CUSTOM_FAR_PUNCH, type ArmPose, type BladePose, type KatanaPoint } from './CustomKatana';
++import { WORKSHOP_BODY, workshopBodyPoint, workshopStrikeExtension } from './CustomBodyScale';
++import { drawGripFingers, drawStrikeArm } from './CustomArmStrike';
+ import POSED_ANCHORS from '../assets/custom-v2/anchors.json';
+ import { BACK_ARM, BODY, FRONT_ARM, splitArms } from './CustomArms';
+ import { GI_SEAM, trouserClothBottom, fittedFootwear } from './CustomSeams';
+@@ -60,7 +64,7 @@ function footwearParts(image: HTMLCanvasElement) {
+ function tint(scene: Phaser.Scene, name: string, palette: Palette, keyPrefix = prefix): HTMLCanvasElement {
+   if (keyPrefix === prefix && !scene.textures.exists(prefix + name)) {
+     const category = name.split('-')[0];
+-    name = category === 'accessory' ? 'accessory-scarf' : category + '-goku';
++    name = category === 'accessory' ? 'accessory-cape' : category + '-goku';
+   }
+   let cache = caches.get(scene.textures);
+   if (!cache) { cache = new Map(); caches.set(scene.textures, cache); }
+@@ -73,6 +77,8 @@ function tint(scene: Phaser.Scene, name: string, palette: Palette, keyPrefix = p
+   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+   ctx.drawImage(source, 0, 0);
+   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
++  const garment = keyPrefix === POSED && /^(torso|legs|feet)-/.test(name);
++  const original = garment ? new Uint8ClampedArray(pixels.data) : pixels.data;
+   for (let i = 0; i < pixels.data.length; i += 4) {
+     if (!pixels.data[i + 3]) continue;
+     const r = pixels.data[i], g = pixels.data[i + 1], b = pixels.data[i + 2];
+@@ -98,6 +104,22 @@ function tint(scene: Phaser.Scene, name: string, palette: Palette, keyPrefix = p
+       light = (r + g + b) / (3 * 230);
+     }
+     if (color === undefined) continue;
++    if (garment && color !== palette.skin) {
++      // Follow painted folds and seams, preserving the shading families and silhouette.
++      // The deep rim carries weight; inward-facing folds pick up a narrow soft highlight.
++      const stride = canvas.width * 4;
++      const upper = i >= stride ? i-stride : i;
++      const lower = i+stride < original.length ? i+stride : i;
++      const edge = original[upper+3] < 128;
++      const fold = (original[lower] + original[lower+1] + original[lower+2] -
++        original[upper] - original[upper+1] - original[upper+2]) / 765;
++      const bend = Math.max(-.075, Math.min(.085, fold * (name.startsWith('feet-') ? .42 : .28)));
++      const painted = Math.max(0, light + bend + (edge ? .025 : 0));
++      // Keep the source folds visible under a bright selected color.
++      // White of the mask still maps to the selected pigment; the second
++      // mask retains its own color and the original edge stays unpainted.
++      light = painted <= 1 ? painted ** 1.42 : 1 + (painted - 1) * .55;
++    }
+     const channels = rgb(color);
+     // Preserve material highlights even on black fabric, without washing out dark colors.
+     for (let c = 0; c < 3; c++) pixels.data[i + c] = Math.min(255, Math.round(channels[c] * Math.min(light,1) + Math.max(0,light-1) * 160));
+@@ -190,7 +212,7 @@ export function hasPosedWardrobe(scene: Phaser.Scene, data: NonNullable<Characte
+ 
+ /** Body, trousers, footwear and top drawn in each pose; head, hair and accessories on its anchors. */
+ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNullable<CharacterData['customData']>) {
+-  const resolution = scene.sys.game.renderer.type === 2 ? 4 : 2;
++  const resolution = 2;
+   const canvas = document.createElement('canvas');
+   canvas.width = CUSTOM_FRAME.width * CUSTOM_FRAME.columns * resolution;
+   canvas.height = CUSTOM_FRAME.height * CUSTOM_FRAME.rows * resolution;
+@@ -241,14 +263,13 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
+     mask.drawImage(layers[2], 0, 0);
+     layers[2] = fitted;
+   }
+-  const accessoryId = data.part_accessory || 'none';
+-  const accessory = accessoryId === 'none' ? null : tint(scene, 'accessory-' + accessoryId,
+-    accessoryId === 'cape' || accessoryId === 'scarf' ? { primary: data.color_acc_1 ?? data.gi2 } :
+-    accessoryId === 'headband' ? { secondary: data.color_acc_1 ?? data.gi2 } : {});
+-  const sheath = accessoryId === 'sword' ? tint(scene, 'accessory-sword_sheathed', {}) : null;
+-  const tailsId = accessoryId === 'scarf' || accessoryId === 'headband' ? accessoryId : null;
+-  const tails = tailsId ? tint(scene, 'accessory-' + tailsId + '_tails',
+-    tailsId === 'scarf' ? { primary: data.color_acc_1 ?? data.gi2 } : { secondary: data.color_acc_1 ?? data.gi2 }) : null;
++  const equipment = resolveEquipment(data);
++  const accessoryId = equipment.hand ?? 'none';
++  const accessory = equipment.hand ? tint(scene, 'accessory-sword', {}) : null;
++  const capeArt = equipment.back ? tint(scene, 'accessory-cape', { primary:data.color_acc_1 ?? data.gi2 }) : null;
++  const bandArt = equipment.head === 'headband'
++    ? tint(scene, 'accessory-headband', {secondary:data.color_acc_1 ?? data.gi2}) : null;
++  const tails = bandArt ? tint(scene, 'accessory-headband_tails', {secondary:data.color_acc_1 ?? data.gi2}) : null;
+   const portrait = buildCustomPortrait(data, texture, (name, palette) => tint(scene, name, palette), resolution, 98, 1, false);
+   const idleNeck = [
+     posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.neck[0], 0) / 4,
+@@ -257,72 +278,126 @@ function composePosedWardrobe(scene: Phaser.Scene, texture: string, data: NonNul
+   const idleHeadWidth = posedAnchors.slice(0, 4).reduce((sum, anchor) => sum + anchor.headWidth, 0) / 4;
+   const neckInset = ['spiderman', 'chapolim'].includes(data.part_head ?? '') ? 0 : .8;
+   const cellW = layers[0].width / 4, cellH = layers[0].height / 4;
+-  for (let f = 0; f < CUSTOM_FRAME.count; f++) {
++  const strikeCels: HTMLCanvasElement[] = [];
++  const strikeBlades: (BladePose | undefined)[] = [];
++  const swordHands: KatanaPoint[] = posedAnchors.map(pose => workshopBodyPoint([pose.hand[0], pose.hand[1]]));
++  const drawLayer = (ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement, frame: number) =>
++    ctx.drawImage(layer, frame % 4 * cellW, Math.floor(frame / 4) * cellH, cellW, cellH, 0, 0, 192, 128);
++  const handArt = (ctx: CanvasRenderingContext2D, frame: number) => {
++    drawLayer(ctx, layers[0], frame);
++    if (torsoId !== 'muscle') drawLayer(ctx, layers[layers.length - 1], frame);
++  };
++  const renderPosed = (ctx: CanvasRenderingContext2D, f: number, arm?: ArmPose, near = false) => {
++    if (arm?.bladeAngle !== undefined) {
++      const extension = workshopStrikeExtension(arm.grip[0]);
++      arm = { ...arm, grip: [arm.grip[0] + extension, arm.grip[1]],
++        elbow: [arm.elbow[0] + extension * .48, arm.elbow[1]] };
++    }
+     const A = posedAnchors[f], state = tailState(f), dash = f >= CUSTOM_DASH_FRAMES[0];
+     const punch = f === 8, defend = f === 10, charge = f === 11, kick = f === 9, walk = f >= 4 && f <= 7;
+     // The portrait head is scaled to this pose's head and its chin seated on the body's.
+-    const neck = f < 4 ? idleNeck : A.neck;
++    const anchor = f < 4 ? idleNeck : A.neck;
++    const neck = [anchor[0] + (arm?.turn ?? 0) * .52, anchor[1]];
++    const armPixels = (draw: CanvasRenderingContext2D) => handArt(draw, 8);
+     const k = (f < 4 ? idleHeadWidth : A.headWidth) / PORTRAIT_HEAD_WIDTH;
+     const toHead = () => { ctx.translate(neck[0], neck[1] + neckInset); ctx.scale(k, k); ctx.translate(-PORTRAIT_CHIN[0], -PORTRAIT_CHIN[1]); };
+-    ctx.save(); ctx.translate(f % 4 * 192, Math.floor(f / 4) * 128);
++    ctx.save();
+     // Nothing of a pose may spill into its neighbours.
+     ctx.beginPath(); ctx.rect(0, 0, 192, 128); ctx.clip();
+-    if (accessory && accessoryId === 'cape') {
+-      const width = 40, height = width * accessory.height / accessory.width;
++    const { scale: bodyScale, centerX, floorY } = WORKSHOP_BODY;
++    ctx.translate(centerX, floorY); ctx.scale(bodyScale, bodyScale); ctx.translate(-centerX, -floorY);
++    if (capeArt) {
++      const width = 40, height = width * capeArt.height / capeArt.width;
+       ctx.save(); ctx.translate(neck[0] - 1, neck[1] + 3);
+       ctx.rotate(dash ? .3 : walk ? .05 : punch ? -.08 : kick ? .1 : defend ? -.12 : charge ? .14 : 0);
+-      ctx.drawImage(accessory, -width / 2, 0, width, height); ctx.restore();
++      ctx.drawImage(capeArt, -width / 2, 0, width, height); ctx.restore();
+     }
+-    // The scarf wraps the neck just under the chin (the anchor), not the chest below it.
+-    const jotaro = data.part_head === 'jotaro';
+-    const collarWidth = jotaro ? 11.5 : 13;
+-    const collar = [neck[0] + 1 - collarWidth / 2, neck[1] - (jotaro ? .4 : 3),
+-      collarWidth, collarWidth * 126 / 221] as const;
+-    if (accessory && accessoryId === 'scarf') {
+-      drawTails(ctx, tails, 'scarf', state, collar[0] + collar[2] * RING.scarf.knot[0], collar[1] + collar[3] * RING.scarf.knot[1], SCARF_TAIL_SWING[state], .9);
+-      drawRing(ctx, accessory, collar, RING.scarf, 'back');
++    if (!arm) {
++      for (const layer of layers) drawLayer(ctx, layer, f);
++    } else {
++      // Keep the lower body on the ready cel. Only the torso turns, tapering
++      // the horizontal shift to zero at the belt.
++      ctx.save();
++      ctx.beginPath(); ctx.rect(0, 76, 192, 52); ctx.clip();
++      for (const layer of layers) drawLayer(ctx, layer, 0);
++      ctx.restore();
++      if (!near) drawStrikeArm(ctx, armPixels, arm);
++      ctx.save();
++      ctx.beginPath(); ctx.rect(0, 0, 192, 77);
++      if (near) {
++        ctx.moveTo(94,51); ctx.lineTo(135,51); ctx.lineTo(135,64);
++        ctx.lineTo(100,64); ctx.lineTo(94,61); ctx.closePath();
++      } else {
++        ctx.moveTo(104.5,52); ctx.lineTo(124,50); ctx.lineTo(124,74);
++        ctx.lineTo(103,74); ctx.lineTo(103,67); ctx.lineTo(106,61); ctx.closePath();
++      }
++      ctx.clip('evenodd');
++      // The planted strike uses cel 8 above the belt and ready legs below.
++      // Its painted waist is further back; align it at the seam and taper
++      // that correction out at the shoulder so the sleeve stays attached.
++      const waist = near ? posedAnchors[0].waist[0] - posedAnchors[8].waist[0] : 0;
++      ctx.transform(1, 0, (waist - arm.turn) / 24, 1, (arm.turn * 76 - waist * 52) / 24, 0);
++      handArt(ctx, near ? 8 : f);
++      ctx.restore();
++      if (near) drawStrikeArm(ctx, armPixels, arm);
+     }
+-    // Katana: scabbard behind the body at the waist, drawn only to strike and to guard.
+-    const drawn = punch || defend;
+-    const sheathAt = (part: 'scabbard' | 'hilt') => {
+-      if (!sheath || (part === 'hilt' && drawn)) return;
+-      const w = 44, h = w * sheath.height / sheath.width, gx = w * SHEATH_GUARD;
+-      ctx.save(); ctx.translate(A.waist[0] + 3, A.waist[1] + 2); ctx.rotate(-.4); ctx.beginPath();
+-      if (part === 'scabbard') ctx.rect(-gx - 1, -h, gx + 1, h * 2); else ctx.rect(-1.5, -h, w - gx + 2, h * 2);
+-      ctx.clip(); ctx.drawImage(sheath, -gx, -h / 2, w, h); ctx.restore();
+-    };
+-    sheathAt('scabbard');
+-    const drawLayer = (layer: HTMLCanvasElement) =>
+-      ctx.drawImage(layer, f % 4 * cellW, Math.floor(f / 4) * cellH, cellW, cellH, 0, 0, 192, 128);
+-    for (const layer of layers) drawLayer(layer);
+-    sheathAt('hilt');
+     ctx.save(); toHead(); ctx.drawImage(portrait, 0, 0, 192, 128); ctx.restore();
+-    if (accessory && accessoryId === 'headband') {
++    if (bandArt) {
+       ctx.save(); toHead(); ctx.translate(-.75, 2);
+-      drawHeadband(ctx, accessory, tails, data.part_head || 'goku', state);
++      drawHeadband(ctx, bandArt, tails, data.part_head || 'goku', state);
+       ctx.restore();
+     }
+-    if (accessory && accessoryId === 'scarf') drawRing(ctx, accessory, collar, RING.scarf, 'front');
+-    if (accessory && accessoryId === 'sword' && drawn) {
+-      const w = 40, h = w * accessory.height / accessory.width, grip = w * (70 / accessory.width);
+-      ctx.save(); ctx.translate(A.hand[0] - 2, A.hand[1]); ctx.rotate(punch ? 0 : -1.75);
+-      ctx.drawImage(accessory, -grip, -h / 2, w, h); ctx.restore();
+-      // The handle is behind the fingers. Repaint just the palm after placing it.
+-      ctx.save(); ctx.beginPath();
+-      ctx.ellipse(A.hand[0] - 1, A.hand[1], 2.2, 1.65, 0, 0, Math.PI * 2);
+-      ctx.clip();
+-      drawLayer(layers[0]);
+-      if (torsoId !== 'muscle') drawLayer(layers[layers.length - 1]);
++    const grip = arm?.grip ?? KATANA_POSE_HANDS[f];
++    if (accessory) {
++      const angle = arm?.bladeAngle ?? (punch ? -.06 : defend ? -1.43 : f === 12 ? -.23 : walk || dash ? -.66 : -.88);
++      const scale = KATANA_BLADE_WIDTH / accessory.width;
++      const steel = accessory.width - KATANA_STEEL_X, h = accessory.height * scale;
++      ctx.save(); ctx.translate(grip[0], grip[1]); ctx.rotate(angle);
++      // The blade keeps the same physical length and one continuous grip.
++      ctx.scale(1 / bodyScale, 1 / bodyScale);
++      ctx.drawImage(accessory, 0, 0, KATANA_STEEL_X, accessory.height,
++        -KATANA_HANDLE_LENGTH / 2, -h / 2, KATANA_HANDLE_LENGTH, h);
++      ctx.drawImage(accessory, KATANA_STEEL_X, 0, steel, accessory.height,
++        KATANA_HANDLE_LENGTH / 2, -h / 2, steel * scale, h);
+       ctx.restore();
++      drawGripFingers(ctx, grip, angle, draw => {
++        if (arm) drawStrikeArm(draw, armPixels, arm);
++        else handArt(draw, f);
++      });
+     }
+     ctx.restore();
++    return workshopBodyPoint(grip);
++  };
++  for (let f = 0; f < CUSTOM_FRAME.count; f++) {
++    ctx.save(); ctx.translate(f % 4 * 192, Math.floor(f / 4) * 128);
++    const grip = renderPosed(ctx, f);
++    if (accessory) swordHands[f] = grip;
++    ctx.restore();
++  }
++  const addStroke = (poses: readonly ArmPose[], near = false) => {
++    for (const pose of poses) {
++      const cel = document.createElement('canvas');
++      cel.width = 192 * resolution; cel.height = 128 * resolution;
++      const draw = cel.getContext('2d')!;
++      draw.scale(resolution, resolution);
++      draw.imageSmoothingQuality = 'high';
++      const grip = renderPosed(draw, 0, pose, near);
++      swordHands.push(grip);
++      strikeCels.push(cel);
++      strikeBlades.push(pose.bladeAngle === undefined ? undefined : { grip, angle: pose.bladeAngle });
++    }
++  };
++  if (accessory) addStroke(KATANA_SWING);
++  else {
++    addStroke(CUSTOM_NEAR_PUNCH, true);
++    addStroke(CUSTOM_FAR_PUNCH);
+   }
+   isolateFrames(canvas, resolution);
+   if (scene.textures.exists(texture)) scene.textures.remove(texture);
+   const result = scene.textures.addCanvas(texture, canvas);
+   if (result) Object.assign(result, { customWardrobeArt: true, customArtResolution: resolution, customPosedWardrobe: true,
+-    customMotionSword: accessoryId === "sword", customFrameHands: posedAnchors.map(pose => pose.hand),
+-    customSockets: { hand: posedAnchors[8].hand, cast: posedAnchors[11].hand } });
++    customBodyNormalized: true, customMotionSword: accessoryId === "sword", customFrameHands: swordHands, customStrikeCels: strikeCels, customStrikeBlades: strikeBlades,
++    customSockets: { hand: swordHands[8], cast: swordHands[11] } });
+ }
+ 
+ /** Preserve the original 12 poses; the extra frame is reserved for Genki Dama. */
+@@ -448,14 +523,13 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
+     const left=count?leftSum/count:legs.width*.2,right=count?rightSum/count:legs.width*.3;
+     return {centre:(left+right)/legs.width,width:(right-left)/(legs.width/2),bottom};
+   });
+-  const accessoryId = data.part_accessory || 'none';
+-  const accessory = accessoryId === 'none' ? null : tint(scene, 'accessory-' + accessoryId,
+-    accessoryId === 'cape' || accessoryId === 'scarf' ? { primary: data.color_acc_1 ?? data.gi2 } :
+-    accessoryId === 'headband' ? { secondary: data.color_acc_1 ?? data.gi2 } : {});
+-  const sheath = accessoryId === 'sword' ? tint(scene, 'accessory-sword_sheathed', {}) : null;
+-  const tailsId = accessoryId === 'scarf' || accessoryId === 'headband' ? accessoryId : null;
+-  const tails = tailsId ? tint(scene, 'accessory-' + tailsId + '_tails',
+-    tailsId === 'scarf' ? { primary: data.color_acc_1 ?? data.gi2 } : { secondary: data.color_acc_1 ?? data.gi2 }) : null;
++  const equipment = resolveEquipment(data);
++  const accessoryId = equipment.hand ?? 'none';
++  const accessory = equipment.hand ? tint(scene, 'accessory-sword', {}) : null;
++  const capeArt = equipment.back ? tint(scene, 'accessory-cape', { primary:data.color_acc_1 ?? data.gi2 }) : null;
++  const bandArt = equipment.head === 'headband'
++    ? tint(scene, 'accessory-headband', {secondary:data.color_acc_1 ?? data.gi2}) : null;
++  const tails = bandArt ? tint(scene, 'accessory-headband_tails', {secondary:data.color_acc_1 ?? data.gi2}) : null;
+   // A ring (headband, scarf collar) is split: its far half sits behind the head
+   // or neck, its near half and knot in front.
+   // Generated garments have different neck positions. Measure their attachment
+@@ -529,63 +603,40 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
+     // The dash leans the whole body forward over the feet.
+     if (dash) { ctx.translate(97, 126); ctx.rotate(.12); ctx.translate(-97, -126); }
+     const state = tailState(f);
+-    if (accessory && accessoryId === 'cape') {
++    if (capeArt) {
+       // Anchor the cape at the shoulders, keep its painted ratio and let the hem
+       // sway with each pose instead of stretching it into a skirt over the legs.
+       const width = 44;
+-      const height = width * accessory.height / accessory.width;
++      const height = width * capeArt.height / capeArt.width;
+       const capeSwing = dash ? 0.3 : walk ? phase * 0.10 : punch ? -0.08 : kick ? 0.10 : defend ? -0.12 : charge ? 0.14 : genki ? 0.08 : 0;
+       ctx.save();
+       ctx.translate(97 + lean, 68 + bob);
+       ctx.rotate(capeSwing);
+-      ctx.drawImage(accessory, -width / 2, 0, width, height);
++      ctx.drawImage(capeArt, -width / 2, 0, width, height);
+       ctx.restore();
+     }
+-    // Scarf: the tails hang from the collar's knot behind the body, then the
+-    // collar's far half, the neck and torso, and the near half over the neck.
+-    const collar = scarfCollarRect(neckX).map((v, i) => v + (i === 0 ? lean : i === 1 ? bob : 0));
+-    const drawScarfBack=()=>{
+-      if(!accessory || accessoryId!=='scarf')return;
+-      drawTails(ctx, tails, 'scarf', state, collar[0] + collar[2] * RING.scarf.knot[0], collar[1] + collar[3] * RING.scarf.knot[1], SCARF_TAIL_SWING[state]);
+-      drawRing(ctx, accessory, collar, RING.scarf, 'back');
+-    };
+-    const drawScarf=()=>{
+-      if(accessory && accessoryId==='scarf') drawRing(ctx, accessory, collar, RING.scarf, 'front');
+-    };
+     // Headband: portrait coordinates, moved exactly like the portrait itself.
+     const drawHead=()=>{
+       // Same transform as the portrait: head scaled about the neck.
+       const head = data.part_head || 'goku', fit = headScaleOf(head);
+       const toPortrait = () => { ctx.translate(lean - .75 + headShiftOf(head), headBob + 2 + headDropOf(head)); ctx.translate(neckX, HEAD_ANCHORS.neck[1]); ctx.scale(fit, fit); ctx.translate(-98, -HEAD_ANCHORS.neck[1]); };
+       draw(portrait,lean,headBob,192,128);
+-      if (accessory && accessoryId === 'headband') {
++      if (bandArt) {
+         ctx.save(); toPortrait();
+-        drawHeadband(ctx, accessory, tails, data.part_head || 'goku', state);
++        drawHeadband(ctx, bandArt, tails, data.part_head || 'goku', state);
+         ctx.restore();
+       }
+     };
+-    // Katana: sheathed at the hip; drawn only to strike and to guard. The scabbard
+-    // is worn behind the body, the hilt rests forward over the belt.
+-    const swordDrawn = punch || defend;
+-    const drawSheath=(part:'scabbard'|'hilt')=>{
+-      if(!sheath || (part==='hilt' && swordDrawn))return;
+-      const w=46,h=w*sheath.height/sheath.width,gx=w*SHEATH_GUARD;
+-      ctx.save();ctx.translate(101+lean,93+bob);ctx.rotate(-.4);
+-      ctx.beginPath();
+-      if(part==='scabbard')ctx.rect(-gx-1,-h,gx+1,h*2);else ctx.rect(-1.5,-h,w-gx+2,h*2);
+-      ctx.clip();ctx.drawImage(sheath,-gx,-h/2,w,h);ctx.restore();
+-    };
+     const drawSword=(fist:readonly [number,number],angle:number)=>{
+-      if(!accessory || accessoryId!=='sword' || !swordDrawn)return;
++      if (!accessory) return;
+       const swordWidth=43;
+       const swordHeight=swordWidth*accessory.height/accessory.width;
+       // Anchor the image at the part of the handle the palm actually covers.
+-      const gripX=swordWidth*(70/accessory.width),gripY=swordHeight*.5;
++      const gripX=swordWidth*BLADE_GRIP[0],gripY=swordHeight*BLADE_GRIP[1];
+       ctx.save();ctx.translate(fist[0],fist[1]);ctx.rotate(angle);
+       ctx.drawImage(accessory,-gripX,-gripY,swordWidth,swordHeight);
+       ctx.restore();
+     };
+-    drawSheath('scabbard');
+     // Trousers wider than the top's hem would stick out under it: taper their top into
+     // the hem, widening to full width just below it (not for the raised kick leg).
+     const taper = taperIntoHem(hem, waistWidth) && !kick && !genki;
+@@ -617,7 +668,6 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
+       ctx.restore();
+     }
+     if (taper) ctx.restore();
+-    drawScarfBack();
+     // One continuous neck behind both layers, including their antialiased edges.
+     // Idle uses the same pose for head and torso; moving just the torso opens the seam.
+     const neckColor=rgb(data.skin).map(c=>Math.round(c*.88));
+@@ -632,18 +682,16 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
+       const sourceBottom=torsoId==='goku'?GI_SEAM.raisedBeltBottom:raisedTorso.height;
+       ctx.drawImage(raisedTorso,0,0,raisedTorso.width,sourceBottom,
+         rect.x+lean,rect.y+bob,rect.width,rect.height*sourceBottom/raisedTorso.height);
+-      drawSheath('hilt');
+       drawHead();
+       if(raisedCollar)ctx.drawImage(raisedCollar,0,0,raisedTorso.width,sourceBottom,
+         rect.x+lean,rect.y+bob,rect.width,rect.height*sourceBottom/raisedTorso.height);
+-      drawScarf();
++      drawSword([112+lean,rect.y+bob+6], -.45);
+     } else if(!punch && !defend && !charge && !walk && !dash) {
+       // Keep shoulders, arms and belt joined in relaxed poses; preserve source proportions.
+       draw(torso,79+lean,66+bob,36,36);
+-      drawSheath('hilt');
+       drawHead();
+       if(neckCollar)draw(neckCollar,79+lean,66+bob,36,36);
+-      drawScarf();
++      drawSword([111+lean,87+bob], -.75);
+     } else {
+     // Two-segment arms (shoulder and elbow). Angles turn each segment from its
+     // painted rest pose: 0 hangs down, negative swings forward.
+@@ -694,19 +742,15 @@ export function composeCustomArt(scene: Phaser.Scene, texture: string, data: Non
+       const backInFront = punch || defend;
+       if(!backInFront)drawArm(0);
+       draw(rig.body,ox,oy,36,36);
+-      drawSheath('hilt');
+       drawHead();
+       if(rigCollar)draw(rigCollar,ox,oy,36,36);
+-      drawScarf();
+       if(backInFront)drawArm(0);
+       drawArm(1);
+     } else {
+     // Fallback for torsos whose arms cannot be separated: rectangular arm crops.
+     ctx.drawImage(torso, 0, 0, tw, th*.30, 79+lean,66+bob,36,11);
+     ctx.drawImage(torso, tw*.25, th*.30, tw*.5, th*.70, 88+lean,77+bob,18,25);
+-    drawSheath('hilt');
+     drawHead();
+-    drawScarf();
+     const ELBOW=13, ARM_W=9, ARM_H=27;
+     for (const side of [0,1]) {
+       const upper=arms[side?0:2], fore=arms[side?1:3];
+diff --git a/game/sprites/CustomArtLayout.ts b/game/sprites/CustomArtLayout.ts
+index 08cb817..2e7d322 100644
+--- a/game/sprites/CustomArtLayout.ts
++++ b/game/sprites/CustomArtLayout.ts
+@@ -109,6 +109,3 @@ export function tailState(frame: number): 0 | 1 | 2 | 3 {
+   if (frame >= CUSTOM_DASH_FRAMES[0]) return 3;
+   return 2;
+ }
+-
+-/** Where the guard sits along accessory-sword_sheathed.png (scabbard left, hilt right). */
+-export const SHEATH_GUARD = .707;
+diff --git a/game/sprites/CustomBodyScale.test.ts b/game/sprites/CustomBodyScale.test.ts
+new file mode 100644
+index 0000000..7127824
+--- /dev/null
++++ b/game/sprites/CustomBodyScale.test.ts
+@@ -0,0 +1,20 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { WORKSHOP_BODY, workshopBodyPoint, workshopStrikeExtension } from "./CustomBodyScale";
++import { KATANA_SWING, KATANA_TARGET_AREAS, KATANA_WORKSHOP_TARGET_AREAS } from "./CustomKatana";
++
++test("the Workshop body fits the roster on the fixed support line", () => {
++  assert.deepEqual(workshopBodyPoint([96,126]), [96,126]);
++  const head = workshopBodyPoint([95,42]);
++  assert.ok(126 - head[1] >= 64 && 126 - head[1] <= 67);
++  assert.ok(Math.abs(workshopBodyPoint([96 + 20,126])[0] - 96 - 20 * WORKSHOP_BODY.scale) < 1e-8);
++});
++
++test("the impact fist retains its established horizontal reach on the fitted body", () => {
++  for (const pose of KATANA_SWING.slice(4,6)) {
++    const [x,y] = pose.grip;
++    assert.ok(Math.abs(workshopBodyPoint([x + workshopStrikeExtension(x),y])[0] - x) < 1e-8);
++  }
++  assert.equal(workshopStrikeExtension(112.6), 0);
++  assert.ok(KATANA_WORKSHOP_TARGET_AREAS[0].top > KATANA_TARGET_AREAS[0].top);
++});
+diff --git a/game/sprites/CustomBodyScale.ts b/game/sprites/CustomBodyScale.ts
+new file mode 100644
+index 0000000..04a1e7c
+--- /dev/null
++++ b/game/sprites/CustomBodyScale.ts
+@@ -0,0 +1,17 @@
++/** At rest the wardrobe's 84-unit drawing meets the roster's 64–66-unit
++ * fighters. Scale from the shared foot line, never from a hat or cape. */
++export const WORKSHOP_BODY = { scale: .78, centerX: 96, floorY: 126 } as const;
++type Point = readonly [number, number];
++
++export function workshopBodyPoint([x,y]: Point): Point {
++  const { scale, centerX, floorY } = WORKSHOP_BODY;
++  return [centerX + (x - centerX) * scale, floorY + (y - floorY) * scale];
++}
++
++/** Extend the attacking hand through the original contact corridor as the
++ * smaller torso turns. Ready and guarding fists stay at their body anchors. */
++export function workshopStrikeExtension(gripX: number) {
++  const { scale, centerX } = WORKSHOP_BODY;
++  const drive = Math.min(1, Math.max(0, (gripX - 113) / 9));
++  return (gripX - centerX) * (1 / scale - 1) * drive;
++}
+diff --git a/game/sprites/CustomKatana.test.ts b/game/sprites/CustomKatana.test.ts
+new file mode 100644
+index 0000000..d4f22b2
+--- /dev/null
++++ b/game/sprites/CustomKatana.test.ts
+@@ -0,0 +1,55 @@
++import { plantedClips, comboContactIndex } from "./PlantedCombat";
++import { KATANA_IMPACT_CEL } from "./CustomKatana";
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { CUSTOM_FAR_PUNCH, CUSTOM_NEAR_PUNCH, KATANA_POSE_HANDS, KATANA_PUNCH_TIMING, KATANA_SWING, katanaContact } from './CustomKatana';
++
++test('katana is held in ready, walk and wind-up positions', () => {
++  assert.equal(KATANA_POSE_HANDS.length, 16);
++  assert.equal(KATANA_SWING.length, KATANA_PUNCH_TIMING.length - 2);
++  assert.ok(KATANA_SWING[4].shoulder[0] > KATANA_SWING[1].shoulder[0] + 5);
++  assert.ok(KATANA_SWING[4].grip[0] > KATANA_SWING[1].grip[0] + 15);
++  assert.ok(KATANA_SWING.at(-1)!.grip[0] < KATANA_SWING[4].grip[0] - 15);
++  assert.equal(KATANA_PUNCH_TIMING.slice(0,5).reduce((sum, n) => sum + n, 0), 81);
++  assert.equal(KATANA_PUNCH_TIMING.reduce((sum, n) => sum + n, 0), 199);
++});
++
++test('composed katana combos use the held wind-up, contact and return sequence', () => {
++  const old = plantedClips('custom_999', () => false, true);
++  const revised = plantedClips('custom_999', frame => frame === 'punch-9', true);
++  for (const key of ['combo1', 'combo2', 'combo3']) {
++    const frames = revised[key];
++    assert.deepEqual(frames.map(([frame]) => frame), KATANA_PUNCH_TIMING.map((_, index) => 'punch-' + index));
++    const time = (seq: readonly (readonly [string, number])[]) => seq.reduce((sum, [, ms]) => sum + ms, 0);
++    assert.ok(Math.abs(time(frames) - time(old[key])) < 1e-6);
++    assert.ok(Math.abs(time(frames.slice(0, KATANA_IMPACT_CEL)) - time(old[key].slice(0, comboContactIndex))) < 1e-6);
++  }
++});
++
++
++test('the unarmed combo alternates arms around its unchanged kick', () => {
++  const clips = plantedClips('custom_999', () => true);
++  assert.equal(clips.combo1[3][0], 'combo-1-3');
++  assert.equal(clips.combo3[3][0], 'rearpunch-2');
++  const supplied = plantedClips('custom_999', frame => frame.startsWith('rearpunch-'));
++  assert.equal(supplied.combo1[3][0], 'punch-3');
++  assert.equal(supplied.combo2[3][0], 'kick-3');
++  assert.ok(CUSTOM_NEAR_PUNCH[2].shoulder[0] < CUSTOM_FAR_PUNCH[2].shoulder[0] - 8);
++});
++
++test('katana collision follows the moving steel, in both facings', () => {
++  const before = { grip: KATANA_SWING[3].grip, angle: KATANA_SWING[3].bladeAngle! };
++  const after = { grip: KATANA_SWING[4].grip, angle: KATANA_SWING[4].bladeAngle! };
++  for (const facing of [-1, 1]) {
++    const world = ([x,y]: readonly [number,number]) => ({ x: 400 + (x - 96) * facing * 3, y: 300 + (y - 64) * 3 });
++    const testBox = (x: number, y: number, width = 3, height = 5) => {
++      const p = world([x,y]);
++      return [{ left:p.x-width, right:p.x+width, top:p.y-height, bottom:p.y+height }];
++    };
++    assert.ok(katanaContact(before, after, world, testBox(150,60)));
++    assert.ok(katanaContact(before, after, world, testBox(140,47)));
++    assert.equal(katanaContact(before, after, world, testBox(180,60)), undefined);
++    assert.equal(katanaContact(before, after, world, testBox(152,85)), undefined);
++    assert.equal(katanaContact(before, after, world, testBox(110,59)), undefined);
++  }
++});
+diff --git a/game/sprites/CustomKatana.ts b/game/sprites/CustomKatana.ts
+new file mode 100644
+index 0000000..0417ccf
+--- /dev/null
++++ b/game/sprites/CustomKatana.ts
+@@ -0,0 +1,125 @@
++import { workshopBodyPoint } from './CustomBodyScale';
++
++export type KatanaPoint = readonly [number, number];
++export type ArmPose = {
++  shoulder: KatanaPoint;
++  elbow: KatanaPoint;
++  grip: KatanaPoint;
++  turn: number;
++  bladeAngle?: number;
++};
++
++/** Hand centers measured on the posed wardrobe's 192 × 128 body cels. */
++export const KATANA_POSE_HANDS = [
++  [112.6,58.6], [113.4,60], [112.7,57.7], [113.2,60.4],
++  [113.4,85.3], [113.4,85.5], [113.5,85], [113.4,85.4],
++  [122.8,57.1], [124.5,75.5], [109.5,55.6], [110.7,79.4],
++  [109,44], [108.9,84.5], [105.7,91.7], [112.6,67.5],
++] as const satisfies readonly KatanaPoint[];
++
++export const KATANA_BLADE_WIDTH = 40;
++export const BLADE_GRIP = [44 / 256, .50] as const;
++/** Repack the painted grip so the guard sits just beyond the closed hand. */
++export const KATANA_STEEL_X = 91;
++export const KATANA_HANDLE_LENGTH = 8.4;
++const artScale = KATANA_BLADE_WIDTH / 256;
++export const KATANA_FIRST_CEL = 16;
++export const KATANA_IMPACT_CEL = 5;
++export const KATANA_CONTACT_CELS = [5, 6] as const;
++export const KATANA_PUNCH_TIMING = [8, 17, 23, 17, 16, 44, 23, 18, 18, 15] as const;
++
++const arm = (shoulder: KatanaPoint, elbow: KatanaPoint, grip: KatanaPoint,
++  turn: number, bladeAngle?: number): ArmPose => ({ shoulder, elbow, grip, turn, bladeAngle });
++
++// The hand that already holds the katana in guard is the far hand of this
++// drawing. The shoulder leads the cut; the wrist only turns after extension.
++export const KATANA_SWING = [
++  arm([101.7,59], [109.7,68], [113,58], -.2, -.99),
++  arm([101,59], [108,67], [112,55], -.8, -1.24),
++  arm([100.6,58], [108,64], [111,52], -1.3, -1.48),
++  arm([103.9,58], [113,62], [119,54], 1.3, -.94),
++  arm([107.2,59], [118,60], [130.4,60.5], 4.5, .04),
++  arm([106,59.8], [116.8,62.5], [125,69], 3.7, .6),
++  arm([104.2,60], [113,67], [119,67.5], 2, .12),
++  arm([102.6,59.6], [110.5,68], [114,60], .7, -.66),
++];
++
++// Normal and finishing punches use opposite shoulders. The middle strike of
++// the unarmed combo stays a kick.
++export const CUSTOM_NEAR_PUNCH = [
++  arm([92,58], [88,66], [101,63], -1.2),
++  arm([93,58], [99,62], [111,61], 0),
++  arm([97.8,58.3], [112,58.2], [125.8,58], 3.3),
++  arm([96,59], [107,61], [118,62], 2.3),
++  arm([93,59], [89,67], [101.5,63], .15),
++];
++export const CUSTOM_FAR_PUNCH = [
++  arm([101,59], [108,68], [112,59], -.9),
++  arm([103,59], [113,64], [120,64], .8),
++  arm([108,61], [120,63], [131.4,64], 4.5),
++  arm([106,61], [117,66], [124,68.5], 3.3),
++  arm([103,59], [111,68], [114,61], .7),
++];
++
++export type BladePose = { grip: KatanaPoint; angle: number };
++type Point = { x: number; y: number };
++export type StrikeBounds = { left: number; top: number; right: number; bottom: number };
++/** Logical body and head areas in the 192 × 128 battle frame. */
++export const KATANA_TARGET_AREAS: readonly StrikeBounds[] = [
++  { left: 87, top: 60, right: 109, bottom: 107 },
++  { left: 90, top: 43, right: 105, bottom: 62 },
++];
++
++export const KATANA_WORKSHOP_TARGET_AREAS = KATANA_TARGET_AREAS.map(box => {
++  const [left,top] = workshopBodyPoint([box.left,box.top]);
++  const [right,bottom] = workshopBodyPoint([box.right,box.bottom]);
++  return { left, top, right, bottom };
++});
++
++// Three points on the center of the painted steel, after the guard.
++function bladeLine({ grip, angle }: BladePose): KatanaPoint[] {
++  const cos = Math.cos(angle), sin = Math.sin(angle);
++  return [[91,23.5], [187,24], [255,13]].map(([u,v]) => {
++    const x = KATANA_HANDLE_LENGTH / 2 + (u - KATANA_STEEL_X) * artScale;
++    const y = (v - 23.5) * artScale;
++    return [grip[0] + x * cos - y * sin, grip[1] + x * sin + y * cos];
++  });
++}
++
++function segmentContact(from: Point, to: Point, box: StrikeBounds): Point | undefined {
++  let entry = 0, exit = 1;
++  for (const [start, end, min, max] of [
++    [from.x, to.x, box.left, box.right], [from.y, to.y, box.top, box.bottom],
++  ]) {
++    const delta = end - start;
++    if (Math.abs(delta) < 1e-7) {
++      if (start < min || start > max) return;
++      continue;
++    }
++    const first = (min - start) / delta, last = (max - start) / delta;
++    entry = Math.max(entry, Math.min(first, last));
++    exit = Math.min(exit, Math.max(first, last));
++    if (entry > exit) return;
++  }
++  return { x: from.x + (to.x - from.x) * entry, y: from.y + (to.y - from.y) * entry };
++}
++
++/** Sample the blade's angular sweep, rather than drawing a chord from tip
++ * to tip through the air. The same art transform handles either facing. */
++export function katanaContact(previous: BladePose, current: BladePose,
++  toTargetSpace: (point: KatanaPoint) => Point, target: readonly StrikeBounds[]): Point | undefined {
++  const steps = 12;
++  // Prefer the blade in the cel currently on screen, then cover intervening motion.
++  for (let i = steps; i >= 0; i--) {
++    const t = i / steps;
++    const grip: KatanaPoint = [
++      previous.grip[0] + (current.grip[0] - previous.grip[0]) * t,
++      previous.grip[1] + (current.grip[1] - previous.grip[1]) * t,
++    ];
++    const points = bladeLine({ grip, angle: previous.angle + (current.angle - previous.angle) * t }).map(toTargetSpace);
++    for (const box of target) {
++      const hit = segmentContact(points[0], points[1], box) ?? segmentContact(points[1], points[2], box);
++      if (hit) return hit;
++    }
++  }
++}
+diff --git a/game/sprites/CustomMotionTexture.ts b/game/sprites/CustomMotionTexture.ts
+new file mode 100644
+index 0000000..4a394e2
+--- /dev/null
++++ b/game/sprites/CustomMotionTexture.ts
+@@ -0,0 +1,81 @@
++import type Phaser from 'phaser';
++
++const FRAME_WIDTH = 192;
++const FRAME_HEIGHT = 128;
++const DENSITY = 2;
++const GUTTER = 2;
++const PAGE_WIDTH = 2048;
++
++export type WorkshopCel = { name: string; pixels: ImageData; left: number; top: number };
++
++function opaqueBounds({ data, width, height }: ImageData) {
++  let left = width, top = height, right = 0, bottom = 0;
++  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
++    if (!data[(y * width + x) * 4 + 3]) continue;
++    left = Math.min(left, x); right = Math.max(right, x + 1);
++    top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
++  }
++  if (!right) return { left: 0, top: 0, w: DENSITY, h: DENSITY };
++  left = Math.floor(left / DENSITY) * DENSITY;
++  top = Math.floor(top / DENSITY) * DENSITY;
++  return { left, top,
++    w: Math.max(DENSITY, Math.ceil((right - left) / DENSITY) * DENSITY),
++    h: Math.max(DENSITY, Math.ceil((bottom - top) / DENSITY) * DENSITY) };
++}
++
++export function cropWorkshopCel(name: string, image: ImageData): WorkshopCel {
++  const { left, top, w, h } = opaqueBounds(image);
++  const pixels = new ImageData(w, h);
++  for (let row = 0; row < h; row++) {
++    const first = ((top + row) * image.width + left) * 4;
++    pixels.data.set(image.data.subarray(first, first + w * 4), row * w * 4);
++  }
++  return { name, pixels, left, top };
++}
++
++/** Phaser uses the physical cut size in Canvas and the cut quad in WebGL.
++ * Keep actual texels in Canvas and explicit UVs in WebGL, with the same
++ * logical trim, mirroring center, and 192 × 128 gameplay frame for both. */
++export function addWorkshopFrame(texture: Phaser.Textures.Texture, name: string,
++  x: number, y: number, w: number, h: number, left: number, top: number, density: number,
++  canvasRenderer: boolean) {
++  const logicalW = w / density, logicalH = h / density;
++  if (canvasRenderer) texture.source[0].resolution = density;
++  const frame = texture.add(name, 0, x, y, canvasRenderer ? w : logicalW, canvasRenderer ? h : logicalH);
++  frame.setTrim(FRAME_WIDTH, FRAME_HEIGHT, left / density, top / density, logicalW, logicalH);
++  if (!left && !top && logicalW === FRAME_WIDTH && logicalH === FRAME_HEIGHT) (frame as Phaser.Textures.Frame & { data: { trim: boolean } }).data.trim = false;
++  if (!canvasRenderer) {
++    const src = texture.source[0];
++    frame.setUVs(logicalW, logicalH, x / src.width, y / src.height, (x + w) / src.width, (y + h) / src.height);
++  }
++  return frame;
++}
++
++/** Shelf-pack only the painted area. Three forms and the generated gait can
++ * keep the native artwork on small devices without full 2× blank cells. */
++export function packWorkshopMotion(textures: Phaser.Textures.TextureManager, key: string,
++  cels: readonly WorkshopCel[], canvasRenderer: boolean) {
++  let x = GUTTER, y = GUTTER, rowH = 0;
++  const placements = cels.map(cel => {
++    const { width: w, height: h } = cel.pixels;
++    if (x + w + GUTTER > PAGE_WIDTH) {
++      x = GUTTER;
++      y += rowH + GUTTER;
++      rowH = 0;
++    }
++    const place = { ...cel, w, h, x, y };
++    x += w + GUTTER;
++    rowH = Math.max(rowH, h);
++    return place;
++  });
++  const canvas = document.createElement('canvas');
++  canvas.width = PAGE_WIDTH;
++  canvas.height = y + rowH + GUTTER;
++  const ctx = canvas.getContext('2d');
++  if (!ctx) return;
++  for (const p of placements) ctx.putImageData(p.pixels, p.x, p.y);
++  const texture = textures.addCanvas(key, canvas);
++  if (!texture) return;
++  for (const p of placements) addWorkshopFrame(texture, p.name, p.x, p.y, p.w, p.h, p.left, p.top, DENSITY, canvasRenderer);
++  return texture;
++}
+diff --git a/game/sprites/CustomPortrait.ts b/game/sprites/CustomPortrait.ts
+index 940e51a..5c73d1a 100644
+--- a/game/sprites/CustomPortrait.ts
++++ b/game/sprites/CustomPortrait.ts
+@@ -1,3 +1,4 @@
++import { resolveEquipment } from "../creator/CreatorEquipment";
+ import type { CharacterData } from '../types';
+ import { HAT_HAIR_LINE, HEAD_ANCHORS, HEAD_NECK_CUT, HEAD_SCALE, headDropOf, headScaleOf, headShiftOf, scouterRect } from './CustomArtLayout';
+ 
+@@ -19,7 +20,7 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
+   ctx.imageSmoothingQuality = 'high';
+   // Seat the jaw on the body's neck instead of stacking two complete necks.
+   // Apply the same transform to the face, hair and every head accessory.
+-  const accessory = data.part_accessory || 'none';
++  const equipment = resolveEquipment(data);
+   const id = data.part_head || 'goku';
+   ctx.translate(-.75+(modularFit?headShiftOf(id):0),2+(modularFit?headDropOf(id):0));
+   // Scale the whole head about the neck so face, hair and accessories shrink together.
+@@ -42,7 +43,7 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
+   const x = neckX - sourceNeckX * scale;
+   const y = HEAD_ANCHORS.neck[1] - sourceNeckY * scale;
+   const drawFace = () => ctx.drawImage(portrait, x, y, 512 * scale, (garmentHead?512:upperRow ? 548 : 476) * scale);
+-  if (accessory === 'straw_hat' && id === 'jotaro') {
++  if (equipment.head === 'straw_hat' && id === 'jotaro') {
+     // Follow the underside of the painted peak. A horizontal hair trim
+     // alone leaves a second brim protruding in front of the straw hat.
+     ctx.save(); ctx.beginPath();
+@@ -60,7 +61,7 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
+   neckFade.addColorStop(0,'rgba(0,0,0,0)');neckFade.addColorStop(1,'rgba(0,0,0,1)');
+   ctx.fillStyle=neckFade;ctx.fillRect(78,overlap ? 58 : 67,40,overlap ? 18 : 7);ctx.restore();
+   ctx.translate(neckX-HEAD_ANCHORS.neck[0],0);
+-  if (accessory === 'straw_hat') {
++  if (equipment.head === 'straw_hat') {
+     // Hair above the crown's base would poke through the hat; the rest frames the face.
+     ctx.save();ctx.globalCompositeOperation='destination-out';
+     ctx.fillRect(60,0,80,HAT_HAIR_LINE);ctx.restore();
+@@ -68,7 +69,7 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
+ 
+   // The headband is drawn per frame (CustomArt): its ring wraps behind the head
+   // and its knot tails move with each pose.
+-  if (accessory === 'straw_hat') {
++  if (equipment.head === 'straw_hat') {
+     if (id === 'chapolim') {
+       // Keep the antenna tips attached behind the new crown (the hood
+       // itself must stay under the hat). Source landmarks are in the 512px portrait.
+@@ -79,7 +80,8 @@ export function buildCustomPortrait(data: NonNullable<CharacterData['customData'
+       ctx.closePath(); ctx.clip(); drawFace(); ctx.restore();
+     }
+     ctx.drawImage(layer('accessory-straw_hat', {}), ...HEAD_ANCHORS.hat);
+-  } else if (accessory === 'scouter') {
++  }
++  if (equipment.face === 'scouter') {
+     const [vx,vy,vw,vh] = scouterRect(id);
+     ctx.save();ctx.translate(vx+vw,vy);ctx.scale(-1,1);
+     ctx.drawImage(layer('accessory-scouter', {}),0,0,vw,vh);ctx.restore();
+diff --git a/game/sprites/CustomSprite.ts b/game/sprites/CustomSprite.ts
+index ba07959..8a2bf70 100644
+--- a/game/sprites/CustomSprite.ts
++++ b/game/sprites/CustomSprite.ts
+@@ -1,8 +1,10 @@
++import { legacyAccessory, resolveEquipment } from "../creator/CreatorEquipment";
+ import { ColorPalette } from "../utils/ColorPalette";
+ import Phaser from "phaser";
+ import { CharacterData } from "../types";
+ import { composeCustomArt, hasCustomArt } from "./CustomArt";
+ import { motionTextureKey } from "./FighterMotionClips";
++import { addWorkshopFrame } from "./CustomMotionTexture";
+ import { CUSTOM_FRAME, customFrameRegion } from "./CustomArtLayout";
+ 
+ function collectSpritesUsingTexture(scene: Phaser.Scene, textureKey: string): Phaser.GameObjects.Sprite[] {
+@@ -60,13 +62,17 @@ function buildCustomSprite(
+   charData: CharacterData,
+ ) {
+   const key = charData.key;
+-  const colors: CharacterData["customData"] = charData.customData || {
++  const savedColors: NonNullable<CharacterData["customData"]> = charData.customData || {
+     gi1: ColorPalette.gi[0],
+     gi2: ColorPalette.gi[1],
+     hair: ColorPalette.hair[0],
+     skin: ColorPalette.skin[0],
+   };
+ 
++  // Old characters keep their appearance and moves; retired scarves render as no accessory.
++  // Do not mutate the stored look or its cache signature.
++  const colors = { ...savedColors, part_accessory: legacyAccessory(resolveEquipment(savedColors)) };
++
+   const layeredArt = hasCustomArt(scene);
+   if (layeredArt) {
+     for (const suffix of ['', '_ssj', '_ui']) {
+@@ -2011,9 +2017,9 @@ function buildCustomSprite(
+       for (let i=0;i<FRAMES;i++) {
+         if(resolution) {
+           const r=customFrameRegion(i,resolution);
+-          const frame=tex.add(i.toString(),0,r.x,r.y,r.width,r.height);
+-          // UVs sample the full-resolution cell while the world frame remains 192x128.
+-          frame.setUVs(r.width,r.height,r.u0,r.v0,r.u1,r.v1);
++          // The source texture is also used before the motion atlas is ready.
++          addWorkshopFrame(tex,i.toString(),r.x,r.y,r.width*resolution,r.height*resolution,0,0,
++            resolution,scene.sys.game.renderer.type === Phaser.CANVAS);
+         } else tex.add(i.toString(),0,i*fw,0,fw,fh);
+       }
+     }
+diff --git a/game/sprites/FighterAnimations.ts b/game/sprites/FighterAnimations.ts
+index 7d422f3..e911fd3 100644
+--- a/game/sprites/FighterAnimations.ts
++++ b/game/sprites/FighterAnimations.ts
+@@ -1,3 +1,4 @@
++import { KATANA_PUNCH_TIMING } from "./CustomKatana";
+ import { LUFFY_SIGNATURE_POSES, signatureCastKey } from "../utils/LuffySignature";
+ import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_POSES, LUFFY_GEAR2_POSE_MS } from "../utils/LuffyGear2Transform";
+ import type Phaser from "phaser";
+@@ -82,11 +83,13 @@ export function registerFighterAnimations(
+     const sharedArt = texKey === "itachi_ui" ? "itachi_ssj" : texKey;
+     const motionKey = motionTextureKey(sharedArt);
+     const rasterKey = motionTextureKey(texKey);
++    const source = tex as Phaser.Textures.Texture & { customArtResolution?: number; customBodyNormalized?: boolean };
++    const battleWardrobe = !!source.customBodyNormalized && !preview;
++    const density = battleWardrobe ? 2 : preview ? previewMotionResolution(source.customArtResolution) : 1;
++    const renderer = (scene as Phaser.Scene).sys?.game.renderer;
+     const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
+       : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
+-        : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
+-          (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
+-        ) : 1);
++        : createRasterMotionAtlas(scene, tex, density, battleWardrobe, renderer?.type === 1);
+     if (!atlas) return;
+ 
+     // These cels exist only for the four dedicated guardian sheets. The
+@@ -105,7 +108,9 @@ export function registerFighterAnimations(
+     };
+     for (const [action, definition] of Object.entries({ ...clips, ...FIGHTER_AUXILIARY_CLIPS })) {
+       if (preview && action === "idle") continue; // Use the native high-resolution wardrobe drawing.
+-      const clip = fighterMotionClip(texKey, action, definition);
++      const swordClip = modular && action === 'punch' && atlas.has('punch-9')
++        ? { ...definition, frames: KATANA_PUNCH_TIMING.map((ms, i) => ['punch-' + i, ms] as const) } : definition;
++      const clip = fighterMotionClip(texKey, action, swordClip);
+       const definitionToUse = clip.frames.every(([frame]) => atlas.has(frame))
+         ? clip : action === "idle" ? clips.idle : undefined;
+       if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
+diff --git a/game/sprites/PlantedCombat.test.ts b/game/sprites/PlantedCombat.test.ts
+index f29e018..edcb7c5 100644
+--- a/game/sprites/PlantedCombat.test.ts
++++ b/game/sprites/PlantedCombat.test.ts
+@@ -13,7 +13,7 @@ test("all roster fighters and forms have a three-hit chain with one contact pose
+     const key = file.split(".")[0];
+     const atlas = file.endsWith(".json") ? JSON.parse(readFileSync(new URL(file, dir), "utf8")) : null;
+     const has = (f: string) => atlas ? f in atlas.frames : /^(idle|punch|kick|charge|defend)-/.test(f);
+-    const clips = plantedClips(key, has, key === "custom_999");
++    const clips = plantedClips(key, frame => frame !== "punch-9" && has(frame), key === "custom_999");
+     for (let i = 1; i <= 3; i++) {
+       const strike = clips["combo"+i].map(([frame]) => frame);
+       assert.equal(strike[0], "idle-0");
+diff --git a/game/sprites/PlantedCombat.ts b/game/sprites/PlantedCombat.ts
+index 504f1c3..75e7a78 100644
+--- a/game/sprites/PlantedCombat.ts
++++ b/game/sprites/PlantedCombat.ts
+@@ -1,3 +1,4 @@
++import { KATANA_IMPACT_CEL, KATANA_PUNCH_TIMING } from "./CustomKatana";
+ type Strike = "punch" | "kick" | "power";
+ type Trio<T> = readonly [T, T, T];
+ type Phase = readonly [string, number];
+@@ -67,13 +68,27 @@ export function plantedClips(fighterKey: string, has: (frame: string) => boolean
+     // those composed frames rather than painting a second weapon over it.
+     const sword: readonly string[][] = [mid("punch"), ["punch-1","punch-2","punch-3","punch-4","punch-5"],
+       ["defend-1","punch-2","punch-3","punch-4","defend-0"]];
+-    const frames = handMade.every(has) ? handMade
++    const rearPunch = [0, 1, 2, 3, 4].map(n => "rearpunch-" + n);
++    const frames = base(fighterKey) === "custom_999" && i === 2 && !equippedSword && rearPunch.every(has)
++      ? rearPunch : handMade.every(has) ? handMade
+       : equippedSword ? sword[i] : base(fighterKey) === "batman" && i === 2
+         ? ["defend-0","punch-2","punch-3","punch-4","punch-3"]
+         : gestures[style];
+     const beat = p.rhythm[i];
+     const timings = [p.windup - 3 + 3*i, p.windup + (i === 2 ? 7 : 0), beat, p.recovery + (i === 2 ? 9 : 0), p.recovery - 6];
+-    clips["combo" + (i+1)] = [[ready, 10], ...frames.map((f, n) => [f, timings[n]] as const), [ready, 8]];
++    const combo = "combo" + (i+1);
++    if (equippedSword && has("punch-9")) {
++      // Reuse the held wind-up, swing and recovery sequence while preserving
++      // this combo's previous time to contact and total duration.
++      const before = 10 + timings[0] + timings[1];
++      const after = 8 + timings.slice(2).reduce((sum, duration) => sum + duration, 0);
++      const windup = KATANA_PUNCH_TIMING.slice(0, KATANA_IMPACT_CEL).reduce((sum, duration) => sum + duration, 0);
++      const recovery = KATANA_PUNCH_TIMING.slice(KATANA_IMPACT_CEL).reduce((sum, duration) => sum + duration, 0);
++      clips[combo] = KATANA_PUNCH_TIMING.map((duration, index) =>
++        ["punch-" + index, duration * (index < KATANA_IMPACT_CEL ? before / windup : after / recovery)]);
++    } else {
++      clips[combo] = [[ready, 10], ...frames.map((f, n) => [f, timings[n]] as const), [ready, 8]];
++    }
+   });
+   clips.defend = [[ready, 10], ["defend-0", p.guard], ["defend-1", p.guard], ["defend-2", 30]];
+   clips.guardrecovery = [["defend-2", 16], ["defend-1", 24], ["defend-0", p.guard], [ready, 12]];
+diff --git a/game/sprites/RasterMotionAtlas.ts b/game/sprites/RasterMotionAtlas.ts
+index 0b1e97e..eb4d3bc 100644
+--- a/game/sprites/RasterMotionAtlas.ts
++++ b/game/sprites/RasterMotionAtlas.ts
+@@ -1,3 +1,4 @@
++import { cropWorkshopCel, packWorkshopMotion, type WorkshopCel } from "./CustomMotionTexture";
+ import { prefersIntactWalk } from "./IntactGait";
+ import type Phaser from "phaser";
+ import { GAIT_CELS, rebuildAlternatingGait } from "./AlternatingGait";
+@@ -5,6 +6,7 @@ import { getCombatPose } from "./CombatPoses";
+ import { kiChargeProfile } from "./KiChargeProfiles";
+ import { motionTextureKey } from "./FighterMotionClips";
+ import { createWalkCycle, measureFootContact, WALK_FRAME_COUNT, type FootContact } from "./WalkCycle";
++import { CUSTOM_NEAR_PUNCH, KATANA_FIRST_CEL, KATANA_SWING, type BladePose } from "./CustomKatana";
+ import guardianHands from "./guardian-hands.json";
+ import custom from "./motion-guides/custom.json";
+ import batman from "./motion-guides/batman.json";
+@@ -20,8 +22,11 @@ const gridHeight = 28;
+ 
+ type SourceTexture = Phaser.Textures.Texture & {
+   customArtResolution?: number;
++  customBodyNormalized?: boolean;
+   customPosedWardrobe?: boolean;
+   customMotionSword?: boolean;
++  customStrikeCels?: readonly HTMLCanvasElement[];
++  customStrikeBlades?: readonly (BladePose | undefined)[];
+   customFrameHands?: readonly (readonly [number, number])[];
+ };
+ type Pose = {
+@@ -190,6 +195,16 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
+         ? [still(13), between(13, 14, .52), still(14), still(15)]
+         : [{ frame: 4, lean: 7 }, { frame: 5, lean: 9 }, { frame: 6, lean: 8 }, { frame: 7, lean: 4 }],
+   };
++  if (texture.customStrikeCels) {
++    const cels = texture.customStrikeCels.map((_, i) => still(KATANA_FIRST_CEL + i));
++    if (texture.customMotionSword && cels.length === KATANA_SWING.length) {
++      plan.punch = [still(0), ...cels, still(0)];
++      plan.kick = [still(0), between(0, 9, .35), between(0, 9, .65), still(9), between(9, 0, .55), still(0)];
++    } else if (!texture.customMotionSword) {
++      plan.punch = [still(0), ...cels.slice(0, CUSTOM_NEAR_PUNCH.length), still(0)];
++      plan.rearpunch = cels.slice(CUSTOM_NEAR_PUNCH.length);
++    }
++  }
+   if (guardian) {
+     const spider = texture.key.startsWith("spiderman");
+     // Dedicated drawings keep Batman's cape and the Iron Spider arms attached.
+@@ -227,7 +242,8 @@ function posePlan(texture: SourceTexture, special: number, charge: number): Reco
+ }
+ 
+ /** Interpolate the fully composed fighter so equipment and color layers stay together. */
+-export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, source: SourceTexture, density = 1) {
++export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, source: SourceTexture, density = 1,
++  battleWardrobe = false, canvasRenderer = false) {
+   if (typeof document === "undefined" || !source.has("11")) return;
+   const profile = getCombatPose(source);
+   const oldSpecial = profile?.special ?? 8;
+@@ -236,12 +252,12 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
+   const charge = originalCharge === 0 && special !== 11 ? 11 : originalCharge;
+   const plan = posePlan(source, special, charge);
+   const guideKey = source.customPosedWardrobe ? "custom" : source.key;
+-  // A drawn sword and its sheathed counterpart must never share an inbetween.
++  // Use the composed sword cels so interpolated guides cannot shift the grip.
+   const guide = source.customMotionSword ? undefined : guides[guideKey];
+   const frameW = width * density, frameH = height * density;
+   const canvas = document.createElement("canvas");
+-  canvas.width = frameW * columns;
+-  canvas.height = frameH * Object.values(plan).reduce((rows, poses) =>
++  canvas.width = battleWardrobe ? frameW : frameW * columns;
++  canvas.height = battleWardrobe ? frameH : frameH * Object.values(plan).reduce((rows, poses) =>
+     rows + Math.ceil(poses.length / columns), 0);
+   const context = canvas.getContext("2d");
+   const sample = document.createElement("canvas");
+@@ -267,20 +283,26 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
+   const readFrame = (index: number) => {
+     const cached = frames.get(index);
+     if (cached) return cached;
+-    const frame = source.get(String(index));
+     sampleContext.clearRect(0, 0, frameW, frameH);
+-    sampleContext.drawImage(drawable, frame.cutX, frame.cutY,
+-      width * resolution, height * resolution, 0, 0, frameW, frameH);
++    const strikeCel = source.customStrikeCels?.[index - KATANA_FIRST_CEL];
++    if (strikeCel) sampleContext.drawImage(strikeCel, 0, 0, frameW, frameH);
++    else {
++      const frame = source.get(String(index));
++      sampleContext.drawImage(drawable, frame.cutX, frame.cutY,
++        width * resolution, height * resolution, 0, 0, frameW, frameH);
++    }
+     const pixels = sampleContext.getImageData(0, 0, frameW, frameH).data;
+     frames.set(index, pixels);
+     return pixels;
+   };
+ 
+   const names: { key: string; x: number; y: number }[] = [];
++  const packed: WorkshopCel[] = [];
+   const contacts: FootContact[] = [];
+   const gaitKeys: Uint8ClampedArray[] = [];
+   const hands = source.customFrameHands ?? guardianHandTracks[source.key];
+   const frameHands: Record<string, Hand> = {};
++  const frameBlades: Record<string, BladePose> = {};
+   let row = 0;
+   for (const [action, poses] of Object.entries(plan)) {
+     for (const [column, pose] of poses.entries()) {
+@@ -293,18 +315,20 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
+       const adjusted = forward && backward ? pose : { ...pose, progress: t >= .5 ? 1 : 0 };
+       const image = context.createImageData(frameW, frameH);
+       renderPose(image.data, readFrame(pose.frame), readFrame(next), adjusted, density, forward, backward);
+-      context.putImageData(image, x, y);
++      const key = action + "-" + column;
++      if (battleWardrobe) packed.push(cropWorkshopCel(key, image));
++      context.putImageData(image, battleWardrobe ? 0 : x, battleWardrobe ? 0 : y);
+       if (action === "walk") {
+         let pixels = image.data;
+         if (contactContext) {
+           contactContext.clearRect(0, 0, width, height);
+-          contactContext.drawImage(canvas, x, y, frameW, frameH, 0, 0, width, height);
++          contactContext.drawImage(canvas, battleWardrobe ? 0 : x, battleWardrobe ? 0 : y,
++            frameW, frameH, 0, 0, width, height);
+           pixels = contactContext.getImageData(0, 0, width, height).data;
+         }
+         contacts.push(measureFootContact(pixels, width, height));
+         gaitKeys.push(image.data);
+       }
+-      const key = action + "-" + column;
+       const progress = adjusted.progress ?? 0;
+       const latter = progress >= .5;
+       const hand = hands?.[latter ? next : pose.frame];
+@@ -315,43 +339,53 @@ export function createRasterMotionAtlas(scene: Pick<Phaser.Scene, "textures">, s
+         frameHands[key] = poseHand((latter ? next : pose.frame) === special ? extended : rest,
+           adjusted, latter ? backward : forward, progress);
+       }
++      const blade = source.customStrikeBlades?.[pose.frame - KATANA_FIRST_CEL];
++      if (blade) frameBlades[key] = blade;
+       names.push({ key, x, y });
+     }
+     row += Math.ceil(poses.length / columns);
+   }
+-  const atlas = scene.textures.addCanvas(motionTextureKey(source.key), canvas);
++  const key = motionTextureKey(source.key);
++  const atlas = battleWardrobe ? packWorkshopMotion(scene.textures, key, packed, canvasRenderer)
++    : scene.textures.addCanvas(key, canvas);
+   if (!atlas) return;
+-  for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, frameW, frameH);
++  if (!battleWardrobe) for (const frame of names) atlas.add(frame.key, 0, frame.x, frame.y, frameW, frameH);
+   let gaitTexture: Phaser.Textures.Texture | undefined;
+   if (gaitKeys.length === WALK_FRAME_COUNT) {
+     const gaitSource = guardianHandTracks[source.key] && prefersIntactWalk(source.key)
+       ? [4,5,6,7].map(readFrame) : gaitKeys;
+     const gait = rebuildAlternatingGait(source.key, gaitSource, frameW, frameH);
+-    const walkCanvas = document.createElement("canvas");
+-    walkCanvas.width = frameW * columns;
+-    walkCanvas.height = frameH * Math.ceil(GAIT_CELS / columns);
+-    const draw = walkCanvas.getContext("2d");
+-    if (draw) {
+-      gait.cels.forEach((pixels,i) => {
+-        const im=draw.createImageData(frameW,frameH);
+-        im.data.set(pixels);
+-        draw.putImageData(im,(i%columns)*frameW,Math.floor(i/columns)*frameH);
+-      });
+-      const gaitKey=motionTextureKey(source.key)+":stride";
+-      if (scene.textures.exists(gaitKey)) scene.textures.remove(gaitKey);
+-      const tex=scene.textures.addCanvas(gaitKey,walkCanvas);
+-      if (tex) {
+-        gait.cels.forEach((_,i)=>tex.add("stride-"+i,0,(i%columns)*frameW,Math.floor(i/columns)*frameH,frameW,frameH));
+-        Object.assign(tex,{contactGait:gait.cycle, ...(density > 1 ? { previewResolution: density } : {})});
+-        gaitTexture=tex;
++    const gaitKey = key + ":stride";
++    if (scene.textures.exists(gaitKey)) scene.textures.remove(gaitKey);
++    if (battleWardrobe) {
++      gaitTexture = packWorkshopMotion(scene.textures, gaitKey, gait.cels.map((pixels,i) => cropWorkshopCel(
++        "stride-" + i, new ImageData(new Uint8ClampedArray(pixels), frameW, frameH),
++      )), canvasRenderer);
++    } else {
++      const walkCanvas = document.createElement("canvas");
++      walkCanvas.width = frameW * columns;
++      walkCanvas.height = frameH * Math.ceil(GAIT_CELS / columns);
++      const draw = walkCanvas.getContext("2d");
++      if (draw) {
++        gait.cels.forEach((pixels,i) => {
++          const im=draw.createImageData(frameW,frameH);
++          im.data.set(pixels);
++          draw.putImageData(im,(i%columns)*frameW,Math.floor(i/columns)*frameH);
++        });
++        gaitTexture = scene.textures.addCanvas(gaitKey,walkCanvas) ?? undefined;
++        gait.cels.forEach((_,i)=>gaitTexture?.add("stride-"+i,0,(i%columns)*frameW,
++          Math.floor(i/columns)*frameH,frameW,frameH));
+       }
+     }
++    if (gaitTexture) Object.assign(gaitTexture, { contactGait: gait.cycle,
++      ...(battleWardrobe ? { customBodyNormalized: true } : density > 1 ? { previewResolution: density } : {}) });
+   }
+   const hand = profile?.hand ?? [128, 84];
+   const cast = profile?.cast ?? [110, 92];
+   Object.assign(atlas, {
+-    ...(density > 1 ? { previewResolution: density } : {}),
++    ...(battleWardrobe ? { customBodyNormalized: true } : density > 1 ? { previewResolution: density } : {}),
+     gaitTexture,
++    ...(source.customMotionSword ? { customFrameBlades: frameBlades } : {}),
+     walkCycle: createWalkCycle(contacts, source.key === "optimus_ssj", 0, contacts.length / 2, true),
+     motionSockets: { punch: hand, special: special === 8 ? hand : cast, windup: cast, frames: frameHands },
+   });
+diff --git a/game/types.ts b/game/types.ts
+index 243acf2..4d9d435 100644
+--- a/game/types.ts
++++ b/game/types.ts
+@@ -1,3 +1,4 @@
++import type { CreatorEquipment } from "./creator/CreatorEquipment";
+ import type { TouchHudConfig } from "./utils/TouchHudLayout";
+ import Phaser from "phaser";
+ 
+@@ -36,6 +37,7 @@ export interface CharacterData {
+     part_legs?: string;
+     part_feet?: string;
+     part_accessory?: string;
++    equipment?: CreatorEquipment;
+     color_torso_1?: number;
+     color_torso_2?: number;
+     color_legs_1?: number;
+diff --git a/tests/creator-persistence.test.mjs b/tests/creator-persistence.test.mjs
+index 3dfe61f..414c5a6 100644
+--- a/tests/creator-persistence.test.mjs
++++ b/tests/creator-persistence.test.mjs
+@@ -132,3 +132,16 @@ test('editing story loads its saved hero and preserves progression in one comple
+   assert.deepEqual(saved[0].storyState.customCharacter,gameState.characters[0]);
+   assert.equal(saved[0].storyState.customCharacter.customData.part_head,'naruto');
+ });
++
++test('a retired Shinobi scarf loads as unequipped without changing the rest of the save', () => {
++  assert.ok(!partOptions.accessory.includes('scarf'));
++  const state = new CreatorState();
++  const initial = {...state.toCustomData('goku', 'naruto'),
++    part_head:'jotaro', part_torso:'spiderman', part_legs:'vegeta',
++    part_feet:'saitama', color_acc_1:0x123abf, part_accessory:'scarf'};
++  const old = Object.freeze(initial);
++  state.loadCustomData(old);
++  assert.equal(state.getEquippedAccessory(), 'none');
++  assert.deepEqual(state.toCustomData('goku', 'naruto'), {...old,part_accessory:'none'});
++  assert.equal(old.part_accessory, 'scarf');
++});
+diff --git a/tests/workshop-editor-v2.py b/tests/workshop-editor-v2.py
+new file mode 100644
+index 0000000..080864b
+--- /dev/null
++++ b/tests/workshop-editor-v2.py
+@@ -0,0 +1,102 @@
++import base64, os
++from pathlib import Path
++from playwright.sync_api import sync_playwright
++
++out=Path(os.getenv('EVIDENCE','test-results/oficina'))
++out.mkdir(parents=True,exist_ok=True)
++with sync_playwright() as p:
++  b=p.chromium.launch(executable_path=os.getenv('CHROME_PATH'),args=['--disable-webgl'])
++  mobile=os.getenv('MOBILE')=='1'
++  page=b.new_page(viewport={'width':873,'height':393} if mobile else {'width':1280,'height':720},is_mobile=mobile,has_touch=mobile)
++  errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
++  page.goto(os.environ['GAME_URL'])
++  page.wait_for_function("window.gameInstance?.scene.isActive('MenuScene')",timeout=90000)
++  page.evaluate("() => {gameInstance.scene.getScene('MenuScene').scene.start('CharacterCreatorScene');}")
++  page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
++  page.evaluate("""() => { window.editor=gameInstance.scene.getScene('CharacterCreatorScene');
++    const wrap=gameInstance.canvas; wrap.style.zIndex='10000'; wrap.style.pointerEvents='auto';
++    document.body.style.overflow='hidden'; window.scrollTo(0,0); gameInstance.scale.updateBounds(); }""")
++  page.wait_for_timeout(500)
++  def click(label, next_label=None):
++    if os.getenv('ENGINE_CLICK')=='1':
++      page.evaluate('''label=>{
++        const list=[];const walk=nodes=>nodes.forEach(n=>{if(n.visible&&n.text===label)list.push(n);if(n.list)walk(n.list);});
++        walk(editor.ui.panelContainer.list);
++        const t=list.at(-1);if(!t)throw Error('missing '+label);
++        const hit=t.parentContainer.list.find(n=>n.input?.enabled && n.type==='Rectangle'
++          && Math.abs(t.x-n.x)<n.width/2 && Math.abs(t.y-n.y)<n.height/2);
++        if(!hit)throw Error('unbound '+label);
++        const point=hit.getWorldTransformMatrix().transformPoint(0,0);
++        const pointer={x:point.x,y:point.y};
++        if (!editor.input.manager.hitTest(pointer,[hit],editor.cameras.main).includes(hit))
++          throw Error('hit area detached from '+label);
++        hit.emit('pointerdown');
++      }''', label)
++      page.wait_for_timeout(270)
++      if next_label:
++        assert page.evaluate("label=>editor.ui.panelContainer.list.flatMap(o=>[o,...(o.list??[])]).some(o=>o.text===label)",next_label)
++      return
++    pt=page.evaluate("""label=>{
++      const canvas=gameInstance.canvas, scale=gameInstance.scale;
++      const fit=Math.min(window.innerWidth/scale.width,window.innerHeight/scale.height);
++      // Stop external toast/CSS changes from shifting the canvas during this headless test.
++      const width=Math.round(scale.width*fit), height=Math.round(scale.height*fit);
++      for (const [k,v] of Object.entries({position:'fixed',left:'0px',top:'0px',margin:'0px',
++        width:width+'px',height:height+'px','z-index':'10000',transform:'none'})) canvas.style.setProperty(k,v,'important');
++      for(let element=canvas;element && element!==document.body;element=element.parentElement) {
++        for(const other of element.parentElement?.children??[])if(other!==element)other.style.setProperty('pointer-events','none','important');
++      }
++      document.querySelectorAll('body *').forEach(other=>{
++        if (other!==canvas && !other.contains(canvas)) other.style.setProperty('pointer-events','none','important');
++      });
++      canvas.style.setProperty('pointer-events','auto','important');
++      scale.updateBounds();
++      const list=[]; const walk=nodes=>nodes.forEach(node=>{ if(node.text===label&&node.visible)list.push(node);if(node.list)walk(node.list); });
++      walk(editor.ui.panelContainer.list);
++      const t=list.at(-1); if(!t)throw Error('Missing '+label+' | '+editor.ui.catalogGroup+' | '+editor.ui.panelContainer.list.flatMap(x=>x.list??[]).map(x=>x.text).filter(Boolean));
++      const m=t.getWorldTransformMatrix(), c=gameInstance.canvas.getBoundingClientRect();
++      const q=m.transformPoint(t.originX===0?t.displayWidth*.5:0,t.originY===0?t.displayHeight*.5:0);
++      return [c.x+q.x*c.width/editor.scale.width,c.y+q.y*c.height/editor.scale.height];
++    }""",label)
++    for _ in range(3 if next_label else 1):
++      if mobile:page.touchscreen.tap(*pt)
++      else:page.mouse.click(*pt)
++      page.wait_for_timeout(260)
++      if not next_label or page.evaluate("label=>editor.ui.panelContainer.list.flatMap(o=>[o,...(o.list??[])]).some(o=>o.text===label)",next_label): break
++    else: raise AssertionError((label,next_label,pt))
++  def saved():return page.evaluate("editor.state.toCustomData('goku','naruto')")
++  def snap(name):
++    data=page.evaluate("gameInstance.canvas.toDataURL('image/png')")
++    (out/f'{name}.png').write_bytes(base64.b64decode(data.split(',')[1]))
++  click('Peitoral','Traje Aranha')
++  snap('catalogo')
++  click('Traje Aranha')
++  assert saved()['part_torso']=='spiderman'
++  click('Equipar','Combine os detalhes')
++  click('Cabeça','Chapéu de palha')
++  click('Chapéu de palha')
++  assert 'Bandana' not in page.evaluate("""() => editor.ui.panelContainer.list.flatMap(x=>x.list??[]).map(x=>x.text)""")
++  click('‹ Categorias','Combine os detalhes')
++  click('Rosto','Scouter')
++  click('Scouter')
++  click('‹ Categorias','Combine os detalhes')
++  click('Costas','Capa')
++  click('Capa')
++  click('‹ Categorias','Combine os detalhes')
++  click('Mão','Katana')
++  click('Katana')
++  click('‹ Categorias','Combine os detalhes')
++  wanted={'head':'straw_hat','face':'scouter','back':'cape','hand':'sword'}
++  assert saved()['equipment']==wanted,saved()
++  assert saved()['part_accessory']=='sword'
++  page.wait_for_timeout(450)
++  snap('equipamentos')
++  page.evaluate("() => editor.saveAndEquipCharacter()")
++  page.wait_for_function("editor.registry.get('gameState')?.characters?.find(x=>x.id===999)?.customData?.equipment?.hand==='sword'")
++  page.evaluate("() => { editor.scene.restart(); }")
++  page.wait_for_timeout(900)
++  assert saved()['equipment']==wanted
++  assert saved()['part_torso']=='spiderman'
++  assert not errors,errors
++  print('Catalog buttons, equipment, saving, reopening and preview passed')
++  b.close()
+diff --git a/tests/workshop-equipment.test.mjs b/tests/workshop-equipment.test.mjs
+new file mode 100644
+index 0000000..7c9af30
+--- /dev/null
++++ b/tests/workshop-equipment.test.mjs
+@@ -0,0 +1,33 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { CreatorState } from '../game/creator/CreatorState.ts';
++import { resolveEquipment, legacyAccessory } from '../game/creator/CreatorEquipment.ts';
++
++test('multiple regions coexist, serialize and restore while retaining the katana combat key', () => {
++  const s = new CreatorState();
++  for (const [slot,id] of Object.entries({head:'straw_hat',face:'scouter',back:'cape',hand:'sword'})) assert.equal(s.equip(slot,id),true);
++  const saved=s.toCustomData('goku','naruto');
++  assert.deepEqual(saved.equipment,{head:'straw_hat',face:'scouter',back:'cape',hand:'sword'});
++  assert.equal(saved.part_accessory,'sword');
++  const restored=new CreatorState(); restored.loadCustomData(saved);
++  assert.deepEqual(restored.toCustomData('goku','naruto'),saved);
++  restored.equip('hand','none'); assert.equal(restored.getEquippedAccessory(),'straw_hat');
++});
++
++test('old items migrate by region, retired scarves unequip and invalid slot data is ignored', () => {
++  assert.deepEqual(resolveEquipment({part_accessory:'cape'}),{back:'cape'});
++  assert.deepEqual(resolveEquipment({part_accessory:'scarf'}),{});
++  assert.deepEqual(resolveEquipment({equipment:{head:'headband',hand:'cape'},part_head:'jotaro'}),{});
++  assert.deepEqual(resolveEquipment({equipment:{},part_accessory:'sword'}),{});
++  assert.equal(legacyAccessory({back:'cape',hand:'sword'}),'sword');
++});
++
++test('changing hand gear while a hood hides the bandana preserves the head slot', () => {
++  const state = new CreatorState();
++  assert.equal(state.equip('head', 'headband'), true);
++  state.selectPart('head', 'spiderman');
++  assert.equal(state.equipment().head, undefined);
++  assert.equal(state.equip('hand', 'sword'), true);
++  state.selectPart('head', 'goku');
++  assert.deepEqual(state.equipment(), { head: 'headband', hand: 'sword' });
++});
+diff --git a/tests/workshop-fit.py b/tests/workshop-fit.py
+index 669a3c6..34b1892 100644
+--- a/tests/workshop-fit.py
++++ b/tests/workshop-fit.py
+@@ -3,6 +3,7 @@ import base64
+ import io
+ import json
+ import os
++import re
+ from pathlib import Path
+ 
+ from PIL import Image, ImageChops, ImageFilter
+@@ -14,6 +15,14 @@ anchors = json.loads((assets / "anchors.json").read_text())
+ out = Path(os.environ.get("EVIDENCE_DIR", "test-results/workshop"))
+ out.mkdir(parents=True, exist_ok=True)
+ frames = [0, 4, 5, 6, 7, 10, 9]
++fit = (root / "game/sprites/CustomBodyScale.ts").read_text()
++scale, center, floor = map(float, re.search(r"scale: ([.\d]+), centerX: ([.\d]+), floorY: ([.\d]+)", fit).groups())
++
++
++def fitted_mask(image):
++    return image.transform(image.size, Image.Transform.AFFINE,
++        (1 / scale, 0, center * 2 * (1 - 1 / scale), 0, 1 / scale, floor * 2 * (1 - 1 / scale)),
++        Image.Resampling.BICUBIC)
+ 
+ 
+ def cell(image, frame):
+@@ -73,42 +82,23 @@ with sync_playwright() as pw:
+         recolored = cell(secondary, frame).convert("RGB")
+         diff_count += sum(max(px) > 12 for px in ImageChops.difference(base, recolored).getdata())
+         shaft = ImageChops.lighter(cell(boots, frame).getchannel("A"), cell(instep, frame).getchannel("A"))
+-        shaft = shaft.filter(ImageFilter.MaxFilter(7))
++        shaft = fitted_mask(shaft).filter(ImageFilter.MaxFilter(7))
+         pixels = ImageChops.difference(base, cell(primary, frame).convert("RGB"))
+-        top = (anchors[frame]["ankleY"] - 7) * 2
++        top = (floor + (anchors[frame]["ankleY"] - 7 - floor) * scale) * 2
+         spill = sum(max(pixels.getpixel((x,y))) > 48 and shaft.getpixel((x,y)) < 8
+                     for y in range(int(top + 2), 256) for x in range(384))
+         print(f"frame {frame}: {spill} trouser pixels beyond shaft")
+         assert spill == 0, (frame, spill)
+     assert diff_count > 20, "secondary colour must affect visible Dogi pixels with Hero boots"
+-    # Isolate the collar by toggling only the accessory. The central strip
+-    # crosses the chin and the front of the neck, excluding the flying tails.
++    # Legacy saves naming the retired scarf must render exactly like an empty slot.
+     for head in ["chapolim", "jotaro"]:
+-        def default_render(accessory):
+-            return render(head, accessory, defaults["color_legs_1"], defaults["color_legs_2"])
+-        bare = default_render("none")
+-        wrapped = default_render("scarf")
+-        detail = Image.new("RGBA", (len(frames) * 96, 160))
+-        for column, frame in enumerate(frames):
+-            x,y = (round(v*2) for v in anchors[frame]["neck"])
+-            clean, scarf = cell(bare, frame), cell(wrapped, frame)
+-            crop = (x-52,y-42,x+44,y+38)
+-            detail.paste(clean.crop(crop), (column*96,0))
+-            detail.paste(scarf.crop(crop), (column*96,80))
+-            delta = ImageChops.difference(clean.convert("RGB"), scarf.convert("RGB"))
+-            rows = [dy for dy in range(-22,28) for dx in range(-3,7)
+-                    if max(delta.getpixel((x+dx,y+dy))) > 40]
+-            assert rows, (head, frame, "collar missing")
+-            # Units are double-resolution pixels relative to this pose's neck.
+-            # Jotaro's painted chin reaches below the anchor; the hood sits higher.
+-            low, high = (3, 15) if head == "jotaro" else (-3, 13)
+-            assert low <= min(rows) <= low+6 and 3 <= max(rows) <= high, (head, frame, min(rows), max(rows))
+-            print(head, frame, "collar rows", min(rows), max(rows))
+-        detail.resize((detail.width*2,detail.height*2), Image.Resampling.NEAREST).save(out / f"collar-{head}.png")
++        bare = render(head, "none")
++        retired = render(head, "scarf")
++        assert bare.tobytes() == retired.tobytes(), (head, "retired scarf rendered")
+ 
+     # Refresh the piece labels after loading the representative outfit.
+     page.evaluate("""() => { gameInstance.scene.getScene('CharacterCreatorScene').ui.refresh(); }""")
+-    # Jotaro with the scarf is the outfit currently displayed in the editor.
++    # Show the representative outfit in each supported pose.
+     for pose in ["Parado","Andar","Soco","Chute","Defesa"]:
+         if pose != "Parado":
+             x,y = page.evaluate("""() => {
+diff --git a/tests/workshop-katana.py b/tests/workshop-katana.py
+new file mode 100644
+index 0000000..be114dc
+--- /dev/null
++++ b/tests/workshop-katana.py
+@@ -0,0 +1,58 @@
++import base64, io, os, re
++from pathlib import Path
++from PIL import Image
++from playwright.sync_api import sync_playwright
++out=Path(os.environ['EVIDENCE']);out.mkdir(parents=True,exist_ok=True)
++prefix=os.environ.get('LABEL','Ajustado')
++def grab(page, key):
++  data=page.evaluate("""async key=>{
++    const c=window.__katanaScene.preview, s=c.previewSprite;
++    const [action,index]=key.split(':');const ids=['idle','walk','punch','kick','defend','charge','special','genki','dash'];
++    c.pose=ids.indexOf(action); c.playPose();
++    const a=s.anims.currentAnim;if(!a||!a.key.endsWith('_'+action))throw Error('missing '+action);
++    const cel=a.frames[Number(index)]; if(!cel)throw Error('missing '+key);
++    const f=cel.frame,src=f.texture.getSourceImage(f.sourceIndex);
++    const png=document.createElement('canvas');png.width=576;png.height=384;
++    let x=png.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,f.cutX,f.cutY,f.cutWidth,f.cutHeight,0,0,576,384);
++    return {png:png.toDataURL(),frame:cel.textureFrame,duration:cel.duration,socket:f.texture.motionSockets?.frames?.[cel.textureFrame]||f.texture.customFrameHands?.[Number(cel.textureFrame)]||null};
++  }""",key)
++  im=Image.open(io.BytesIO(base64.b64decode(data['png'].split(',')[1]))).convert('RGBA')
++  return im,data
++with sync_playwright() as p:
++  b=p.chromium.launch(executable_path=os.environ['CHROME_PATH'],args=['--disable-webgl'])
++  mobile=os.getenv('MOBILE')=='1'
++  page=b.new_page(viewport={'width':873,'height':393} if mobile else {'width':1280,'height':720},is_mobile=mobile,has_touch=mobile)
++  page.goto(os.environ['GAME_URL']);page.wait_for_function("window.gameInstance?.scene.isActive('MenuScene')",timeout=90000)
++  page.evaluate("() => {gameInstance.scene.start('CharacterCreatorScene');}")
++  page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
++  page.evaluate("""() => {
++    const s=window.__katanaScene=gameInstance.scene.getScene('CharacterCreatorScene');
++    const state=s.state;state.loadCustomData({...state.toCustomData('goku','naruto'),
++      part_head:'jotaro',part_torso:'jotaro',part_legs:'goku',part_feet:'saitama',part_accessory:'sword',
++      color_head_1:0x222337,color_head_2:0xda983c,color_torso_1:0x353054,color_torso_2:0xe5a445,color_legs_1:0x333145,color_legs_2:0xe7b34b});
++    s.preview.updatePreviewImmediate(state,0,0,'goku','naruto',false);
++  }""")
++  keys=['idle:0',*(f'punch:{i}' for i in range(10)),'kick:3','defend:0']
++  arr=[]
++  for k in keys:
++    im,detail=grab(page,k)
++    im.save(out/(k.replace(':','-')+'.png'))
++    arr.append((im,detail))
++    print(k,detail['frame'],detail['socket'])
++  assert len({im.tobytes() for im,_ in arr})>=9
++  if prefix!='Antes':
++    expected={'idle:0':(112.6,58.6),'punch:0':(112.6,58.6),
++              'punch:1':(113,58),'punch:2':(112,55),
++              'punch:3':(111,52),'punch:4':(119,54),
++              'punch:5':(130.4,60.5),'punch:6':(125,69),'punch:9':(112.6,58.6)}
++    path = Path(__file__).resolve().parents[1] / 'game/sprites/CustomBodyScale.ts'
++    scale, center, floor = map(float, re.search(r'scale: ([.\d]+), centerX: ([.\d]+), floorY: ([.\d]+)', path.read_text()).groups())
++    for key, (x,y) in expected.items():
++      drive = min(1, max(0, (x - 113) / 9)) if key not in ['idle:0','punch:0','punch:9'] else 0
++      x += (x - center) * (1 / scale - 1) * drive
++      hand = (center + (x-center)*scale, floor + (y-floor)*scale)
++      socket=arr[keys.index(key)][1]['socket']
++      assert socket and max(abs(a-b) for a,b in zip(socket,hand))<1.1,(key,socket)
++    times=[detail['duration'] for _,detail in arr[1:11]]
++    assert sum(times[:5]) == 81 and sum(times) == 199
++  b.close()
+diff --git a/tests/workshop-pointer-delivery.py b/tests/workshop-pointer-delivery.py
+new file mode 100644
+index 0000000..66801f7
+--- /dev/null
++++ b/tests/workshop-pointer-delivery.py
+@@ -0,0 +1,237 @@
++from pathlib import Path
++import base64,json,os
++from playwright.sync_api import sync_playwright
++root=Path(os.environ['EVIDENCE']);root.mkdir(exist_ok=True,parents=True)
++with sync_playwright() as p:
++ b=p.chromium.launch(executable_path=os.environ['CHROME_PATH'],args=['--disable-webgl'])
++ mobile=os.getenv('MOBILE')=='1'
++ armed=os.getenv('UNARMED')!='1'
++ v={'width':640,'height':360} if mobile else {'width':1280,'height':720}
++ page=b.new_page(viewport=v,is_mobile=mobile,has_touch=mobile)
++ css=Path(os.environ['TAILWIND']).read_bytes()
++ page.route('https://cdn.tailwindcss.com/**',lambda r:r.fulfill(status=200,content_type='application/javascript',body=css))
++ events=[];page.on('pageerror',lambda e:events.append(str(e)))
++ page.goto(os.environ['GAME_URL'])
++ page.wait_for_function("window.tailwind && window.gameInstance?.scene.isActive('MenuScene')",timeout=90000)
++ def menu_click(key,label):
++  pt=page.wait_for_function("""([key,label])=>{
++    const s=gameInstance.scene.getScene(key), c=gameInstance.canvas.getBoundingClientRect();
++    if(!s.scene.isActive())return null;
++    function find(nodes){for(const n of nodes){if(n.text===label&&n.visible)return n; const o=n.list&&find(n.list);if(o)return o;}}
++    const o=label==='fight'?s.fightBtn?.list.at(-1):find(s.children.list);
++    if(!o||o.parentContainer?.alpha<.99)return null;
++    const q=o.getBounds();const x=c.x+q.centerX*c.width/s.cameras.main.width,y=c.y+q.centerY*c.height/s.cameras.main.height;
++    return document.elementFromPoint(x,y)===gameInstance.canvas?[x,y]:null;
++  }""",arg=[key,label],timeout=35000).json_value()
++  (page.touchscreen.tap if mobile else page.mouse.click)(*pt)
++ menu_click('MenuScene','CRIAR PERSONAGEM')
++ page.wait_for_function("gameInstance.scene.getScene('CharacterCreatorScene').preview?.previewSprite")
++ page.evaluate("""() => {window.editor=gameInstance.scene.getScene('CharacterCreatorScene'); window.qaTouches=[];
++   gameInstance.canvas.addEventListener('touchstart',e=>qaTouches.push([e.touches[0].clientX,e.touches[0].clientY]),true);
++ }""")
++ page.wait_for_timeout(650)
++ def click(label):
++  info=page.evaluate("""label=>{
++    const nodes=[]; const visit=a=>a.forEach(n=>{if(n.visible&&n.text===label)nodes.push(n);if(n.list)visit(n.list);});
++    visit(editor.children.list);
++    const t=nodes.at(-1); if(!t)throw Error('missing '+label);
++    const candidates=t.parentContainer?.list.filter(n=>n.input?.enabled&&n.type==='Rectangle')??[];
++    const hit=candidates.find(o=>Math.abs(t.x-o.x)<=o.width/2+1&&Math.abs(t.y-o.y)<=o.height/2+1);
++    const obj=hit??t;
++    const x0=!hit&&t.originX===0?t.displayWidth/2:0, y0=!hit&&t.originY===0?t.displayHeight/2:0;
++    const q=obj.getWorldTransformMatrix().transformPoint(x0,y0);
++    const c=gameInstance.canvas.getBoundingClientRect();
++    const x=c.x+q.x*c.width/gameInstance.scale.width,y=c.y+q.y*c.height/gameInstance.scale.height;
++    const target=document.elementFromPoint(x,y);
++    return {x,y,target:target?.tagName,over:target!==gameInstance.canvas?target?.outerHTML?.slice(0,250):null,anc:target!==gameInstance.canvas?target?.closest('[class]')?.parentElement?.outerHTML?.slice(0,550):null,under:target===gameInstance.canvas,c:[c.x,c.y,c.width,c.height],q:[q.x,q.y]};
++  }""",label)
++  print(label,info,flush=True)
++  assert info['under'], (label,info)
++  if mobile:page.touchscreen.tap(info['x'],info['y'])
++  else:page.mouse.click(info['x'],info['y'])
++  page.wait_for_timeout(310)
++ def labels():
++  return page.evaluate("""() => {
++    const a=[];const rec=q=>q.forEach(x=>{if(x.text)a.push(x.text);if(x.list)rec(x.list)});rec(editor.ui.panelContainer.list);return a;
++  }""")
++ def snap(name):
++  data=page.evaluate("gameInstance.canvas.toDataURL('image/png')")
++  (root/f'{name}.png').write_bytes(base64.b64decode(data.split(',')[1]))
++ def data():
++  return page.evaluate("editor.state.toCustomData('goku','naruto')")
++ click('Peitoral')
++ assert 'Traje Aranha' in labels(),labels()
++ snap('catalogo')
++ click('Traje Aranha')
++ assert data()['part_torso']=='spiderman',data()
++ # Keep a real toast over the tab so this cannot pass simply by waiting it out.
++ page.evaluate("""() => window.dispatchEvent(new CustomEvent('achievement-unlocked',
++     {detail:{title:'Teste da Oficina',desc:'Validação de toque com aviso em cima.'}}))""")
++ page.wait_for_timeout(260)
++ assert page.get_by_text('Teste da Oficina',exact=True).is_visible()
++ click('Equipar')
++ click('Cabeça')
++ assert 'Bandana' in labels(),labels()
++ click('Chapéu de palha')
++ assert 'Bandana' not in labels(),labels()
++ click('‹ Categorias')
++ click('Rosto')
++ click('Scouter')
++ click('‹ Categorias')
++ click('Costas')
++ click('Capa')
++ click('‹ Categorias')
++ click('Mão')
++ if armed: click('Katana')
++ click('‹ Categorias')
++ wanted={'head':'straw_hat','face':'scouter','back':'cape'}
++ if armed: wanted['hand']='sword'
++ assert data()['equipment']==wanted,data()
++ snap('equipado')
++ click('SALVAR E EQUIPAR')
++ page.wait_for_function("()=>!!editor.registry.get('gameState')?.characters?.find(x=>x.id===999)?.customData")
++ page.wait_for_timeout(1300)
++ click('← VOLTAR')
++ page.wait_for_function("gameInstance.scene.isActive('MenuScene')")
++ menu_click('MenuScene','CRIAR PERSONAGEM')
++ page.wait_for_function("gameInstance.scene.isActive('CharacterCreatorScene')")
++ page.wait_for_timeout(650)
++ assert data()['equipment']==wanted,data()
++ assert data()['part_torso']=='spiderman',data()
++ assert not events,events
++ if mobile: assert page.evaluate('qaTouches.length')>=15
++ click('← VOLTAR')
++ page.wait_for_function("gameInstance.scene.isActive('MenuScene')")
++ menu_click('MenuScene','COMEÇAR')
++ menu_click('ModeSelectScene','TREINAMENTO')
++ page.evaluate("""() => { const g=gameInstance;
++   if(!navigator.maxTouchPoints){
++     const record=new MediaRecorder(g.canvas.captureStream(30),{mimeType:'video/webm;codecs=vp8'});
++     const chunks=[];record.ondataavailable=e=>chunks.push(e.data);
++     window.katanaRecording={record,chunks};record.start();
++   }
++ }""")
++ # The normal Training entry chooses a random rival. Keep Goku as the
++ # only available rival for this run so contact and block are comparable.
++ page.evaluate("""()=>{const s=gameInstance.registry.get('gameState');
++   s.characters=s.characters.filter(c=>c.id===999||c.key==='goku');}""")
++ menu_click('CharacterSelectScene','fight')
++ def wait_fight():
++  page.wait_for_function("""armed => {
++   const b=gameInstance.scene.getScene('BattleScene');
++   return b.scene.isActive() && b.playerData?.id===999 && b.enemyData.key==='goku' &&
++     !!b.textures.get('custom_999').customMotionSword===armed &&
++     b.playerData.customData.equipment.head==='straw_hat';
++  }""",arg=armed)
++ wait_fight()
++ page.wait_for_timeout(1800)
++ snap('luta')
++ page.evaluate("""() => {
++   const g=gameInstance, b=g.scene.getScene('BattleScene');
++   window.hits=[]; window.impacts=[];
++   const damage=b.takeDamage;
++   b.takeDamage=function(isPlayer,...args){
++     if(!isPlayer)hits.push({left:this.player.flipX, frame:this.player.frame.name,
++       attack:this.player.anims.currentAnim.key, damage:args[0], contact:args[4]??null, guard:this.enemyDefending});
++     return damage.call(this,isPlayer,...args);
++   };
++   const impact=b.createImpactEffect;
++   b.createImpactEffect=function(x,y,color,kind,...args){
++     if(['melee','block','clash'].includes(kind))impacts.push({x,y,kind});
++     return impact.call(this,x,y,color,kind,...args);
++   };
++   b.events.on('postupdate',()=>{
++     const name=b.player.frame.name;
++     if(!['punch-5','punch-6','punch-3','kick-3','rearpunch-2'].includes(name))return;
++     if(!b.player.anims.currentAnim?.key.startsWith('custom_999_combo'))return;
++     const facing=b.player.flipX?'left':'right';
++     g.events.once('postrender',()=>{window['frame_'+facing+'_'+name]=g.canvas.toDataURL();});
++   });
++ }""")
++ def position(facing,distance=124,guard=False):
++  page.evaluate("""([facing,distance,guard])=>{
++    const b=gameInstance.scene.getScene('BattleScene');
++    b.player.x=850;b.enemy.x=850+facing*distance;
++    b.enemyDefending=guard;b.p2StunnedUntil=0;
++  }""",[facing,distance,guard])
++ def attack():
++  previous=page.evaluate("gameInstance.scene.getScene('BattleScene').p1LastAttackTime")
++  if mobile:
++   x,y=page.evaluate("""() => {
++     const g=gameInstance,c=g.canvas.getBoundingClientRect(),b=g.scene.getScene('BattleScene');
++     const hit=b.battleInput.mobileControls.find(o=>o.name==='touch-ATK');
++     return [c.left+hit.x*c.width/b.cameras.main.width,c.top+hit.y*c.height/b.cameras.main.height];
++   }""")
++   page.touchscreen.tap(x,y)
++  else: page.keyboard.press('e',delay=55)
++  page.wait_for_function("before=>gameInstance.scene.getScene('BattleScene').p1LastAttackTime>before",arg=previous)
++  page.wait_for_function("!gameInstance.scene.getScene('BattleScene').p1ActionActive")
++ for facing in (1,-1):
++  position(facing)
++  page.wait_for_timeout(350)
++  if not mobile:
++   key='d' if facing>0 else 'a'
++   page.keyboard.down(key);page.wait_for_timeout(140);page.keyboard.up(key)
++  for i in range(3):
++   # The stationary dummy is repositioned between hits to keep contact distance comparable.
++   position(facing,135 if armed else 80)
++   page.wait_for_timeout(95)
++   attack()
++  page.wait_for_timeout(1060)
++ hits=page.evaluate('hits')
++ assert [x['left'] for x in hits]==[False]*3+[True]*3,hits
++ assert [x['damage'] for x in hits]==[10,10,20]*2,hits
++ assert [x['attack'].split('_')[-1] for x in hits]==['combo1','combo2','combo3']*2,hits
++ if armed:
++  assert all(x['contact'] and x['frame'] in ['punch-5','punch-6'] for x in hits),hits
++  effects=page.evaluate('impacts')
++  assert all(any(e['x']==x['contact']['x'] and e['y']==x['contact']['y'] for e in effects) for x in hits)
++ else:
++  assert [x['frame'] for x in hits]==['punch-3','kick-3','rearpunch-2']*2,hits
++ for name in {x['frame'] for x in hits}:
++  for side in ('right','left'):
++   png=page.evaluate("key=>window[key]",f'frame_{side}_{name}')
++   (root/f'{name}-{side}.png').write_bytes(base64.b64decode(png.split(',')[1]))
++ position(1,285)
++ page.wait_for_timeout(250)
++ attack()
++ assert len(page.evaluate('hits'))==6
++ if armed:
++  position(1,138)
++  page.keyboard.press('ArrowUp',delay=45)
++  page.wait_for_function("gameInstance.scene.getScene('BattleScene').isP2Jumping")
++  # Hold the jumping dummy above the entire arc, independent of frame rate.
++  page.evaluate("""()=>{const b=gameInstance.scene.getScene('BattleScene');
++    window.dummyJump=b.tweens.getTweensOf(b.enemy);dummyJump.forEach(t=>t.pause());
++    b.enemy.y=b.player.y-310;}""")
++  attack()
++  assert len(page.evaluate('hits'))==6, page.evaluate('hits')
++  page.evaluate("()=>{dummyJump.forEach(t=>t.resume());}")
++  page.wait_for_function("!gameInstance.scene.getScene('BattleScene').isP2Jumping")
++ position(-1,125 if armed else 80,True)
++ page.wait_for_timeout(220)
++ # Freeze only the dummy setup, keeping the game's guard resolution intact.
++ page.evaluate("""()=>{const b=gameInstance.scene.getScene('BattleScene');
++   b.p2WasDefending=true;b.p2DefendStartTime=b.time.now-500;
++   b.p2InvulnerableUntil=0;b.p2DashingUntil=0;}""")
++ effects_before=page.evaluate('impacts.length')
++ attack()
++ blocked=page.evaluate('hits').pop()
++ assert blocked['guard'] and len(page.evaluate('hits'))==7,blocked
++ sparks=page.evaluate("n=>impacts.slice(n).find(e=>e.kind==='block')",effects_before)
++ assert sparks and page.evaluate("gameInstance.scene.getScene('BattleScene').p2GuardGauge")>0,blocked
++ if armed: assert {'x':sparks['x'],'y':sparks['y']}==blocked['contact'],(sparks,blocked)
++ (root/'combat.json').write_text(json.dumps({'hits':hits,'blocked':blocked,'whiff':True,'airborneWhiff':armed},indent=2))
++ if not mobile:
++  capture=page.evaluate("""async()=>{const {record,chunks}=katanaRecording;
++    await new Promise(ok=>{record.onstop=ok;record.stop()});
++    return await new Promise(ok=>{const r=new FileReader();
++      r.onload=()=>ok(r.result);r.readAsDataURL(new Blob(chunks,{type:'video/webm'}))});
++  }""")
++  (root/'katana-movimento.webm').write_bytes(base64.b64decode(capture.split(',')[1]))
++ # Start the fight again with the same stored choice and assert the wardrobe is retained.
++ page.evaluate("()=>{gameInstance.scene.getScene('BattleScene').scene.restart();}")
++ wait_fight()
++ assert not events,events
++ print('PASS: equipment, save/reopen, match entry, restart, combo both facings, whiff and guard',flush=True)
++ b.close()
