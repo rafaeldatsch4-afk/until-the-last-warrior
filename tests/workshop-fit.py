@@ -8,7 +8,8 @@ from playwright.sync_api import sync_playwright
 OUT = Path(os.getenv("EVIDENCE_DIR", "test-results/retirement"))
 OUT.mkdir(parents=True, exist_ok=True)
 URL = os.getenv("GAME_URL", "http://127.0.0.1:4173").rstrip("/")
-VERSION = os.getenv("EXPECTED_VERSION", "V7.20")
+version = json.loads((Path(__file__).resolve().parents[1] / "game" / "version.json").read_text())
+VERSION = os.getenv("EXPECTED_VERSION", f"V{version['major']}.{version['minor']}")
 STORY_RETIRED = os.getenv("EXPECT_STORY_RETIRED", "1") == "1"
 legacy = {"id": 999, "key": "custom_999", "name": "Fixture arquivada", "unlocked": True,
           "customData": {"gi1": 1193046, "part_torso": "jotaro"}}
