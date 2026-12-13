@@ -125,12 +125,13 @@ def complete_bout(page, mobile, fighter, initial_stage, evidence):
     page.wait_for_function("() => gameInstance.scene.keys.BattleScene.playerKi < 100", timeout=12000)
     page.wait_for_function("stage => window.UTLW.state.storyState.stage === stage", arg=initial_stage + 1, timeout=20000)
     page.wait_for_function(FIND_TEXT, arg=["BattleScene", "CONTINUE", "exact"], timeout=15000)
-    assert page.evaluate("""() => {
+    reward_bounds = page.evaluate("""() => {
       const text = gameInstance.scene.keys.BattleScene.children.list.filter(o => typeof o.text === 'string');
       const coins = text.find(o => o.text.startsWith('REWARD:'));
       const exp = text.find(o => o.text.includes('EXP GANHO:'));
-      return coins && exp && coins.getBounds().bottom < exp.getBounds().top;
+      return [coins?.getBounds().bottom, exp?.getBounds().top];
     }""")
+    assert None not in reward_bounds and reward_bounds[1] - reward_bounds[0] >= 2, reward_bounds
     page.screenshot(path=OUT / f"{evidence}-vitoria.png")
     tap_label(page, mobile, "BattleScene", "CONTINUE")
     active(page, "StoryHubScene")
@@ -183,6 +184,8 @@ with sync_playwright() as pw:
             page.screenshot(path=OUT / f"{evidence}-escolha.png")
             tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
             active(page, "StoryHubScene")
+            assert page.evaluate("""fighter => gameInstance.scene.keys.StoryHubScene.children
+              .getByName('story-fighter')?.anims.currentAnim?.key === fighter.toLowerCase() + '_idle'""", fighter)
             first = stored(page)
             assert first["p1CharacterId"] == seed["p1CharacterId"]
             assert LEGACY_FIGHTER in first["characters"]

@@ -4,6 +4,7 @@ import { syncCloudSaveImmediate } from "../systems/CloudSave";
 import type { GameState } from "../types";
 import { createStoryProgress, findStoryFighter } from "../systems/StoryCampaign";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
 import { StoryStatsMath } from "../systems/StoryStatsMath";
 
 export default class StoryHubScene extends Phaser.Scene {
@@ -144,12 +145,14 @@ export default class StoryHubScene extends Phaser.Scene {
 
     const idle = this.anims.get(char.key + "_idle");
     if (this.textures.exists(char.key)) {
-      const sprite = this.add.sprite(charCenterX, pedestalY + 2, char.key, "0").setOrigin(0.5, 0.92);
-      const frames = idle?.frames.map(frame => frame.frame) ?? [sprite.frame];
-      const width = Math.max(...frames.map(frame => frame.realWidth));
-      const height = Math.max(...frames.map(frame => frame.realHeight));
-      sprite.setScale(Math.min(1.7, 96 / width, 102 / height));
+      const sprite = this.add.sprite(charCenterX, pedestalY, char.key, "0").setName("story-fighter").setOrigin(0.5, 0.92);
       if (idle) sprite.play(idle.key);
+      const art = arenaFighterEnvelope(sprite);
+      const scale = Math.min(3.4, 88 / Math.max(1, art.right - art.left), 86 / Math.max(1, art.bottom - art.top));
+      sprite.setScale(scale).setPosition(
+        charCenterX + (charCenterX - (art.left + art.right) / 2) * scale,
+        pedestalY + (pedestalY - art.bottom) * scale,
+      );
     } else {
       this.add.text(charCenterX, panelY + 90, "IMAGEM\nINDISPONÍVEL", {
         color: "#fff", fontSize: "12px", align: "center",
