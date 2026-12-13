@@ -1,0 +1,229 @@
+"""Exercise the roster campaign in desktop and touch Chromium with isolated saves."""
+import json
+import os
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+URL = os.getenv("GAME_URL", "http://127.0.0.1:4173")
+OUT = Path(os.getenv("EVIDENCE_DIR", "test-results/story"))
+OUT.mkdir(parents=True, exist_ok=True)
+LEGACY_FIGHTER = {"id": 999, "key": "custom_999", "name": "Legado de teste",
+                  "unlocked": True, "customData": {"gi1": 0x123456}}
+LEGACY_STORY = {"fighterId": 999, "stage": 5, "level": 3, "exp": 50, "statPoints": 2,
+                "totalStoryWins": 4, "highestStageReached": 5,
+                "stats": {"attack": 11, "defense": 12, "ki": 10, "speed": 10, "health": 100},
+                "customCharacter": LEGACY_FIGHTER}
+MOBILE_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+             "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+
+FIND_TEXT = """([key, label, match]) => {
+  const scene = window.gameInstance?.scene.keys[key];
+  if (!scene?.scene.isActive()) return null;
+  const all = [];
+  const walk = (items) => items.forEach(item => {
+    if (!item.visible || item.alpha < 0.90) return;
+    if (typeof item.text === 'string') all.push(item);
+    if (item.list) walk(item.list);
+  });
+  walk(scene.children.list);
+  const item = all.find(item => match === 'contains' ? item.text.includes(label) : item.text === label);
+  if (!item) return null;
+  const bounds = item.getBounds(), camera = scene.cameras.main;
+  const canvas = gameInstance.canvas.getBoundingClientRect();
+  const x = canvas.left + bounds.centerX * canvas.width / camera.width;
+  const y = canvas.top + bounds.centerY * canvas.height / camera.height;
+  return document.elementFromPoint(x, y) === gameInstance.canvas ? [x, y] : null;
+}"""
+
+
+def active(page, name):
+    page.wait_for_function("name => window.gameInstance?.scene.isActive(name)", arg=name, timeout=90000)
+
+
+def tap_label(page, mobile, scene, label, match="exact"):
+    x, y = page.wait_for_function(FIND_TEXT, arg=[scene, label, match], timeout=15000).json_value()
+    (page.touchscreen.tap if mobile else page.mouse.click)(x, y)
+
+
+def stored(page):
+    return page.evaluate("JSON.parse(localStorage.getItem('utlw_save_v1'))")
+
+
+def campaign(page):
+    return page.evaluate("window.UTLW.state.storyState")
+
+
+def enter_modes(page, mobile):
+    active(page, "MenuScene")
+    tap_label(page, mobile, "MenuScene", "COMEÇAR")
+    active(page, "ModeSelectScene")
+
+
+def cast(page, mobile, action, key):
+    if not mobile:
+        page.keyboard.press(key, delay=150)
+        return
+    x, y = page.wait_for_function("""action => {
+      const game = gameInstance, s = game.scene.keys.BattleScene;
+      const c = game.canvas.getBoundingClientRect();
+      const button = s.battleInput?.mobileControls.find(item => item.name === 'touch-' + action);
+      if (!button) return null;
+      return [c.left + button.x * c.width/s.cameras.main.width, c.top + button.y * c.height/s.cameras.main.height];
+    }""", arg=action, timeout=10000).json_value()
+    if action == "TRN":
+        page.touchscreen.tap(x, y)
+    else:
+        session = page.context.new_cdp_session(page)
+        session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        page.wait_for_timeout(150)
+        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        session.detach()
+
+
+def complete_bout(page, mobile, fighter, initial_stage, evidence):
+    tap_label(page, mobile, "StoryHubScene", "ENTRAR NA BATALHA" if initial_stage != 5 else "DESAFIAR CHEFE", "contains")
+    active(page, "BattleScene")
+    info = page.evaluate("""() => {
+      const b = gameInstance.scene.keys.BattleScene;
+      return [b.gameState.gameMode, b.playerData.id, b.playerData.specialName, b.playerData.superName,
+        b.playerData.transformAvailable, b.enemyData.key, b.gameState.storyEnemyState.isBoss];
+    }""")
+    expected = ["story", 6, "KATANA SLASH", "NINJA BARRAGE", False] if fighter == "Leonardo" else [
+        "story", 0, "KAMEHAMEHA", "GENKIDAMA", True]
+    assert info[:5] == expected, info
+    assert info[6] == (initial_stage == 5), info
+    page.wait_for_function("""() => {
+      const b = gameInstance.scene.keys.BattleScene;
+      return b.player?.active && b.enemy?.active && !b.p1ActionActive;
+    }""", timeout=20000)
+    page.wait_for_timeout(350)  # Let the battle fade-in finish before capturing the normal HUD.
+    page.screenshot(path=OUT / f"{evidence}-entrada.png")
+    # Set up a repeatable combat fixture. The inputs, native abilities, actual hit/KO and reward screen are real.
+    page.evaluate("""() => {
+      const b = gameInstance.scene.keys.BattleScene;
+      b.battleAI.destroy();
+      b.battleAI.startAILoop = () => {};
+      b.aiMoveDir = 0;
+      b.enemyDefending = false;
+      b.enemyHp = 1;
+      b.playerKi = 100;
+    }""")
+    if fighter == "Goku":
+        cast(page, mobile, "TRN", "x")
+        page.wait_for_function("""() => {
+          const b = gameInstance.scene.keys.BattleScene;
+          return b.playerTransformLevel === 1 && !b.p1ActionActive;
+        }""", timeout=14000)
+    page.evaluate("""() => {
+      const b = gameInstance.scene.keys.BattleScene;
+      b.enemy.setPosition(b.player.x + 70, b.player.y);
+      b.playerKi = 100;
+    }""")
+    page.screenshot(path=OUT / f"{evidence}-luta.png")
+    cast(page, mobile, "SPC", "v")
+    page.wait_for_function("() => gameInstance.scene.keys.BattleScene.playerKi < 100", timeout=12000)
+    page.wait_for_function("stage => window.UTLW.state.storyState.stage === stage", arg=initial_stage + 1, timeout=20000)
+    page.wait_for_function(FIND_TEXT, arg=["BattleScene", "CONTINUE", "exact"], timeout=15000)
+    page.screenshot(path=OUT / f"{evidence}-vitoria.png")
+    tap_label(page, mobile, "BattleScene", "CONTINUE")
+    active(page, "StoryHubScene")
+    assert campaign(page)["stage"] == initial_stage + 1
+    return info
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"),
+                                 executable_path=os.getenv("CHROME_PATH"), args=["--disable-webgl"])
+    for mobile in (False, True):
+        kind = "mobile" if mobile else "desktop"
+        viewport = {"width": 844, "height": 390} if mobile else {"width": 1363, "height": 936}
+        for legacy in (False, True):
+            fighter = "Leonardo" if legacy else "Goku"
+            other = "Goku" if legacy else "Vegeta"
+            evidence = f"{kind}-{fighter.lower()}"
+            seed = {"coins": 789, "gameMode": "single", "p1CharacterId": 2, "p2CharacterId": 1,
+                    "characters": [LEGACY_FIGHTER, {"id": 6, "unlocked": legacy}],
+                    "unlockedTitles": ["Colecionador"], "settings": {"lowPerformanceMode": True}}
+            if legacy:
+                seed["storyState"] = LEGACY_STORY
+            options = {"viewport": viewport}
+            if mobile:
+                options.update(is_mobile=True, has_touch=True, user_agent=MOBILE_UA)
+            page = browser.new_page(**options)
+            page.add_init_script("if(!localStorage.getItem('utlw_save_v1')) localStorage.setItem('utlw_save_v1',"
+                                 + json.dumps(json.dumps(seed)) + ");")
+            if (tailwind := os.getenv("TAILWIND")):
+                page.route("https://cdn.tailwindcss.com/**",
+                           lambda route: route.fulfill(path=tailwind, content_type="application/javascript"))
+            page.route("https://**/*firebase*/**", lambda route: route.abort())
+            page.goto(URL)
+            enter_modes(page, mobile)
+            tap_label(page, mobile, "ModeSelectScene", "HISTÓRIA")
+            active(page, "CharacterSelectScene")
+            assert page.evaluate("!gameInstance.scene.keys.CharacterCreatorScene && !gameInstance.textures.exists('custom_999')")
+            assert page.evaluate(FIND_TEXT, ["CharacterSelectScene", "Legado de teste", "exact"]) is None
+            if not legacy:
+                assert page.evaluate(FIND_TEXT, ["CharacterSelectScene", "Leonardo", "exact"]) is None
+            before = stored(page)
+            tap_label(page, mobile, "CharacterSelectScene", other)
+            tap_label(page, mobile, "CharacterSelectScene", "← VOLTAR")
+            active(page, "ModeSelectScene")
+            assert stored(page) == before
+            tap_label(page, mobile, "ModeSelectScene", "HISTÓRIA")
+            active(page, "CharacterSelectScene")
+            tap_label(page, mobile, "CharacterSelectScene", fighter)
+            page.screenshot(path=OUT / f"{evidence}-escolha.png")
+            tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
+            active(page, "StoryHubScene")
+            first = stored(page)
+            assert first["p1CharacterId"] == seed["p1CharacterId"]
+            assert LEGACY_FIGHTER in first["characters"]
+            if legacy:
+                assert {**LEGACY_STORY, "fighterId": 6} == {
+                    k: v for k, v in first["storyState"].items() if k != "fighterSelectedAt"}
+                assert "customCharacter" not in campaign(page)
+            stage = 5 if legacy else 1
+            info = complete_bout(page, mobile, fighter, stage, evidence)
+            tap_label(page, mobile, "StoryHubScene", "← VOLTAR")
+            tap_label(page, mobile, "ModeSelectScene", "← VOLTAR")
+            active(page, "MenuScene")
+            page.reload()
+            enter_modes(page, mobile)
+            tap_label(page, mobile, "ModeSelectScene", "HISTÓRIA")
+            active(page, "StoryHubScene")
+            previous = campaign(page)
+            assert previous["stage"] == stage + 1 and previous["fighterId"] == info[1]
+            tap_label(page, mobile, "StoryHubScene", "TROCAR LUTADOR")
+            tap_label(page, mobile, "CharacterSelectScene", other)
+            tap_label(page, mobile, "CharacterSelectScene", "← VOLTAR")
+            active(page, "StoryHubScene")
+            assert campaign(page) == previous
+            tap_label(page, mobile, "StoryHubScene", "TROCAR LUTADOR")
+            tap_label(page, mobile, "CharacterSelectScene", other)
+            tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
+            active(page, "StoryHubScene")
+            following = campaign(page)
+            assert following["fighterId"] != previous["fighterId"]
+            assert {k: v for k, v in following.items() if not k.startswith("fighter")} == {
+                k: v for k, v in previous.items() if not k.startswith("fighter")}
+            page.wait_for_function(FIND_TEXT, arg=["StoryHubScene", other.upper(), "exact"])
+            page.screenshot(path=OUT / f"{evidence}-retomada.png")
+            if not legacy:
+                for menu, mode in (("TREINAMENTO", "training"), ("1 VS 1 (CPU)", "single")):
+                    if mode == "training":
+                        tap_label(page, mobile, "StoryHubScene", "← VOLTAR")
+                    tap_label(page, mobile, "ModeSelectScene", menu)
+                    active(page, "CharacterSelectScene")
+                    assert page.evaluate("gameInstance.scene.keys.CharacterSelectScene.storySelection === undefined")
+                    tap_label(page, mobile, "CharacterSelectScene", "LUTAR!")
+                    if mode == "single":
+                        tap_label(page, mobile, "CharacterSelectScene", "FÁCIL")
+                    active(page, "BattleScene")
+                    assert page.evaluate("gameInstance.scene.keys.BattleScene.gameState.gameMode") == mode
+                    if mode == "training":
+                        page.reload()
+                        enter_modes(page, mobile)
+            print(f"PASS {kind}: {fighter}, {info[2]}, fase {stage}→{stage + 1}, volta e troca sem perda", flush=True)
+            page.close()
+    browser.close()

@@ -1,3 +1,5 @@
+import { findStoryFighter } from "../game/systems/StoryCampaign";
+import type { GameState } from "../game/types";
 import { AVAILABLE_MODES } from "../game/utils/AvailableModes";
 import React, { useState, useEffect, useCallback } from 'react';
 import { auth, db } from '../firebase/init';
@@ -98,7 +100,7 @@ export const AuthButton: React.FC = () => {
     arcadeClears: 0,
   });
 
-  const [campaignStats, setCampaignStats] = useState<any>(null);
+  const [campaignStats, setCampaignStats] = useState<(NonNullable<GameState["storyState"]> & { fighterName?: string }) | null>(null);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [syncStatusText, setSyncStatusText] = useState<string | null>(null);
   
@@ -125,9 +127,9 @@ export const AuthButton: React.FC = () => {
           arcadeClears: s.stats.arcadeClears || 0,
         });
       }
-      if (s.storyState) {
-        setCampaignStats(s.storyState);
-      }
+      const story = s.storyState;
+      const fighter = findStoryFighter(s.characters, story?.fighterId);
+      setCampaignStats(story ? { ...story, fighterName: fighter?.name } : null);
       const updatedTitles = s.unlockedTitles || [];
       setStats(prev => ({
         ...prev,
@@ -732,7 +734,7 @@ export const AuthButton: React.FC = () => {
                              <div>
                                <div className="text-[10px] text-gray-400 uppercase font-bold">Guerreiro da História</div>
                                <div className="text-sm font-black text-yellow-300 tracking-wide">
-                                 {campaignStats.customCharacter?.name || 'Guerreiro Z'}
+                                 {campaignStats.fighterName || 'Escolha pendente'}
                                </div>
                              </div>
                              <div className="text-right">

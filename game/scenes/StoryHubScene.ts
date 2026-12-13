@@ -1,10 +1,9 @@
 import Phaser from "phaser";
 import { transitionTo } from "../utils/sceneTransition";
 import { syncCloudSaveImmediate } from "../systems/CloudSave";
-import { GameState, CharacterData } from "../types";
+import type { GameState } from "../types";
+import { createStoryProgress, findStoryFighter } from "../systems/StoryCampaign";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
-import { ensureCustomAppearance } from "../sprites/CustomAppearance";
-import { INITIAL_CHARACTERS } from "../data";
 import { StoryStatsMath } from "../systems/StoryStatsMath";
 
 export default class StoryHubScene extends Phaser.Scene {
@@ -30,6 +29,12 @@ export default class StoryHubScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>this.events.off('update-stat-buttons'));
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.gameState = this.registry.get("gameState");
+    const storyState = this.gameState.storyState;
+    const char = findStoryFighter(this.gameState.characters, storyState?.fighterId);
+    if (!storyState || !char) {
+      transitionTo(this, "CharacterSelectScene", { storySelection: "mode" });
+      return;
+    }
 
     // Bg
     const bg = this.add.graphics();
@@ -62,8 +67,6 @@ export default class StoryHubScene extends Phaser.Scene {
       shadow: { color: "#e67e22", blur: 8, fill: true },
     }).setOrigin(0.5);
 
-    const storyState = this.gameState?.storyState;
-
     if (storyState) {
       const stageInfo = StoryStatsMath.getStageInfo(storyState.stage);
       const bossBadge = stageInfo.isBoss ? "👑 CHEFE • " : "";
@@ -77,23 +80,19 @@ export default class StoryHubScene extends Phaser.Scene {
 
     // Back Button (Top Left)
     const backBtnX = Math.max(68, bounds.left + 54);
-    this.createHeaderBtn(backBtnX, headerY, 104, 32, "← VOLTAR", 0x1e293b, 0x64748b, () => {
+    const exitToModes = () => {
       syncCloudSaveImmediate();
       transitionTo(this, "ModeSelectScene");
-    });
-
-    this.input.keyboard?.on("keydown-ESC", () => {
-      syncCloudSaveImmediate();
-      transitionTo(this, "ModeSelectScene");
-    });
+    };
+    this.createHeaderBtn(backBtnX, headerY, 104, 32, "← VOLTAR", 0x1e293b, 0x64748b, exitToModes);
+    this.input.keyboard?.on("keydown-ESC", exitToModes);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.keyboard?.off("keydown-ESC", exitToModes));
     
     // Config Button (Top Right)
     const configBtnX = Math.min(892, bounds.right - 54);
     this.createHeaderBtn(configBtnX, headerY, 104, 32, "⚙ OPÇÕES", 0x1e293b, 0x64748b, () => {
       this.showConfigMenu();
     });
-
-    if (!storyState) return;
 
     // Layout Dimensions for Mobile/Desktop Harmony
     const contentTopY = headerY + 26;
@@ -118,80 +117,79 @@ export default class StoryHubScene extends Phaser.Scene {
     leftPanel.lineStyle(1.5, 0x38bdf8, 0.7);
     leftPanel.strokeRoundedRect(leftPanelX, panelY, leftPanelW, panelHeight, 10);
 
-    const char = storyState.customCharacter;
     const charCenterX = leftPanelX + leftPanelW / 2;
 
-    if (char) {
-       ensureCustomAppearance(this, char);
+    // Character Name Badge
+    this.add.text(charCenterX, panelY + 18, char.name.toUpperCase(), {
+      fontSize: "16px",
+      color: "#38bdf8",
+      fontStyle: "900",
+      stroke: "#000",
+      strokeThickness: 3,
+      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+    }).setOrigin(0.5);
 
-       // Character Name Badge
-       this.add.text(charCenterX, panelY + 18, char.name.toUpperCase(), { 
-           fontSize: "16px", 
-           color: "#38bdf8", 
-           fontStyle: "900",
-           stroke: "#000",
-           strokeThickness: 3,
-           fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-       }).setOrigin(0.5);
+    // Character Pedestal Frame & Shadow
+    const pedestalY = panelY + 138;
+    const shadow = this.add.graphics();
+    // Frame background behind character
+    shadow.fillStyle(0x020617, 0.6);
+    shadow.fillRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
+    shadow.lineStyle(1, 0x1e293b, 0.8);
+    shadow.strokeRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
 
-       // Character Pedestal Frame & Shadow
-       const pedestalY = panelY + 138;
-       const shadow = this.add.graphics();
-       // Frame background behind character
-       shadow.fillStyle(0x020617, 0.6);
-       shadow.fillRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
-       shadow.lineStyle(1, 0x1e293b, 0.8);
-       shadow.strokeRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
+    // Pedestal ellipse
+    shadow.fillStyle(0x000000, 0.5);
+    shadow.fillEllipse(charCenterX, pedestalY + 2, 50, 10);
 
-       // Pedestal ellipse
-       shadow.fillStyle(0x000000, 0.5);
-       shadow.fillEllipse(charCenterX, pedestalY + 2, 50, 10);
-
-       const previewKey = "custom_999"; 
-       if (this.anims.exists(previewKey + "_idle")) {
-          const sprite = this.add.sprite(charCenterX, pedestalY + 2, previewKey).setScale(1.70).setOrigin(0.5, 0.92);
-          sprite.play(previewKey + "_idle");
-       } else if (this.textures.exists(previewKey)) {
-          this.add.sprite(charCenterX, pedestalY + 2, previewKey, "0").setScale(1.70).setOrigin(0.5, 0.92);
-       } else {
-          this.add.text(charCenterX, panelY + 90, "IMAGEM\nINDISPONÍVEL", { color: "#fff", fontSize: "12px", align: "center" }).setOrigin(0.5);
-       }
+    const idle = this.anims.get(char.key + "_idle");
+    if (this.textures.exists(char.key)) {
+      const sprite = this.add.sprite(charCenterX, pedestalY + 2, char.key, "0").setOrigin(0.5, 0.92);
+      const frames = idle?.frames.map(frame => frame.frame) ?? [sprite.frame];
+      const width = Math.max(...frames.map(frame => frame.realWidth));
+      const height = Math.max(...frames.map(frame => frame.realHeight));
+      sprite.setScale(Math.min(1.7, 96 / width, 102 / height));
+      if (idle) sprite.play(idle.key);
+    } else {
+      this.add.text(charCenterX, panelY + 90, "IMAGEM\nINDISPONÍVEL", {
+        color: "#fff", fontSize: "12px", align: "center",
+      }).setOrigin(0.5);
     }
 
-    // Edit Visual Shortcut Button (Compact, right below character frame)
-    const editSkinBtnY = panelY + 168;
-    const editSkinContainer = this.add.container(charCenterX, editSkinBtnY);
-    const editSkinBg = this.add.graphics();
-    const drawEditSkin = (isHover: boolean) => {
-      editSkinBg.clear();
-      editSkinBg.fillStyle(isHover ? 0x0284c7 : 0x1e293b, 0.95);
-      editSkinBg.fillRoundedRect(-75, -11, 150, 22, 5);
-      editSkinBg.lineStyle(1, isHover ? 0x38bdf8 : 0x475569, 0.9);
-      editSkinBg.strokeRoundedRect(-75, -11, 150, 22, 5);
+    // Fighter selection shortcut (Compact, right below character frame)
+    const changeFighterBtnY = panelY + 168;
+    const changeFighterContainer = this.add.container(charCenterX, changeFighterBtnY);
+    const changeFighterBg = this.add.graphics();
+    const drawChangeFighter = (isHover: boolean) => {
+      changeFighterBg.clear();
+      changeFighterBg.fillStyle(isHover ? 0x0284c7 : 0x1e293b, 0.95);
+      changeFighterBg.fillRoundedRect(-75, -11, 150, 22, 5);
+      changeFighterBg.lineStyle(1, isHover ? 0x38bdf8 : 0x475569, 0.9);
+      changeFighterBg.strokeRoundedRect(-75, -11, 150, 22, 5);
     };
-    drawEditSkin(false);
+    drawChangeFighter(false);
 
-    const editSkinTxt = this.add.text(0, 0, "🎨 EDITAR VISUAL", {
+    const changeFighterTxt = this.add.text(0, 0, "TROCAR LUTADOR", {
       fontSize: "10.5px",
       color: "#94a3b8",
       fontStyle: "bold",
       fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
     }).setOrigin(0.5);
 
-    const editSkinHit = this.add.rectangle(0, 0, 150, 24, 0, 0).setInteractive({ useHandCursor: true });
-    editSkinContainer.add([editSkinBg, editSkinTxt, editSkinHit]);
+    const changeFighterHit = this.add.rectangle(0, 0, 150, 24, 0, 0).setInteractive({ useHandCursor: true });
+    changeFighterContainer.add([changeFighterBg, changeFighterTxt, changeFighterHit]);
 
-    editSkinHit.on("pointerover", () => {
-      drawEditSkin(true);
-      editSkinTxt.setColor("#ffffff");
+    changeFighterHit.on("pointerover", () => {
+      drawChangeFighter(true);
+      changeFighterTxt.setColor("#ffffff");
     });
-    editSkinHit.on("pointerout", () => {
-      drawEditSkin(false);
-      editSkinTxt.setColor("#94a3b8");
+    changeFighterHit.on("pointerout", () => {
+      drawChangeFighter(false);
+      changeFighterTxt.setColor("#94a3b8");
     });
-    editSkinHit.on("pointerdown", () => {
+    changeFighterHit.on("pointerdown", () => {
       if (this.sound && this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-      transitionTo(this, "CharacterCreatorScene");
+      transitionTo(this, "CharacterSelectScene", { storySelection: "hub" });
     });
 
     // Character Level & EXP Progress
@@ -499,12 +497,15 @@ export default class StoryHubScene extends Phaser.Scene {
       fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
     }).setOrigin(0.5).setDepth(302);
 
-    const editBtn = this.createModalBtn(480, 220, 340, 44, "🎨 EDITAR VISUAL DO PERSONAGEM", 0x0284c7, () => {
-       transitionTo(this, "CharacterCreatorScene");
+    const editBtn = this.createModalBtn(480, 220, 340, 44, "TROCAR LUTADOR", 0x0284c7, () => {
+       transitionTo(this, "CharacterSelectScene", { storySelection: "hub" });
     });
 
     const deleteBtn = this.createModalBtn(480, 280, 340, 44, "🗑️ REINICIAR MODO HISTÓRIA", 0xd93829, () => {
-       this.gameState.storyState = undefined;
+       this.gameState.storyState = {
+         ...createStoryProgress(), highestStageReached: 1, totalStoryWins: 0, bossesDefeated: 0,
+         fighterId: null, fighterSelectedAt: Date.now(),
+       };
        this.registry.set("gameState", this.gameState);
        if (window.UTLW) window.UTLW.save();
        syncCloudSaveImmediate();
@@ -609,32 +610,13 @@ export default class StoryHubScene extends Phaser.Scene {
   }
 
   startNextBattle() {
-     if (!this.gameState?.storyState?.customCharacter) return;
      const storyState = this.gameState.storyState;
-     
-     // 1. Ensure gameMode is set to story
-     this.gameState.gameMode = "story";
-     
-     // 2. Ensure customCharacter is registered in characters array
-     if (storyState.customCharacter) {
-        if (!this.gameState.characters) {
-           this.gameState.characters = [...INITIAL_CHARACTERS];
-        }
-        this.gameState.characters = this.gameState.characters.filter(c => c.id !== 999);
-        this.gameState.characters.push(storyState.customCharacter);
-        
-        ensureCustomAppearance(this, storyState.customCharacter);
+     if (!storyState || !findStoryFighter(this.gameState.characters, storyState.fighterId)) {
+       transitionTo(this, "CharacterSelectScene", { storySelection: "mode" });
+       return;
      }
-     
-     this.gameState.p1CharacterId = 999;
-     
-     // 3. Select enemy character based on stage
-     const availableBaseChars = (this.gameState.characters || INITIAL_CHARACTERS).filter(c => c.id !== 999);
-     const baseList = availableBaseChars.length > 0 ? availableBaseChars : INITIAL_CHARACTERS;
-     const enemyIdx = Math.max(0, (storyState.stage - 1) % baseList.length);
-     this.gameState.p2CharacterId = baseList[enemyIdx]?.id ?? INITIAL_CHARACTERS[0].id;
-     
-     // 4. Calculate dynamic infinite enemy alignment and stats
+     this.gameState.gameMode = "story";
+
      const stage = storyState.stage || 1;
      const playerLevel = storyState.level || 1;
      const stageInfo = StoryStatsMath.getStageInfo(stage);
@@ -653,7 +635,7 @@ export default class StoryHubScene extends Phaser.Scene {
        speedBonus: enemyScaling.speedBonus,
      };
 
-     // 5. Set difficulty based on stage progression
+     // Set difficulty and arena from the current stage.
      this.gameState.difficulty = Math.min(2, Math.floor(stage / 4));
      
      // 6. Set thematic battle arena for the infinite stage

@@ -1,4 +1,5 @@
 import { AVAILABLE_MODES } from "../utils/AvailableModes";
+import { findStoryFighter } from "../systems/StoryCampaign";
 import { transitionTo } from "../utils/sceneTransition";
 import Phaser from "phaser";
 import { GameState } from "../types";
@@ -148,7 +149,7 @@ export default class ModeSelectScene extends Phaser.Scene {
         mode: "story",
         color: 0x7c3aed,
         accentColor: 0xa78bfa,
-        desc: "Crie seu lutador e avance por batalhas épicas",
+        desc: "Escolha um lutador e avance pelas fases",
       },
       {
         text: "1 VS 1 (CPU)",
@@ -221,6 +222,15 @@ export default class ModeSelectScene extends Phaser.Scene {
         m.text,
         m.desc,
         () => {
+          if (m.mode === "story") {
+            if (findStoryFighter(this.gameState.characters, this.gameState.storyState?.fighterId)) {
+              transitionTo(this, "StoryHubScene");
+            } else {
+              transitionTo(this, "CharacterSelectScene", { storySelection: "mode" });
+            }
+            return;
+          }
+
           this.gameState.gameMode = m.mode as any;
 
           if (m.mode === "arcade") {
@@ -228,18 +238,7 @@ export default class ModeSelectScene extends Phaser.Scene {
           }
 
           this.registry.set("gameState", this.gameState);
-          if (m.mode === "story") {
-            if (
-              !this.gameState.storyState ||
-              !this.gameState.storyState.customCharacter
-            ) {
-              transitionTo(this, "CharacterCreatorScene");
-            } else {
-              transitionTo(this, "StoryHubScene");
-            }
-          } else {
-            transitionTo(this, "CharacterSelectScene");
-          }
+          transitionTo(this, "CharacterSelectScene");
         },
         m.color,
         m.accentColor,

@@ -1,4 +1,6 @@
-import { enforceAvailableModes } from "../utils/AvailableModes";
+import { confirmStoryFighter, findStoryFighter, type StorySelectionSource } from "../systems/StoryCampaign";
+import { syncCloudSaveImmediate } from "../systems/CloudSave";
+import { enforceAvailableModes, isWorkshopCharacter } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import { openChallenge } from "../ui/ChallengeDialog";
 import Phaser from "phaser";
@@ -20,6 +22,9 @@ export default class CharacterSelectScene extends Phaser.Scene {
   declare make: Phaser.GameObjects.GameObjectCreator;
 
   private challengeOpen = false;
+  private storySelection?: StorySelectionSource;
+  private storyCandidate?: number;
+  private leavingStorySelection = false;
   private state!: GameState;
   private charContainer!: Phaser.GameObjects.Container;
   private selectionStep: number = 0; // 0 = P1, 1 = P2
@@ -49,10 +54,17 @@ export default class CharacterSelectScene extends Phaser.Scene {
     super("CharacterSelectScene");
   }
 
-  create() {
+  create(data?: { storySelection?: StorySelectionSource }) {
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.state = this.registry.get("gameState") as GameState;
     enforceAvailableModes(this.state);
+    this.storySelection = data?.storySelection;
+    // Phaser retains settings.data when a later caller starts the scene without data.
+    if (this.storySelection) this.sys.settings.data = {};
+    this.leavingStorySelection = false;
+    this.storyCandidate = this.storySelection
+      ? findStoryFighter(this.state.characters, this.state.storyState?.fighterId)?.id
+      : undefined;
 
     if (this.cache.audio.exists("bgm_battle")) {
       this.sound.stopByKey("bgm_battle");
@@ -110,11 +122,13 @@ export default class CharacterSelectScene extends Phaser.Scene {
     // Add postFX to main camera (REMOVED to prevent WebGL pipeline flicker on Sprites)
 
     // Keyboard handlers for confirm
-    this.input.keyboard?.on("keydown-ENTER", () => this.handleConfirm());
-    this.input.keyboard?.on("keydown-TAB", (e: KeyboardEvent) => {
+    const confirmOnEnter = () => this.handleConfirm();
+    const confirmOnTab = (e: KeyboardEvent) => {
       e.preventDefault();
       this.handleConfirm();
-    });
+    };
+    this.input.keyboard?.on("keydown-ENTER", confirmOnEnter);
+    this.input.keyboard?.on("keydown-TAB", confirmOnTab);
 
     // Background
     const bg = this.add.graphics();
@@ -214,8 +228,13 @@ export default class CharacterSelectScene extends Phaser.Scene {
     backBtnContainer.add(backHit);
 
     const exitToMenu = () => {
-      if (this.challengeOpen) return;
+      if (this.challengeOpen || this.leavingStorySelection) return;
       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+      if (this.storySelection) {
+        this.leavingStorySelection = true;
+        transitionTo(this, this.storySelection === "hub" ? "StoryHubScene" : "ModeSelectScene");
+        return;
+      }
       transitionTo(this, "MenuScene");
     };
 
@@ -295,6 +314,9 @@ export default class CharacterSelectScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, resizeSelector);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, resizeSelector);
+      this.input.keyboard?.off("keydown-ENTER", confirmOnEnter);
+      this.input.keyboard?.off("keydown-TAB", confirmOnTab);
+      this.input.keyboard?.off("keydown-ESC", exitToMenu);
     });
   }
 
@@ -457,6 +479,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
     ]);
 
     if (
+      this.storySelection ||
       this.state.gameMode === "story" ||
       this.state.gameMode === "tournament"
     ) {
@@ -559,7 +582,16 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   handleConfirm() {
-    if (this.challengeOpen) return;
+    if (this.challengeOpen || this.leavingStorySelection) return;
+    if (this.storySelection) {
+      if (this.storyCandidate === undefined || !confirmStoryFighter(this.state, this.storyCandidate)) return;
+      this.leavingStorySelection = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+      window.UTLW?.save();
+      syncCloudSaveImmediate();
+      transitionTo(this, "StoryHubScene");
+      return;
+    }
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
 
     if (this.state.gameMode === "local_pvp") {
@@ -658,7 +690,10 @@ export default class CharacterSelectScene extends Phaser.Scene {
 
     const txt = this.fightBtn.list[1] as Phaser.GameObjects.Text;
 
-    if (this.state.gameMode !== "local_pvp") {
+    if (this.storySelection) {
+      txt.setText("CONFIRMAR");
+      this.fightBtn.setVisible(this.storyCandidate !== undefined);
+    } else if (this.state.gameMode !== "local_pvp") {
       txt.setText("LUTAR!");
       this.fightBtn.setVisible(true);
     } else {
@@ -673,13 +708,14 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   getSelectionText(): string {
+    if (this.storySelection) return "HERÓI DA HISTÓRIA";
     if (this.state.gameMode !== "local_pvp") return "ESCOLHA SEU HERÓI";
     return this.selectionStep === 0 ? "PLAYER 1: ESCOLHA" : "PLAYER 2: ESCOLHA";
   }
 
   createCharacterSelector() {
     this.charContainer.removeAll(true);
-    const unlockedChars = this.state.characters.filter((c) => c.unlocked);
+    const unlockedChars = this.state.characters.filter(c => c.unlocked && (!this.storySelection || !isWorkshopCharacter(c)));
 
     const bounds = ResponsiveUtils.getSafeBounds(this);
     const width = bounds.right - bounds.left;
@@ -710,9 +746,9 @@ export default class CharacterSelectScene extends Phaser.Scene {
       const x = startX + col * (cardW + gapX);
       const y = row * (cardH + gapY) + cardH / 2;
 
-      const isP1 = this.state.p1CharacterId === char.id;
+      const isP1 = (this.storySelection ? this.storyCandidate : this.state.p1CharacterId) === char.id;
       const isP2 =
-        this.state.p2CharacterId === char.id &&
+        !this.storySelection && this.state.p2CharacterId === char.id &&
         this.state.gameMode === "local_pvp" &&
         this.selectionStep === 1;
       const isSelected = isP1 || isP2;
@@ -905,7 +941,10 @@ export default class CharacterSelectScene extends Phaser.Scene {
   selectCharacter(id: number) {
     this.hideTooltip();
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-    if (this.state.gameMode !== "local_pvp") {
+    if (this.storySelection) {
+      if (this.leavingStorySelection || !findStoryFighter(this.state.characters, id)) return;
+      this.storyCandidate = id;
+    } else if (this.state.gameMode !== "local_pvp") {
       this.state.p1CharacterId = id;
     } else {
       if (this.selectionStep === 0) {

@@ -2,6 +2,7 @@ import { AVAILABLE_MODES, activeStory, enforceAvailableModes, isWorkshopCharacte
 import { doc, setDoc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../../firebase/init";
 import { GameState } from "../types";
+import { mergeStoryCampaign, storyForCloudSave } from "./StoryCampaign";
 
 export interface GameStateSave {
   coins: number;
@@ -13,20 +14,7 @@ export interface GameStateSave {
     arcadeClears: number;
     charactersUnlocked: number;
   };
-  storyState?: {
-    level: number;
-    exp: number;
-    statPoints: number;
-    stats: {
-      attack: number;
-      defense: number;
-      ki: number;
-      speed: number;
-      health: number;
-    };
-    stage: number;
-    customCharacter?: any;
-  };
+  storyState?: GameState["storyState"];
   unlockedTitles?: string[];
   equippedTitle?: string;
   characters?: any[];
@@ -104,10 +92,13 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
       // transaction so saving stock unlocks cannot erase a legacy fighter.
       await runTransaction(db, async tx => {
         const previous = await tx.get(progressRef);
-        const roster = previous.data()?.characters;
+        const stored = previous.data();
+        const roster = stored?.characters;
+        const story = activeStory(payload.storyState);
         tx.set(progressRef, {
           ...payload,
           characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+          ...(story && { storyState: sanitizePayload(storyForCloudSave(story, activeStory(stored?.storyState))) }),
         }, { merge: true });
       });
     } else {
@@ -200,31 +191,6 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
     if (state.stats.totalWins !== prevWins) changed = true;
   }
 
-  // 3. Status da Campanha Atual (Modo História)
-  const cloudStory = activeStory(cloudSave.storyState);
-  if (cloudStory) {
-    if (!state.storyState) {
-      state.storyState = cloudStory;
-      changed = true;
-    } else {
-      const localStage = state.storyState.stage || 1;
-      const cloudStage = cloudStory.stage || 1;
-      const localLvl = state.storyState.level || 0;
-      const cloudLvl = cloudStory.level || 0;
-
-      // Se a nuvem estiver na mesma fase ou mais avançada, preserva o progresso superior
-      if (cloudStage > localStage || (cloudStage === localStage && cloudLvl >= localLvl)) {
-        state.storyState = {
-          ...state.storyState,
-          ...cloudStory,
-          stats: cloudStory.stats || state.storyState.stats,
-          customCharacter: cloudStory.customCharacter || state.storyState.customCharacter,
-        };
-        changed = true;
-      }
-    }
-  }
-
   // 4. Conquistas e Títulos Desbloqueados
   if (Array.isArray(cloudSave.unlockedTitles) && cloudSave.unlockedTitles.length > 0) {
     const combinedTitles = Array.from(
@@ -255,6 +221,16 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
         changed = true;
       }
     });
+  }
+
+  // Apply unlocks before resolving the campaign fighter from a synced profile.
+  const cloudStory = activeStory(cloudSave.storyState);
+  if (cloudStory) {
+    const story = mergeStoryCampaign(state.storyState, cloudStory, state.characters);
+    if (JSON.stringify(story) !== JSON.stringify(state.storyState)) {
+      state.storyState = story;
+      changed = true;
+    }
   }
 
   // 6. Dificuldade & Configurações

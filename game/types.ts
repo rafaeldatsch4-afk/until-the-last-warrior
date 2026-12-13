@@ -96,6 +96,8 @@ export interface GameState {
       health: number;
     };
     stage: number;
+    fighterId?: number | null;
+    fighterSelectedAt?: number;
     customCharacter?: CharacterData;
     highestStageReached?: number;
     totalStoryWins?: number;
