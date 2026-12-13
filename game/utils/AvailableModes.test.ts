@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { build } from "esbuild";
 import type { GameState } from "../types";
+import { confirmStoryFighter, findStoryFighter } from "../systems/StoryCampaign";
 import { AVAILABLE_MODES, enforceAvailableModes, preserveLocalArchive } from "./AvailableModes";
 
 const archived = { id: 999, key: "custom_999", name: "Fixture antiga", customData: { gi1: 0x123456 } };
 const roster = [{ id: 0, key: "goku", unlocked: true }, { id: 1, key: "vegeta", unlocked: true }];
-const story = { level: 3, exp: 40, stage: 5, customCharacter: archived };
+const story = { level: 3, exp: 40, stage: 5, statPoints: 2, customCharacter: archived,
+  stats: { attack: 12, defense: 10, ki: 11, speed: 10, health: 100 } };
 
 test("retired fighters and selections leave runtime without touching fixtures", () => {
   const state = { characters: [...roster, archived], p1CharacterId: 999, p2CharacterId: 999,
@@ -63,12 +65,27 @@ test("login projection and subsequent cloud save preserve archived records on th
     assert.equal(state.gameMode, "training");
     assert.equal(state.p1CharacterId, 0);
     assert.deepEqual(state.characters, roster);
-    assert.equal((state as unknown as GameState).storyState?.customCharacter, undefined);
+    const game = state as unknown as GameState;
+    assert.equal(game.storyState?.customCharacter, undefined);
+    assert.equal(game.storyState?.stage, 5);
+    assert.equal(findStoryFighter(game.characters, game.storyState?.fighterId), undefined);
+    assert.equal(confirmStoryFighter(game, 1), true);
+    context.cloudFixture.previous = { ...previous, storyState: { ...story, stage: 7 } };
+    await cloud.syncStorySelection(game.storyState);
+    const [choicePath, choicePayload] = context.cloudFixture.writes[0];
+    assert.equal(choicePath, "users/fixture/save/progress");
+    assert.equal(choicePayload.characters, undefined);
+    assert.equal(choicePayload.coins, undefined);
+    assert.equal(choicePayload.storyState.fighterId, 1);
+    assert.equal(choicePayload.storyState.stage, 7);
     await cloud.saveToCloud("fixture", state);
-    const [path,payload,opts] = context.cloudFixture.writes[0];
+    const [path,payload,opts] = context.cloudFixture.writes[1];
     assert.equal(path, "users/fixture/save/progress");
     assert.deepEqual(payload.characters, [...roster, archived]);
     assert.equal(payload.storyState?.customCharacter, undefined);
+    assert.equal(payload.storyState?.fighterId, 1);
+    assert.equal(payload.storyState?.stage, 7);
+    assert.deepEqual({ ...story, ...payload.storyState }.customCharacter, archived);
     assert.deepEqual(opts, { merge: true });
     assert.equal(JSON.stringify(previous), stored);
   } finally {

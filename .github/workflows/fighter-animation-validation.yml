@@ -38,6 +38,16 @@ jobs:
         with:
           name: workshop-fit
           path: test-results/
+      - name: Browser regression (Story campaign)
+        run: |
+          source "$RUNNER_TEMP/workshop-fit/bin/activate"
+          python -m http.server 4176 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          GAME_URL=http://127.0.0.1:4176 python tests/story-campaign.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-campaign
+          path: test-results/story/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -1,4 +1,8 @@
-import { enforceAvailableModes } from "../utils/AvailableModes";
+import { openStoryPicker } from "../ui/StoryPicker";
+import { StoryStatsMath } from "../systems/StoryStatsMath";
+import { confirmStoryFighter, findStoryFighter, type StorySelectionSource } from "../systems/StoryCampaign";
+import { syncStorySelection } from "../systems/CloudSave";
+import { enforceAvailableModes, isWorkshopCharacter } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import { openChallenge } from "../ui/ChallengeDialog";
 import Phaser from "phaser";
@@ -20,6 +24,9 @@ export default class CharacterSelectScene extends Phaser.Scene {
   declare make: Phaser.GameObjects.GameObjectCreator;
 
   private challengeOpen = false;
+  private storySelection?: StorySelectionSource;
+  private storyCandidate?: number;
+  private leavingStorySelection = false;
   private state!: GameState;
   private charContainer!: Phaser.GameObjects.Container;
   private selectionStep: number = 0; // 0 = P1, 1 = P2
@@ -49,10 +56,17 @@ export default class CharacterSelectScene extends Phaser.Scene {
     super("CharacterSelectScene");
   }
 
-  create() {
+  create(data?: { storySelection?: StorySelectionSource }) {
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.state = this.registry.get("gameState") as GameState;
     enforceAvailableModes(this.state);
+    this.storySelection = data?.storySelection;
+    // Phaser retains settings.data when a later caller starts the scene without data.
+    if (this.storySelection) this.sys.settings.data = {};
+    this.leavingStorySelection = false;
+    this.storyCandidate = this.storySelection
+      ? findStoryFighter(this.state.characters, this.state.storyState?.fighterId)?.id
+      : undefined;
 
     if (this.cache.audio.exists("bgm_battle")) {
       this.sound.stopByKey("bgm_battle");
@@ -65,6 +79,22 @@ export default class CharacterSelectScene extends Phaser.Scene {
       if (!isPlaying) {
         const bgmEnabled = this.registry.get("bgmEnabled") !== false; const bgmVol = this.registry.get("bgmVolume") ?? 0.5; this.sound.play("bgm_menu", { loop: true, volume: bgmEnabled ? bgmVol : 0 });
       }
+    }
+
+    if (this.storySelection) {
+      const source = this.storySelection;
+      const roster = this.state.characters.filter(c => c.unlocked && !isWorkshopCharacter(c));
+      const stage = StoryStatsMath.getStageInfo(this.state.storyState?.stage ?? 1);
+      openStoryPicker(this, roster, this.storyCandidate, stage.arenaKey, id => {
+        this.storyCandidate = id;
+        if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+      }, () => this.handleConfirm(), () => {
+        if (this.leavingStorySelection) return;
+        this.leavingStorySelection = true;
+        if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+        transitionTo(this, source === "hub" ? "StoryHubScene" : "ModeSelectScene");
+      });
+      return;
     }
 
     // Force single player on mobile if local_pvp
@@ -110,11 +140,13 @@ export default class CharacterSelectScene extends Phaser.Scene {
     // Add postFX to main camera (REMOVED to prevent WebGL pipeline flicker on Sprites)
 
     // Keyboard handlers for confirm
-    this.input.keyboard?.on("keydown-ENTER", () => this.handleConfirm());
-    this.input.keyboard?.on("keydown-TAB", (e: KeyboardEvent) => {
+    const confirmOnEnter = () => this.handleConfirm();
+    const confirmOnTab = (e: KeyboardEvent) => {
       e.preventDefault();
       this.handleConfirm();
-    });
+    };
+    this.input.keyboard?.on("keydown-ENTER", confirmOnEnter);
+    this.input.keyboard?.on("keydown-TAB", confirmOnTab);
 
     // Background
     const bg = this.add.graphics();
@@ -295,6 +327,9 @@ export default class CharacterSelectScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, resizeSelector);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, resizeSelector);
+      this.input.keyboard?.off("keydown-ENTER", confirmOnEnter);
+      this.input.keyboard?.off("keydown-TAB", confirmOnTab);
+      this.input.keyboard?.off("keydown-ESC", exitToMenu);
     });
   }
 
@@ -559,7 +594,16 @@ export default class CharacterSelectScene extends Phaser.Scene {
   }
 
   handleConfirm() {
-    if (this.challengeOpen) return;
+    if (this.challengeOpen || this.leavingStorySelection) return;
+    if (this.storySelection) {
+      if (this.storyCandidate === undefined || !confirmStoryFighter(this.state, this.storyCandidate)) return;
+      this.leavingStorySelection = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+      window.UTLW?.save();
+      syncStorySelection(this.state.storyState);
+      transitionTo(this, "StoryHubScene");
+      return;
+    }
     if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
 
     if (this.state.gameMode === "local_pvp") {

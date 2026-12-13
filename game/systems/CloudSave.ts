@@ -2,6 +2,7 @@ import { AVAILABLE_MODES, activeStory, enforceAvailableModes, isWorkshopCharacte
 import { doc, setDoc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../../firebase/init";
 import { GameState } from "../types";
+import { mergeStoryCampaign, storyForCloudSave } from "./StoryCampaign";
 
 export interface GameStateSave {
   coins: number;
@@ -13,20 +14,7 @@ export interface GameStateSave {
     arcadeClears: number;
     charactersUnlocked: number;
   };
-  storyState?: {
-    level: number;
-    exp: number;
-    statPoints: number;
-    stats: {
-      attack: number;
-      defense: number;
-      ki: number;
-      speed: number;
-      health: number;
-    };
-    stage: number;
-    customCharacter?: any;
-  };
+  storyState?: GameState["storyState"];
   unlockedTitles?: string[];
   equippedTitle?: string;
   characters?: any[];
@@ -99,15 +87,21 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
     });
 
     const progressRef = doc(db, "users", userId, "save", "progress");
-    if (!AVAILABLE_MODES.workshop && Array.isArray(payload.characters)) {
-      // Firestore replaces arrays. Read the latest archived entries within the
-      // transaction so saving stock unlocks cannot erase a legacy fighter.
+    const story = activeStory(payload.storyState);
+    const preserveRoster = !AVAILABLE_MODES.workshop && Array.isArray(payload.characters);
+    if (preserveRoster || story) {
+      // Firestore replaces arrays. Keep archived entries when writing the roster,
+      // and reconcile campaign progress and hero against the latest account save.
       await runTransaction(db, async tx => {
         const previous = await tx.get(progressRef);
-        const roster = previous.data()?.characters;
+        const stored = previous.data();
+        const roster = stored?.characters;
         tx.set(progressRef, {
           ...payload,
-          characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+          ...(preserveRoster && {
+            characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+          }),
+          ...(story && { storyState: sanitizePayload(storyForCloudSave(story, activeStory(stored?.storyState))) }),
         }, { merge: true });
       });
     } else {
@@ -200,31 +194,6 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
     if (state.stats.totalWins !== prevWins) changed = true;
   }
 
-  // 3. Status da Campanha Atual (Modo História)
-  const cloudStory = activeStory(cloudSave.storyState);
-  if (cloudStory) {
-    if (!state.storyState) {
-      state.storyState = cloudStory;
-      changed = true;
-    } else {
-      const localStage = state.storyState.stage || 1;
-      const cloudStage = cloudStory.stage || 1;
-      const localLvl = state.storyState.level || 0;
-      const cloudLvl = cloudStory.level || 0;
-
-      // Se a nuvem estiver na mesma fase ou mais avançada, preserva o progresso superior
-      if (cloudStage > localStage || (cloudStage === localStage && cloudLvl >= localLvl)) {
-        state.storyState = {
-          ...state.storyState,
-          ...cloudStory,
-          stats: cloudStory.stats || state.storyState.stats,
-          customCharacter: cloudStory.customCharacter || state.storyState.customCharacter,
-        };
-        changed = true;
-      }
-    }
-  }
-
   // 4. Conquistas e Títulos Desbloqueados
   if (Array.isArray(cloudSave.unlockedTitles) && cloudSave.unlockedTitles.length > 0) {
     const combinedTitles = Array.from(
@@ -257,6 +226,16 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
     });
   }
 
+  // Apply unlocks before resolving the campaign fighter from a synced profile.
+  const cloudStory = activeStory(cloudSave.storyState);
+  if (cloudStory) {
+    const story = mergeStoryCampaign(state.storyState, cloudStory, state.characters);
+    if (JSON.stringify(story) !== JSON.stringify(state.storyState)) {
+      state.storyState = story;
+      changed = true;
+    }
+  }
+
   // 6. Dificuldade & Configurações
   if (typeof cloudSave.difficulty === "number" && state.difficulty === undefined) {
     state.difficulty = cloudSave.difficulty;
@@ -286,6 +265,11 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
 /**
  * Dispara uma sincronização imediata do estado atual do jogo para o Firestore
  */
+export function syncStorySelection(storyState: GameState["storyState"]): Promise<boolean> {
+  const user = auth?.currentUser;
+  return user && storyState ? saveToCloud(user.uid, { storyState }) : Promise.resolve(false);
+}
+
 export function syncCloudSaveImmediate(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
   const user = auth?.currentUser;

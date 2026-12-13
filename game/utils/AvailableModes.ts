@@ -1,7 +1,7 @@
 import type { GameState } from "../types";
 
-/** Archived implementations remain in the repository. Release builds have no runtime override. */
-export const AVAILABLE_MODES = Object.freeze({ workshop: false, story: false });
+/** The Workshop stays archived independently of the roster-based campaign. */
+export const AVAILABLE_MODES = Object.freeze({ workshop: false, story: true });
 
 type SavedCharacter = { id?: number; key?: string };
 type SavedGame = {
@@ -54,8 +54,12 @@ export function preserveLocalArchive<T extends SavedGame>(incoming: T, previous:
   if (!AVAILABLE_MODES.story) {
     incoming.storyState = previous.storyState;
     if (previous.gameMode === "story" && incoming.gameMode === initial.gameMode) incoming.gameMode = "story";
-  } else if (!AVAILABLE_MODES.workshop && previous.storyState?.customCharacter && incoming.storyState) {
-    incoming.storyState = { ...incoming.storyState, customCharacter: previous.storyState.customCharacter };
+  } else if (!AVAILABLE_MODES.workshop && incoming.storyState && previous.storyState) {
+    const { customCharacter, fighterId } = previous.storyState;
+    if (customCharacter) incoming.storyState = { ...incoming.storyState, customCharacter };
+    if (incoming.storyState.fighterId === undefined && fighterId !== undefined) {
+      incoming.storyState = { ...incoming.storyState, fighterId };
+    }
   }
   return incoming;
 }

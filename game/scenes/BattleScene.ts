@@ -1,3 +1,4 @@
+import { findStoryFighter, getStoryOpponent } from "../systems/StoryCampaign";
 import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
 import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_CONTACT_FRAME, LUFFY_GEAR2_POSES, LUFFY_GEAR2_RECOVERY_MS, luffyGear2StartsGrounded } from "../utils/LuffyGear2Transform";
@@ -392,6 +393,15 @@ export default class BattleScene extends Phaser.Scene {
     this.soundManager = new BattleSoundManager(this);
     this.battleAI = new BattleAI(this);
     this.gameState = this.registry.get("gameState") as GameState;
+    enforceAvailableModes(this.gameState);
+    const storyMode = this.gameState.gameMode === "story";
+    const storyFighter = storyMode
+      ? findStoryFighter(this.gameState.characters, this.gameState.storyState?.fighterId)
+      : undefined;
+    if (storyMode && !storyFighter) {
+      transitionTo(this, "CharacterSelectScene", { storySelection: "mode" });
+      return;
+    }
     this.isBattleOver = false;
     this.input.addPointer(3); // Support up to 4 touches (1 default + 3 added)
     this.p1ActionActive = false;
@@ -448,15 +458,15 @@ export default class BattleScene extends Phaser.Scene {
     if (this.p1StunTween) { this.p1StunTween.stop(); this.p1StunTween = undefined; }
     if (this.p2StunTween) { this.p2StunTween.stop(); this.p2StunTween = undefined; }
 
-    enforceAvailableModes(this.gameState);
     const chars = this.gameState.characters;
-    this.playerData =
-      chars.find((c) => c.id === this.gameState.p1CharacterId) || chars[0];
+    this.playerData = storyFighter ?? chars.find((c) => c.id === this.gameState.p1CharacterId) ?? chars[0];
 
-    if (
+    if (storyMode) {
+      this.enemyData = getStoryOpponent(chars, this.gameState.storyState?.stage ?? 1);
+    } else if (
       this.gameState.gameMode === "local_pvp" ||
       this.gameState.gameMode === "tournament" ||
-      isOnlineMode(this.gameState.gameMode) || this.gameState.gameMode === "story"
+      isOnlineMode(this.gameState.gameMode)
     ) {
       this.enemyData =
         chars.find((c) => c.id === this.gameState.p2CharacterId) || chars[1];

@@ -122,6 +122,7 @@ export class BattleReward {
     let subtitleMessage = "";
     let color = "#e74c3c"; // Red
     let coinsEarned = 0;
+    let coinRewardBottom = 0;
 
     if (s.gameState.gameMode === "local_pvp") {
       // PvP Outcome
@@ -235,7 +236,7 @@ export class BattleReward {
       const coinText = s.add
         .text(480, 240, `REWARD: +${coinsEarned} COINS`, {
           fontFamily: "Impact, sans-serif",
-          fontSize: "36px",
+          fontSize: s.gameState.gameMode === "story" ? "30px" : "36px",
           color: "#fbbf24",
           stroke: "#000",
           strokeThickness: 6,
@@ -245,6 +246,7 @@ export class BattleReward {
         .setAlpha(0)
         .setScrollFactor(0);
 
+      coinRewardBottom = 255 + coinText.getBounds().height / 2;
       s.tweens.add({
         targets: coinText,
         alpha: 1,
@@ -327,6 +329,7 @@ export class BattleReward {
           .setAlpha(0)
           .setScrollFactor(0);
 
+        expText.y = Math.max(expText.y, coinRewardBottom + expText.getBounds().height / 2 + 8);
         s.tweens.add({
           targets: expText,
           alpha: 1,
@@ -335,7 +338,7 @@ export class BattleReward {
           ease: "Power2",
         });
 
-        nextY += 32;
+        nextY = expText.y + 30;
       }
 
       if (storyLevelUps > 0) {
@@ -365,7 +368,7 @@ export class BattleReward {
           ease: "Back.easeOut",
         });
 
-        nextY += 36;
+        nextY += 32;
       }
 
       if ((s.storyParryCount || 0) > 0) {
@@ -392,7 +395,7 @@ export class BattleReward {
           ease: "Power2",
         });
 
-        nextY += 30;
+        nextY += 28;
       }
 
       if ((s.maxStoryCombo || 0) > 1) {
