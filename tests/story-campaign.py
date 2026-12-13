@@ -125,6 +125,12 @@ def complete_bout(page, mobile, fighter, initial_stage, evidence):
     page.wait_for_function("() => gameInstance.scene.keys.BattleScene.playerKi < 100", timeout=12000)
     page.wait_for_function("stage => window.UTLW.state.storyState.stage === stage", arg=initial_stage + 1, timeout=20000)
     page.wait_for_function(FIND_TEXT, arg=["BattleScene", "CONTINUE", "exact"], timeout=15000)
+    assert page.evaluate("""() => {
+      const text = gameInstance.scene.keys.BattleScene.children.list.filter(o => typeof o.text === 'string');
+      const coins = text.find(o => o.text.startsWith('REWARD:'));
+      const exp = text.find(o => o.text.includes('EXP GANHO:'));
+      return coins && exp && coins.getBounds().bottom < exp.getBounds().top;
+    }""")
     page.screenshot(path=OUT / f"{evidence}-vitoria.png")
     tap_label(page, mobile, "BattleScene", "CONTINUE")
     active(page, "StoryHubScene")

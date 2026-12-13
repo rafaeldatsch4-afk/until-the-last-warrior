@@ -310,7 +310,7 @@ export class BattleReward {
         if (window.UTLW) window.UTLW.save();
       }
 
-      let nextY = 245;
+      let nextY = coinsEarned > 0 ? 293 : 245;
 
       if (storyRewardInfo) {
         const expText = s.add
