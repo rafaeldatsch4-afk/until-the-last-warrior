@@ -1,0 +1,116 @@
+import Phaser from "phaser";
+import type BattleScene from "../../scenes/BattleScene";
+import { arenaFighterEnvelope } from "../FighterFootprint";
+import { getAttackDirection, getAttackSocket } from "../../sprites/CombatPoses";
+import { flySpiritBomb, gatherSpiritBomb, SPIRIT_ART_BOTTOM, SPIRIT_FLIGHT_MS, SPIRIT_GATHER_MS, SPIRIT_IMPACT_MS } from "./SpiritBombPath";
+
+type Point = { x: number; y: number };
+const texture = "goku-spirit-bomb";
+
+export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.Sprite,
+  target: Phaser.GameObjects.Sprite, isPlayer: boolean, level: number, damage: number) {
+  scene.playFighterAnimation(attacker, level, "genki");
+  const standing = attacker.texture.has("idle-0") ? attacker.texture.get("idle-0") : attacker.frame;
+  const body = arenaFighterEnvelope(attacker, standing);
+  const bodyHeight = body.bottom - body.top + Math.abs(attacker.scaleY);
+  const release = scene.getSpriteAnimKey(attacker, level, "genkirelease");
+  const direction = getAttackDirection(attacker);
+  const orb = scene.add.image(0, 0, texture).setName("genkidama-orb").setDepth(.5);
+  const stopFraming = scene.battleCamera.trackSpiritBomb(orb,
+    () => attacker.frame.name === 'spirit-0' ? bodyHeight * .36 : 0);
+  const ink = scene.add.graphics().setName("genkidama-flow").setDepth(.5);
+  const phase = { progress: 0 };
+  const compact = !!scene.gameState.settings?.lowPerformanceMode;
+  const samples: Point[] = [];
+  let radius = 0;
+  let transferred = false;
+  const drawOrb = (point: Point, scale = 1, alpha = 1) => {
+    orb.setPosition(point.x, point.y).setDisplaySize(radius * 2 * scale, radius * 2 * scale).setAlpha(alpha);
+  };
+  const dispose = () => {
+    scene.events.off(Phaser.Scenes.Events.SHUTDOWN, dispose);
+    stopFraming();
+    orb.destroy();
+    ink.destroy();
+  };
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, dispose);
+
+  const updateGather = () => {
+    if (!transferred && phase.progress >= .88 && attacker.texture.has("spirit-3")) {
+      transferred = true;
+      attacker.setFrame("spirit-3");
+    }
+    const socket = getAttackSocket(attacker);
+    const point = gatherSpiritBomb(socket, phase.progress, direction, bodyHeight);
+    radius = point.radius;
+    drawOrb(point, 1, Math.min(1, .85 + phase.progress));
+    ink.clear();
+    for (let i = 0; i < (compact ? 8 : 14); i++) {
+      const u = (phase.progress * (2 + i % 3 * .4) + i * .61803) % 1;
+      const angle = i * 2.399 + u * .55;
+      const outer = radius + 135 * (1 - u) ** 1.35;
+      const x = orb.x + Math.cos(angle) * outer;
+      const y = orb.y + Math.sin(angle) * outer * .72;
+      const tail = (1 - u) * 12 + 2;
+      ink.lineStyle(i % 3 ? 1.5 : 2.5, i % 3 ? 0x64cff7 : 0xe6fbff, Math.sin(Math.PI * u) * .88);
+      ink.lineBetween(x + Math.cos(angle - .3) * tail, y + Math.sin(angle - .3) * tail, x, y);
+    }
+  };
+
+  const impact = () => {
+    if (!scene.scene.isActive()) return;
+    scene.createImpactEffect(target.x, target.y + 120, 0x78dbff, "beam");
+    scene.takeRangedDamage(!isPlayer, damage);
+    ink.clear();
+    scene.tweens.add({
+      targets: phase, progress: 0, duration: SPIRIT_IMPACT_MS,
+      onUpdate: () => drawOrb(orb, 1 + .1 * (1 - phase.progress), phase.progress),
+      onComplete: () => {
+        dispose();
+        if (scene.scene.isActive()) {
+          scene.playFighterAnimation(attacker, level, "idle");
+          scene.onSpecialComplete(isPlayer);
+        }
+      },
+    });
+  };
+
+  const launch = () => {
+    if (!scene.scene.isActive()) return;
+    if (scene.anims.exists(release)) attacker.play(release);
+    else scene.playFighterAnimation(attacker, level, "punch");
+    const start = { x: orb.x, y: orb.y };
+    const releasePalms = getAttackSocket(attacker);
+    const push = { x: releasePalms.x + direction * 30, y: releasePalms.y - radius * SPIRIT_ART_BOTTOM - 7 };
+    // Stage the painted sphere over the point of impact. Damage still uses
+    // the original target and impact timer even when the art crosses the floor.
+    const end = { x: target.x, y: Math.min(target.y + 120, scene.arenaGroundY() - radius * .74) };
+    scene.soundManager?.playBeamFire();
+    phase.progress = 0;
+    scene.tweens.add({
+      targets: phase, progress: 1, duration: SPIRIT_FLIGHT_MS,
+      onUpdate: () => {
+        const point = flySpiritBomb(start, push, end, phase.progress);
+        drawOrb(point);
+        samples.push(point);
+        if (samples.length > (compact ? 5 : 9)) samples.shift();
+        ink.clear();
+        for (const [i, sample] of samples.entries()) {
+          const age = (samples.length - i) / samples.length;
+          const next = samples[i + 1] ?? point;
+          for (const side of [-1, 1]) {
+            const edge = side * radius * (.35 - age * .24);
+            ink.lineStyle(1 + 3 * (1 - age), side === 1 ? 0x70cfff : 0xc4f6ff, .56 * (1 - age));
+            ink.lineBetween(sample.x, sample.y + edge, next.x, next.y + edge);
+          }
+        }
+      },
+      onComplete: impact,
+    });
+  };
+
+  updateGather();
+  scene.tweens.add({
+    targets: phase, progress: 1, duration: SPIRIT_GATHER_MS, onUpdate: updateGather, onComplete: launch,
+  });
+}

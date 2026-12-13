@@ -1,0 +1,38 @@
+[
+  {
+    "name": "defesa-proxima",
+    "w": 40,
+    "h": 64,
+    "pos": [
+      76,
+      63
+    ]
+  },
+  {
+    "name": "defesa-distante",
+    "w": 41,
+    "h": 62,
+    "pos": [
+      75,
+      65
+    ]
+  },
+  {
+    "name": "ki-prepara",
+    "w": 42,
+    "h": 62,
+    "pos": [
+      75,
+      65
+    ]
+  },
+  {
+    "name": "ki-esforco",
+    "w": 42,
+    "h": 59,
+    "pos": [
+      73,
+      68
+    ]
+  }
+]

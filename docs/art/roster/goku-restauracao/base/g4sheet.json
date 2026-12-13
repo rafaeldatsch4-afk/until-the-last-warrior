@@ -1,0 +1,42 @@
+[
+  {
+    "name": "passo-contato",
+    "w": 41,
+    "h": 66,
+    "pos": [
+      73,
+      61
+    ]
+  },
+  {
+    "name": "passo-passagem",
+    "w": 28,
+    "h": 66,
+    "pos": [
+      82,
+      61
+    ]
+  },
+  {
+    "name": "soco-impacto",
+    "w": 52,
+    "h": 64,
+    "pos": [
+      71,
+      63
+    ],
+    "palm": [
+      121,
+      84
+    ]
+  },
+  {
+    "name": "soco-recolhe",
+    "w": 45,
+    "h": 64,
+    "pos": [
+      73,
+      63
+    ]
+  }
+]

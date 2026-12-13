@@ -1,0 +1,48 @@
+{
+  "ereto": {
+    "alpha_bbox": [
+      81,
+      56,
+      110,
+      127
+    ],
+    "approximate_anchors": {
+      "quadril": [
+        96,
+        90
+      ],
+      "ombro": [
+        93,
+        77
+      ],
+      "cranio": [
+        96,
+        64
+      ]
+    },
+    "sola_y": 126
+  },
+  "guarda": {
+    "alpha_bbox": [
+      73,
+      65,
+      117,
+      127
+    ],
+    "approximate_anchors": {
+      "quadril": [
+        96,
+        98
+      ],
+      "ombro": [
+        94,
+        82
+      ],
+      "cranio": [
+        104,
+        73
+      ]
+    },
+    "sola_y": 126
+  }
+}

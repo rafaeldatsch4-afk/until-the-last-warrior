@@ -43,3 +43,27 @@ test("all arena backdrops keep the walk plane attached and cover the scrolling c
   assert.equal(arenaSurface("arena_lava").kind,"ember");
   assert.equal(arenaSurface("arena_ice").kind,"ice");
 });
+
+test("Spirit Bomb framing fits the energy, both fighters and floor, then settles back", () => {
+  const a = { left: 480, right: 568, top: 264, bottom: 462 };
+  const b = { left: 725, right: 807, top: 250, bottom: 462 };
+  const floor = 466;
+  for (const [height, touch] of [[540, false], [540, true], [443, true]] as const) {
+    const initial = fitArenaView(a, b, floor, 960, height, { x: 643, y: 270, zoom: 1 }, 16, touch);
+    let view = initial;
+    for (let i = 0; i <= 90; i++) {
+      const p = i / 90;
+      const radius = 198 * (.41 + .79 * p * p * (3 - 2 * p));
+      const orb = { left: 537 - radius, right: 537 + radius, top: 330 - 2 * radius - (i < 5 ? 0 : 63), bottom: 330, rise: i < 5 ? 72 : 0 };
+      const next = fitArenaView(a, b, floor, 960, height, view, 1000 / 60, touch, orb);
+      assert.ok(Math.abs(view.zoom - next.zoom) < .08);
+      view = next;
+      assert.ok(view.y - (height / 2 - 72) / view.zoom <= orb.top + 1e-8);
+      assert.ok(view.y + (height / 2 - 28) / view.zoom >= floor + 18 - 1e-8);
+      assert.ok(view.x - (960 / 2 - 36) / view.zoom <= orb.left + 1e-8);
+      assert.ok(view.x + (960 / 2 - 36) / view.zoom >= b.right - 1e-8);
+    }
+    const settling = fitArenaView(a, b, floor, 960, height, view, 1000 / 60, touch);
+    assert.ok(settling.zoom > view.zoom && settling.zoom < initial.zoom);
+  }
+});

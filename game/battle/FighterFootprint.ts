@@ -40,8 +40,8 @@ function measure(frame:Phaser.Textures.Frame):Art {
   cache.set(frame,art);
   return art;
 }
-export function arenaFighterEnvelope(sprite:Phaser.GameObjects.Sprite):FighterEnvelope {
-  const frame=sprite.frame,art=measure(frame),sx=Math.abs(sprite.scaleX),sy=Math.abs(sprite.scaleY);
+export function arenaFighterEnvelope(sprite:Phaser.GameObjects.Sprite,frame=sprite.frame):FighterEnvelope {
+  const art=measure(frame),sx=Math.abs(sprite.scaleX),sy=Math.abs(sprite.scaleY);
   const dx=sprite.displayOriginX,dy=sprite.displayOriginY;
   const left=sprite.flipX?frame.realWidth-art.right:art.left;
   const right=sprite.flipX?frame.realWidth-art.left:art.right;

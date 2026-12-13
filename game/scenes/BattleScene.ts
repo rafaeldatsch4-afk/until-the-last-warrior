@@ -1,3 +1,5 @@
+import { drawGokuUltraInstinctHD, playGokuUltraInstinctEntry } from "../sprites/GokuUltraInstinctHD";
+import { easePlantedRelease, reflectPlantedPhase } from "../sprites/GroundedStride";
 import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
 import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_CONTACT_FRAME, LUFFY_GEAR2_POSES, LUFFY_GEAR2_RECOVERY_MS, luffyGear2StartsGrounded } from "../utils/LuffyGear2Transform";
@@ -7,6 +9,9 @@ import { dioAlarmHits, DioTimeStop } from "../utils/DioTimeStop";
 import { KiChargeEffects, isKiChargeAnimation } from "../battle/KiChargeEffects";
 import { kiChargeRecoveryIndex } from "../sprites/KiChargeProfiles";
 import { drawPowerAccent } from "../battle/vfx/PowerArt";
+import { isLocalUltraInstinctGuard, ultraInstinctGuardDamage, ultraInstinctParry } from "../battle/UltraInstinctGuard";
+import type { UltraInstinctContact } from "../battle/vfx/UltraInstinctDodgeFrames";
+import { playUltraInstinctDodge } from "../battle/vfx/UltraInstinctDodge";
 import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
@@ -196,8 +201,6 @@ export default class BattleScene extends Phaser.Scene {
   public p2LastBlockTime: number = 0;
   public p1StunnedUntil: number = 0;
   public p2StunnedUntil: number = 0;
-  public p1StunTween?: Phaser.Tweens.Tween;
-  public p2StunTween?: Phaser.Tweens.Tween;
 
   // Action Flags to prevent spamming
   public p1ActionActive: boolean = false;
@@ -235,6 +238,7 @@ export default class BattleScene extends Phaser.Scene {
   private signatureGuardPress = [-Infinity, -Infinity];
   private signatureGuardUse = [-Infinity, -Infinity];
   private signaturePose = [0, 0];
+  private gokuGuardImpactUntil = [0, 0];
   public p1Shield!: Phaser.GameObjects.Arc;
   public p2Shield!: Phaser.GameObjects.Arc;
 
@@ -441,12 +445,11 @@ export default class BattleScene extends Phaser.Scene {
     this.signatureGuardPress = [-Infinity, -Infinity];
     this.signatureGuardUse = [-Infinity, -Infinity];
     this.signaturePose = [0, 0];
+    this.gokuGuardImpactUntil = [0, 0];
     this.p1DefendStartTime = 0;
     this.p2DefendStartTime = 0;
     this.p1WasDefending = false;
     this.p2WasDefending = false;
-    if (this.p1StunTween) { this.p1StunTween.stop(); this.p1StunTween = undefined; }
-    if (this.p2StunTween) { this.p2StunTween.stop(); this.p2StunTween = undefined; }
 
     enforceAvailableModes(this.gameState);
     const chars = this.gameState.characters;
@@ -2023,6 +2026,8 @@ export default class BattleScene extends Phaser.Scene {
       .setScale(3) // Scaled down from 4 to fit screen better (Texture height 128 * 3 = 384px)
       .setDepth(1);
 
+    if (this.playerData.key === "goku") drawGokuUltraInstinctHD(this.player);
+
     if (this.playerData.key === "custom_999") {
       const originalPlay = this.player.play.bind(this.player);
       this.player.play = (
@@ -2094,6 +2099,8 @@ export default class BattleScene extends Phaser.Scene {
       .setScale(3)
       .setFlipX(true)
       .setDepth(1);
+
+    if (this.enemyData.key === "goku") drawGokuUltraInstinctHD(this.enemy);
 
     if (this.enemyData.key === "custom_999") {
       const originalPlay = this.enemy.play.bind(this.enemy);
@@ -2318,12 +2325,19 @@ export default class BattleScene extends Phaser.Scene {
     const sampleStride=(position:number, distance:number) => gait
       ? sampleAlternatingGait(gait, position, distance) : advanceWalkCycle(cycle!, position, distance);
     const previous = this.walkPlayback.get(sprite);
+    const data = sprite === this.player ? this.playerData : this.enemyData;
+    const planted = local && data.key === "goku" && gait && !gait.wheeled ? gait : undefined;
     if (local && shouldSettleWalk(!!desiredWalk, moved)) {
       // Release, stage wall, and body collision all settle the walk. Without
       // this, a held stick can leave a foot hanging in mid-stride indefinitely.
       if (!previous || !(gait || cycle) || previous.animation !== animation) {
         sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
         return;
+      }
+      if (planted && previous.flipX !== sprite.flipX) {
+        previous.position = reflectPlantedPhase(previous.position, planted.step);
+        previous.stopPosition = previous.position;
+        previous.flipX = sprite.flipX;
       }
       previous.stopAt ??= this.time.now;
       previous.stopPosition ??= previous.position;
@@ -2332,15 +2346,26 @@ export default class BattleScene extends Phaser.Scene {
         sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
         return;
       }
-      const step = sampleStride(previous.stopPosition, (1 - (1 - settle) ** 2) * 1.4);
+      const distance = planted ? easePlantedRelease(previous.stopPosition, planted.step, settle)
+        : (1 - (1 - settle) ** 2) * 1.4;
+      const step = sampleStride(previous.stopPosition, distance);
       const frame = animation.frames[step.frameIndex];
       if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
+      if (planted) {
+        previous.position = step.position;
+        previous.originOffsetX = -direction * (step.correction + distance);
+        previous.originOffsetY = step.ground - WALK_GROUND_Y;
+        sprite.setDisplayOrigin(sprite.width / 2 + previous.originOffsetX, sprite.height / 2 + previous.originOffsetY);
+      }
       return;
     }
     if ((gait || cycle)?.contacts.length !== animation.frames.length) return;
     // Preserve the gait phase when turning; only a new clip (such as a form
     // change) resets it. Continuous support tracking removes whole-body snaps.
-    const position = previous?.animation === animation ? previous.position : gait && !gait.wheeled ? gait.step * .38 : 0;
+    let position = previous?.animation === animation ? previous.position : gait && !gait.wheeled && !planted ? gait.step * .38 : 0;
+    if (planted && previous?.animation === animation && previous.flipX !== sprite.flipX) {
+      position = reflectPlantedPhase(position, planted.step);
+    }
     const sample = sampleStride(position, moved / Math.abs(sprite.scaleX || 1));
     const frame = animation.frames[sample.frameIndex];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
@@ -2456,7 +2481,8 @@ export default class BattleScene extends Phaser.Scene {
       }
       if (isOnlineMode(this.gameState.gameMode) && isPlayer !== (this.localPlayerIndex === 1)) return;
       if (stats.implement === "blade") this.soundManager?.playSwordSlash(slot === 2);
-      this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)));
+      this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)),
+        false, false, undefined, key === form ? stats.style : fallbackAction);
       if (stats.ki) this.modifyKi(isPlayer, stats.ki);
     };
     const onComplete = (animation: Phaser.Animations.Animation) => {
@@ -2508,7 +2534,10 @@ export default class BattleScene extends Phaser.Scene {
     const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
     const key = this.getSpriteAnimKey(sprite, level, "defend");
     const current = sprite.anims.currentAnim?.key;
-    if (current === key) return;
+    if (current === key) {
+      if (!sprite.anims.isPlaying) this.applyGokuGuardPose(isPlayer);
+      return;
+    }
     if (current?.endsWith("_guardrecovery")) {
       sprite.play({ key, startFrame: 3 - guardReleaseFrame(String(sprite.frame.name)) });
     } else {
@@ -2522,7 +2551,22 @@ export default class BattleScene extends Phaser.Scene {
     const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
     const recovery = this.getSpriteAnimKey(sprite, level, "guardrecovery");
     if (!this.anims.exists(recovery)) return;
-    sprite.play({ key: recovery, startFrame: guardReleaseFrame(String(sprite.frame.name)) });
+    const frame = String(sprite.frame.name);
+    this.gokuGuardImpactUntil[isPlayer ? 0 : 1] = 0;
+    sprite.play({ key: recovery, startFrame: frame === "defend-ranged" ? 1 : guardReleaseFrame(frame) });
+  }
+
+  private applyGokuGuardPose(isPlayer: boolean, contact?: "melee" | "energy") {
+    const sprite = isPlayer ? this.player : this.enemy;
+    if (!sprite.texture.has("defend-ranged") || isOnlineMode(this.gameState.gameMode) ||
+        !sprite.anims.currentAnim?.key.endsWith("_defend")) return;
+    const slot = isPlayer ? 0 : 1;
+    const rival = isPlayer ? this.enemy : this.player;
+    if (contact) this.gokuGuardImpactUntil[slot] = contact === "energy" ? this.time.now + 180 : 0;
+    const ranged = contact === "energy" || (contact === undefined &&
+      (this.gokuGuardImpactUntil[slot] > this.time.now || Math.abs(sprite.x - rival.x) > CLOSE_GUARD_RANGE));
+    const frame = ranged ? "defend-ranged" : "defend-2";
+    if (sprite.frame.name !== frame) sprite.setFrame(frame);
   }
 
   performWhiffMelee(isPlayer: boolean) {
@@ -3401,11 +3445,19 @@ export default class BattleScene extends Phaser.Scene {
 
           const idle = this.getAnimKey(data.key, nextLevel, "idle");
           if (this.anims.exists(idle)) sprite.play(idle);
+          if (data.key === "goku" && nextLevel === 2 && !this.isBattleOver && sprite.active) {
+            // Carry the lowered-head pose through the reveal, then animate on landing.
+            playGokuUltraInstinctEntry(sprite, 500);
+          }
           this.soundManager?.playTransform(nextLevel);
 
         },
         onComplete: () => {
           if (!this.scene.isActive()) return;
+          // Play the arrival only after the reveal finishes, within the existing recovery.
+          if (data.key === "goku" && nextLevel === 2 && !this.isBattleOver && sprite.active) {
+            playGokuUltraInstinctEntry(sprite);
+          }
           this.time.delayedCall(500, () => this.setActionState(isPlayer, false));
         },
       });
@@ -4746,7 +4798,7 @@ export default class BattleScene extends Phaser.Scene {
       stroke(sx - 19 * side, sy - 19, sx + 19 * side, sy - 19, 2, 0x9bf5ff);
       stroke(sx - 19 * side, sy + 14, sx + 19 * side, sy + 14, 2, 0x9bf5ff);
     } else if (style === "absorb" || style === "dodge") {
-      if (impact) {
+      if (impact && !(style === "dodge" && target.texture.has("ui-dodge-0"))) {
         const color = style === "absorb" ? 0xf57aff : 0xe6fbff;
         ink.lineStyle(3, color, .8).strokeEllipse(target.x, target.y + 63, 108, 145);
       }
@@ -4784,7 +4836,8 @@ export default class BattleScene extends Phaser.Scene {
     const x = target.x + direction * 54;
     const y = target.y + 58;
     this.createImpactEffect(x, y, color, "block");
-    if (reaction === "dodge") {
+    const animatedDodge = reaction === "dodge" && this.animateUltraInstinctContact(isP, "power");
+    if (reaction === "dodge" && !animatedDodge) {
       const ghost = this.add.sprite(target.x, target.y, target.texture.key, target.frame.name)
         .setOrigin(target.originX, target.originY).setScale(target.scaleX, target.scaleY)
         .setFlipX(target.flipX).setDepth(target.depth + 1).setTintFill(color).setAlpha(.65);
@@ -4799,12 +4852,27 @@ export default class BattleScene extends Phaser.Scene {
     this.soundManager?.playBlock();
   }
 
+  private animateUltraInstinctContact(isP: boolean, contact: UltraInstinctContact) {
+    const target = isP ? this.player : this.enemy;
+    const rival = isP ? this.enemy : this.player;
+    const direction = rival.x >= target.x ? 1 : -1;
+    const data = isP ? this.playerData : this.enemyData;
+    const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+    if (!isLocalUltraInstinctGuard(data.key, level, isOnlineMode(this.gameState.gameMode))) return false;
+    return playUltraInstinctDodge(this, target, direction, () =>
+      !this.isBattleOver && !this.isDioActionLocked(isP) && !this.isDioTimeFrozen(isP) &&
+      (isP ? this.playerHp : this.enemyHp) > 0 &&
+      (isP ? this.playerTransformLevel : this.enemyTransformLevel) === 2 &&
+      !(isP ? this.p1ActionActive || this.isP1Jumping : this.p2ActionActive || this.isP2Jumping) &&
+      this.time.now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil), contact);
+  }
+
   // True means the incoming cast was negated. Callers can skip their normal impact.
   takeRangedDamage(isP: boolean, baseDmg: number): boolean {
     return this.takeDamage(isP, baseDmg, false, true) === true;
   }
 
-  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller") {
+  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller", contact: UltraInstinctContact = ranged ? "power" : "punch") {
     if (this.isBattleOver || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
     // This reaction belongs to transformed DIO's super, never to standard hits.
     if (reaction && ((isP ? this.enemyData : this.playerData).key !== "dio" ||
@@ -4841,6 +4909,8 @@ export default class BattleScene extends Phaser.Scene {
     const now = this.time.now;
     const guarding = !victimFrozen && (isP ? this.playerDefending : this.enemyDefending) &&
       now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
+    const uiGuard = isLocalUltraInstinctGuard((isP ? this.playerData : this.enemyData).key,
+      isP ? this.playerTransformLevel : this.enemyTransformLevel, isOnlineMode(this.gameState.gameMode));
     const signature = guarding && !isOnlineMode(this.gameState.gameMode)
       ? guardReaction({ style: this.getSignatureGuardStyle(isP),
           distance: Math.abs(guardTarget.x - guardRival.x), ranged,
@@ -4849,7 +4919,7 @@ export default class BattleScene extends Phaser.Scene {
           sinceUse: now - this.signatureGuardUse[signatureIndex],
           alreadyUsed: this.signatureGuardPress[signatureIndex] === guardStart })
       : "standard";
-    if (signature === "staff-break" || signature === "blade-break" || signature === "dodge") {
+    if (signature === "staff-break" || signature === "blade-break" || (signature === "dodge" && !uiGuard)) {
       this.signatureGuardUse[signatureIndex] = now;
       this.signatureGuardPress[signatureIndex] = guardStart;
       this.playSignatureGuardImpact(isP, signature);
@@ -4952,6 +5022,7 @@ export default class BattleScene extends Phaser.Scene {
 
     let isCritical = false;
     if (def) {
+      this.applyGokuGuardPose(isP, ranged ? "energy" : "melee");
       const isStoryMode = this.gameState.gameMode === "story";
       const defStat = (isStoryMode && isP) ? (this.gameState.storyState?.stats.defense || 0) : 0;
       // Base parry window: 220ms. In Story Mode, defense stat expands parry window (+10ms per point, up to 360ms)
@@ -4959,7 +5030,11 @@ export default class BattleScene extends Phaser.Scene {
       const defendStartTime = isP ? this.p1DefendStartTime : this.p2DefendStartTime;
       const rangedSignature = ranged && !isOnlineMode(this.gameState.gameMode) &&
         ["staff", "cross", "blade", "dodge", "absorb"].includes(this.getSignatureGuardStyle(isP));
-      const isParry = !rangedSignature && (this.time.now - defendStartTime) < parryWindow;
+      const guardAge = now - defendStartTime;
+      const isParry = uiGuard
+        ? ultraInstinctParry({ ranged, signatureDodge: signature === "dodge", age: guardAge,
+            window: parryWindow, used: this.signatureGuardPress[signatureIndex] === defendStartTime })
+        : !rangedSignature && guardAge < parryWindow;
 
       if (isParry) {
         // Successful parry completely resets defender's posture and consecutive block pressure
@@ -4970,41 +5045,14 @@ export default class BattleScene extends Phaser.Scene {
           this.p2GuardGauge = 0;
           this.p2ConsecutiveBlocks = 0;
         }
-        dmg = 0; // Negate all damage
-        this.createFloatingDamage(target.x, target.y + 20, 0, false, true);
-
-        const parryTextStr = isStoryMode ? "⚡ PARRY PERFEITO!" : "⚡ PARRY!";
-        const floatText = this.add.text(target.x, target.y - 40, parryTextStr, {
-          fontSize: "34px",
-          color: "#ffd700",
-          fontStyle: "bold",
-          stroke: "#003366",
-          strokeThickness: 7,
-          shadow: { color: "#00ffff", blur: 8, fill: true },
-        }).setOrigin(0.5).setDepth(150);
-
-        this.tweens.add({
-          targets: floatText,
-          y: target.y - 95,
-          scale: { from: 1.3, to: 1.0 },
-          alpha: { start: 1, end: 0 },
-          duration: 1100,
-          ease: "Back.easeOut",
-          onComplete: () => floatText.destroy(),
-        });
-
-        // Golden shockwave ring
-        const ring = this.add.circle(target.x, target.y + 40, 15, 0xffd700, 0)
-          .setStrokeStyle(6, 0x00ffff, 1)
-          .setDepth(25);
-        this.tweens.add({
-          targets: ring,
-          scale: 14,
-          alpha: { start: 1, end: 0 },
-          duration: 450,
-          ease: "Cubic.easeOut",
-          onComplete: () => ring.destroy(),
-        });
+        dmg = uiGuard ? ultraInstinctGuardDamage(baseDmg, true) : 0;
+        if (uiGuard) {
+          this.signatureGuardPress[signatureIndex] = defendStartTime;
+          if (ranged) this.signatureGuardUse[signatureIndex] = now;
+          this.animateUltraInstinctContact(isP, contact);
+        }
+        // The HUD is the only parry callout. Keep actual chip damage visible.
+        if (dmg > 0) this.createFloatingDamage(target.x, target.y + 20, dmg, false, false);
 
         this.createImpactEffect(target.x, target.y + 40, 0xffd700, "super");
 
@@ -5087,10 +5135,6 @@ export default class BattleScene extends Phaser.Scene {
               },
             });
           }
-
-          if (this.battleUI) {
-            this.battleUI.showLog("⚡ PARRY! Inimigo desestabilizado (+Ki & Bônus de Contra-Ataque!)");
-          }
         } else {
           // AI / P2 Parried
           this.p1ActionActive = false;
@@ -5114,7 +5158,9 @@ export default class BattleScene extends Phaser.Scene {
           }
         }
 
-        return; // Stop processing damage
+        this.battleUI?.showParry(isP);
+        if (uiGuard) this.applyBattleHpDamage(isP, dmg);
+        return; // Stop processing normal hit or block reactions
       } else {
         // Normal block without parry: posture damage accumulates from consecutive hits!
         const currentNow = this.time.now;
@@ -5157,7 +5203,9 @@ export default class BattleScene extends Phaser.Scene {
           this.modifyKi(isP, split.ki);
           this.playSignatureGuardImpact(isP, signature);
         } else {
-          dmg = Math.floor(baseDmg * (signature === "shield" ? 0.15 : 0.3));
+          dmg = uiGuard ? ultraInstinctGuardDamage(baseDmg, false)
+            : Math.floor(baseDmg * (signature === "shield" ? 0.15 : 0.3));
+          if (uiGuard) this.animateUltraInstinctContact(isP, contact);
           if (signature === "shield") this.playSignatureGuardImpact(isP, signature);
         }
       }
@@ -5166,12 +5214,20 @@ export default class BattleScene extends Phaser.Scene {
       const isGuardStrained = currentGuard >= 60;
 
       // Special reactions already drew their impact: avoid doubling the sparks.
-      if (signature !== "absorb" && signature !== "shield") this.createImpactEffect(
-        target.x,
-        target.y + 40,
-        isGuardStrained ? 0xff4400 : 0x3498db,
-        "block",
-      ); // Blue shield spark or red strained spark
+      if (signature !== "absorb" && signature !== "shield") {
+        const goku = (isP ? this.playerData : this.enemyData).key === "goku" &&
+          !isOnlineMode(this.gameState.gameMode);
+        const close = Math.abs(target.x - attacker.x) <= CLOSE_GUARD_RANGE;
+        const energy = goku && ranged;
+        const offset = energy ? 41 : goku && close ? 22 : 0;
+        const side = attacker.x >= target.x ? 1 : -1;
+        this.createImpactEffect(
+          target.x + side * offset,
+          target.y + (energy ? 45 : goku && close ? 54 : 40),
+          isGuardStrained ? 0xff4400 : energy ? 0x8cceff : 0x3498db,
+          "block",
+        );
+      }
       if (this.soundManager && signature !== "absorb" && signature !== "shield") {
         if (isGuardStrained) {
           this.soundManager.playMetalSparks();
@@ -5216,42 +5272,9 @@ export default class BattleScene extends Phaser.Scene {
           isCritical = true;
           this.triggerHitStop(140);
           if (this.soundManager) this.soundManager.playExplosion(true);
-          if (this.battleCamera) this.battleCamera.shake(360, 0.04);
-
-          const punishText = this.add.text(target.x, target.y - 45, "💥 PUNISH CARREGADO!", {
-            fontSize: "28px",
-            color: "#ff3300",
-            fontStyle: "bold",
-            stroke: "#000000",
-            strokeThickness: 6,
-            shadow: { color: "#ff8800", blur: 10, fill: true },
-          }).setOrigin(0.5).setDepth(150);
-          this.tweens.add({
-            targets: punishText,
-            y: target.y - 95,
-            scale: { from: 1.4, to: 1.0 },
-            alpha: { from: 1, to: 0 },
-            duration: 900,
-            ease: "Back.easeOut",
-            onComplete: () => punishText.destroy(),
-          });
         } else {
           dmg = Math.floor(dmg * 1.4);
           isCritical = true;
-          const vulnText = this.add.text(target.x, target.y - 30, "⚡ VULNERÁVEL!", {
-            fontSize: "22px",
-            color: "#ffd700",
-            fontStyle: "bold",
-            stroke: "#000000",
-            strokeThickness: 5,
-          }).setOrigin(0.5).setDepth(150);
-          this.tweens.add({
-            targets: vulnText,
-            y: target.y - 70,
-            alpha: { from: 1, to: 0 },
-            duration: 800,
-            onComplete: () => vulnText.destroy(),
-          });
         }
         this.clearDizzyStun(isP);
       } else {
@@ -5304,21 +5327,9 @@ export default class BattleScene extends Phaser.Scene {
     // Spawn floating damage number
     this.createFloatingDamage(target.x, target.y + 60, dmg, isCritical, def);
 
-    if (isP) {
-      this.playerHp = Math.max(0, this.playerHp - dmg);
-    } else {
-      this.enemyHp = Math.max(0, this.enemyHp - dmg);
-      if (this.gameState && this.gameState.gameMode !== "training") {
-        DailyChallenges.onDamageDealt(dmg);
-      }
-    }
+    this.applyBattleHpDamage(isP, dmg);
 
-    if (this.gameState.gameMode === "training") {
-      if (!isP) this.enemyHp = this.enemyData.maxHp;
-      if (isP) this.playerHp = this.playerData.maxHp;
-    }
-
-    if (victimFrozen || signature === "absorb" || signature === "shield") return;
+    if (victimFrozen || signature === "absorb" || signature === "shield" || (uiGuard && def)) return;
     if (reaction === "dio-roller" && !def && (isP ? this.playerHp : this.enemyHp) > 0) {
       this.playDioRollerKnockdown(isP, target, attacker);
       return;
@@ -5398,10 +5409,26 @@ export default class BattleScene extends Phaser.Scene {
     }
   }
 
+  private applyBattleHpDamage(isP: boolean, dmg: number) {
+    if (isP) {
+      this.playerHp = Math.max(0, this.playerHp - dmg);
+    } else {
+      this.enemyHp = Math.max(0, this.enemyHp - dmg);
+      if (this.gameState && this.gameState.gameMode !== "training") {
+        DailyChallenges.onDamageDealt(dmg);
+      }
+    }
+
+    if (this.gameState.gameMode === "training") {
+      if (!isP) this.enemyHp = this.enemyData.maxHp;
+      if (isP) this.playerHp = this.playerData.maxHp;
+    }
+  }
+
   /**
    * Quebra de Guarda (Guard Break):
    * Postura rompida por defender golpes consecutivos sem parry ou por tempo prolongado.
-   * Causa atordoamento com faíscas metálicas, estrelas dizzies e vulnerabilidade extrema a golpes carregados.
+   * O atordoamento é sinalizado apenas na barra de postura.
    */
   public triggerGuardBreak(isP: boolean) {
     if (this.isBattleOver || !this.scene.isActive()) return;
@@ -5433,91 +5460,14 @@ export default class BattleScene extends Phaser.Scene {
     }
     triggerVibration("critical");
 
-    // 3. Visual Effects: Metallic Sparks, Guard Break Banner, Dizzy Orbiting Stars
-    const effectY = target.y + 30;
-    if (this.effects) {
-      this.effects.createMetallicGuardBreakSparks(target.x, effectY);
-      this.effects.createGuardBreakBanner(target.x, target.y);
-
-      this.effects.createDizzyStars(target, 2400);
-    }
-
-    // 4. Camera Shake & DOM Screen Shake
-    if (this.battleCamera) {
-      this.battleCamera.shake(400, 0.04);
-    }
-    window.dispatchEvent(
-      new CustomEvent("shake-screen", {
-        detail: { intensity: "heavy", duration: 450 },
-      }),
-    );
-
-    // 5. Stagger & Dizzy Wobble Animation
-    target.setTint(0xffd54f);
+    // A normal hit pose gives the fighter a brief reaction without overlaying the arena.
     const hitAnim = this.getAnimKey(targetData.key, targetLevel, "hit");
-    try {
-      target.play(hitAnim, true);
-    } catch (e) {}
-
-    // Cancel existing stun tween if any
-    const existingTween = isP ? this.p1StunTween : this.p2StunTween;
-    if (existingTween) {
-      existingTween.stop();
-    }
-
-    const wobbleTween = this.tweens.add({
-      targets: target,
-      rotation: { from: -0.16, to: 0.16 },
-      duration: 160,
-      yoyo: true,
-      repeat: 7, // ~2.4s total duration
-      ease: "Sine.easeInOut",
-      onComplete: () => {
-        target.clearTint();
-        target.setRotation(0);
-        if (this.scene.isActive() && !this.isBattleOver) {
-          const idleAnim = this.getAnimKey(targetData.key, targetLevel, "idle");
-          try {
-            target.play(idleAnim, true);
-          } catch (e) {}
-        }
-      },
-    });
-
-    if (isP) this.p1StunTween = wobbleTween;
-    else this.p2StunTween = wobbleTween;
-
-    // 6. Battle Log Announcement
-    if (this.battleUI) {
-      const defenderName = isP ? "JOGADOR" : this.enemyData.name.toUpperCase();
-      this.battleUI.showLog(`💥 QUEBRA DE GUARDA: ${defenderName}! ALVO VULNERÁVEL A GOLPE CARREGADO!`);
-    }
+    if (this.anims.exists(hitAnim)) target.play(hitAnim, true);
   }
 
   public clearDizzyStun(isP: boolean) {
-    if (isP) {
-      this.p1StunnedUntil = 0;
-      if (this.p1StunTween) {
-        this.p1StunTween.stop();
-        this.p1StunTween = undefined;
-      }
-      if (this.player && this.player.active) {
-        this.player.clearTint();
-        this.player.setRotation(0);
-        if (this.effects) this.effects.clearDizzyStars(this.player);
-      }
-    } else {
-      this.p2StunnedUntil = 0;
-      if (this.p2StunTween) {
-        this.p2StunTween.stop();
-        this.p2StunTween = undefined;
-      }
-      if (this.enemy && this.enemy.active) {
-        this.enemy.clearTint();
-        this.enemy.setRotation(0);
-        if (this.effects) this.effects.clearDizzyStars(this.enemy);
-      }
-    }
+    if (isP) this.p1StunnedUntil = 0;
+    else this.p2StunnedUntil = 0;
   }
 
   public cleanupAndShowVictory(win: boolean) {

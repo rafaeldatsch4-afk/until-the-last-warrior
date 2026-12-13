@@ -1,0 +1,56 @@
+[
+  {
+    "name": "ssj-defesa-proxima",
+    "w": 38,
+    "h": 65,
+    "pos": [
+      77,
+      62
+    ]
+  },
+  {
+    "name": "ssj-defesa-distante",
+    "w": 40,
+    "h": 63,
+    "pos": [
+      76,
+      64
+    ]
+  },
+  {
+    "name": "ssj-ki-esforco",
+    "w": 41,
+    "h": 65,
+    "pos": [
+      77,
+      62
+    ]
+  },
+  {
+    "name": "ui-defesa-proxima",
+    "w": 38,
+    "h": 64,
+    "pos": [
+      78,
+      63
+    ]
+  },
+  {
+    "name": "ui-defesa-distante",
+    "w": 40,
+    "h": 64,
+    "pos": [
+      76,
+      63
+    ]
+  },
+  {
+    "name": "ui-ki-esforco",
+    "w": 40,
+    "h": 64,
+    "pos": [
+      77,
+      63
+    ]
+  }
+]

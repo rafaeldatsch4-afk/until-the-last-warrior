@@ -1,0 +1,988 @@
+{
+  "frames": {
+    "spirit-hold": {
+      "frame": {
+        "x": 4,
+        "y": 4,
+        "w": 144,
+        "h": 288
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 308,
+        "y": 220,
+        "w": 144,
+        "h": 288
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "spirit-lift": {
+      "frame": {
+        "x": 156,
+        "y": 4,
+        "w": 180,
+        "h": 276
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 296,
+        "y": 232,
+        "w": 180,
+        "h": 276
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "spirit-fire": {
+      "frame": {
+        "x": 344,
+        "y": 4,
+        "w": 228,
+        "h": 272
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 284,
+        "y": 236,
+        "w": 228,
+        "h": 272
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "idle": {
+      "frame": {
+        "x": 580,
+        "y": 4,
+        "w": 108,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 244,
+        "w": 108,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "breath": {
+      "frame": {
+        "x": 696,
+        "y": 4,
+        "w": 108,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 244,
+        "w": 108,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "dodge-entry": {
+      "frame": {
+        "x": 812,
+        "y": 4,
+        "w": 104,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 312,
+        "y": 244,
+        "w": 104,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "cast-fire": {
+      "frame": {
+        "x": 924,
+        "y": 4,
+        "w": 188,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 300,
+        "y": 244,
+        "w": 188,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "spirit-shift": {
+      "frame": {
+        "x": 1120,
+        "y": 4,
+        "w": 212,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 292,
+        "y": 244,
+        "w": 212,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "entry-2": {
+      "frame": {
+        "x": 1340,
+        "y": 4,
+        "w": 108,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 244,
+        "w": 108,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "entry-3": {
+      "frame": {
+        "x": 1456,
+        "y": 4,
+        "w": 108,
+        "h": 264
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 244,
+        "w": 108,
+        "h": 264
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "step-left": {
+      "frame": {
+        "x": 1572,
+        "y": 4,
+        "w": 124,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 248,
+        "w": 124,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "fall": {
+      "frame": {
+        "x": 1704,
+        "y": 4,
+        "w": 156,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 296,
+        "y": 216,
+        "w": 156,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "punch-recoil": {
+      "frame": {
+        "x": 4,
+        "y": 300,
+        "w": 184,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 324,
+        "y": 248,
+        "w": 184,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "punch": {
+      "frame": {
+        "x": 196,
+        "y": 300,
+        "w": 216,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 328,
+        "y": 248,
+        "w": 216,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "kick-prepare": {
+      "frame": {
+        "x": 420,
+        "y": 300,
+        "w": 132,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 324,
+        "y": 248,
+        "w": 132,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "entry-1": {
+      "frame": {
+        "x": 560,
+        "y": 300,
+        "w": 108,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 248,
+        "w": 108,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "punch-mid": {
+      "frame": {
+        "x": 676,
+        "y": 300,
+        "w": 188,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 328,
+        "y": 248,
+        "w": 188,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "punch-out": {
+      "frame": {
+        "x": 872,
+        "y": 300,
+        "w": 144,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 324,
+        "y": 248,
+        "w": 144,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "kick-out": {
+      "frame": {
+        "x": 1024,
+        "y": 300,
+        "w": 168,
+        "h": 260
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 304,
+        "y": 248,
+        "w": 168,
+        "h": 260
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "step-right": {
+      "frame": {
+        "x": 1200,
+        "y": 300,
+        "w": 120,
+        "h": 256
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 308,
+        "y": 252,
+        "w": 120,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "kick": {
+      "frame": {
+        "x": 1328,
+        "y": 300,
+        "w": 220,
+        "h": 256
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 260,
+        "y": 252,
+        "w": 220,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "guard": {
+      "frame": {
+        "x": 1556,
+        "y": 300,
+        "w": 152,
+        "h": 256
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 312,
+        "y": 252,
+        "w": 152,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "ranged": {
+      "frame": {
+        "x": 1716,
+        "y": 300,
+        "w": 160,
+        "h": 256
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 304,
+        "y": 252,
+        "w": 160,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "strain": {
+      "frame": {
+        "x": 1884,
+        "y": 300,
+        "w": 160,
+        "h": 256
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 308,
+        "y": 252,
+        "w": 160,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "hit": {
+      "frame": {
+        "x": 4,
+        "y": 568,
+        "w": 160,
+        "h": 252
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 292,
+        "y": 256,
+        "w": 160,
+        "h": 252
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "entry-0": {
+      "frame": {
+        "x": 172,
+        "y": 568,
+        "w": 108,
+        "h": 252
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 320,
+        "y": 256,
+        "w": 108,
+        "h": 252
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "dodge-exit": {
+      "frame": {
+        "x": 288,
+        "y": 568,
+        "w": 112,
+        "h": 248
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 316,
+        "y": 260,
+        "w": 112,
+        "h": 248
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "slip-in": {
+      "frame": {
+        "x": 408,
+        "y": 568,
+        "w": 136,
+        "h": 248
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 300,
+        "y": 260,
+        "w": 136,
+        "h": 248
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "slip-out": {
+      "frame": {
+        "x": 552,
+        "y": 568,
+        "w": 128,
+        "h": 244
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 308,
+        "y": 264,
+        "w": 128,
+        "h": 244
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "cast-recoil": {
+      "frame": {
+        "x": 688,
+        "y": 568,
+        "w": 172,
+        "h": 240
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 296,
+        "y": 268,
+        "w": 172,
+        "h": 240
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "cast-load": {
+      "frame": {
+        "x": 868,
+        "y": 568,
+        "w": 168,
+        "h": 236
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 300,
+        "y": 272,
+        "w": 168,
+        "h": 236
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "cast-shift": {
+      "frame": {
+        "x": 1044,
+        "y": 568,
+        "w": 172,
+        "h": 236
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 296,
+        "y": 272,
+        "w": 172,
+        "h": 236
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "spirit-recover": {
+      "frame": {
+        "x": 1224,
+        "y": 568,
+        "w": 184,
+        "h": 236
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 292,
+        "y": 272,
+        "w": 184,
+        "h": 236
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "dash": {
+      "frame": {
+        "x": 1416,
+        "y": 568,
+        "w": 228,
+        "h": 232
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 260,
+        "y": 276,
+        "w": 228,
+        "h": 232
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "jump": {
+      "frame": {
+        "x": 1652,
+        "y": 568,
+        "w": 124,
+        "h": 228
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 356,
+        "y": 224,
+        "w": 124,
+        "h": 228
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "dodge-slip": {
+      "frame": {
+        "x": 1784,
+        "y": 568,
+        "w": 156,
+        "h": 224
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 280,
+        "y": 284,
+        "w": 156,
+        "h": 224
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    },
+    "land": {
+      "frame": {
+        "x": 4,
+        "y": 828,
+        "w": 176,
+        "h": 220
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 296,
+        "y": 288,
+        "w": 176,
+        "h": 220
+      },
+      "sourceSize": {
+        "w": 768,
+        "h": 512
+      }
+    }
+  },
+  "variants": {
+    "idle-0": "idle",
+    "idle-1": "idle",
+    "idle-2": "breath",
+    "idle-3": "breath",
+    "idle-4": "breath",
+    "idle-5": "idle",
+    "defend-0": "idle",
+    "defend-1": "guard",
+    "defend-2": "guard",
+    "defend-3": "guard",
+    "ki-0": "idle",
+    "ki-1": "idle",
+    "ki-2": "strain",
+    "ki-3": "strain",
+    "ki-4": "strain",
+    "ki-5": "strain",
+    "launch-0": "idle",
+    "launch-1": "cast-load",
+    "launch-2": "cast-load",
+    "launch-3": "cast-shift",
+    "launch-4": "cast-shift",
+    "launch-5": "cast-fire",
+    "launch-6": "cast-recoil",
+    "launch-7": "cast-recoil",
+    "launch-8": "idle",
+    "stride-0": "idle",
+    "stride-1": "idle",
+    "stride-2": "idle",
+    "stride-3": "idle",
+    "stride-4": "idle",
+    "stride-5": "idle",
+    "stride-6": "idle",
+    "stride-7": "step-right",
+    "stride-8": "step-right",
+    "stride-9": "step-right",
+    "stride-10": "step-right",
+    "stride-11": "step-right",
+    "stride-12": "step-right",
+    "stride-13": "step-right",
+    "stride-14": "step-right",
+    "stride-15": "step-right",
+    "stride-16": "step-right",
+    "stride-17": "step-right",
+    "stride-18": "step-right",
+    "stride-19": "step-right",
+    "stride-20": "step-right",
+    "stride-21": "step-right",
+    "stride-22": "step-right",
+    "stride-23": "step-right",
+    "stride-24": "breath",
+    "stride-25": "breath",
+    "stride-26": "breath",
+    "stride-27": "breath",
+    "stride-28": "breath",
+    "stride-29": "breath",
+    "stride-30": "breath",
+    "stride-31": "step-left",
+    "stride-32": "step-left",
+    "stride-33": "step-left",
+    "stride-34": "step-left",
+    "stride-35": "step-left",
+    "stride-36": "step-left",
+    "stride-37": "step-left",
+    "stride-38": "step-left",
+    "stride-39": "step-left",
+    "stride-40": "step-left",
+    "stride-41": "step-left",
+    "stride-42": "step-left",
+    "stride-43": "step-left",
+    "stride-44": "step-left",
+    "stride-45": "step-left",
+    "stride-46": "step-left",
+    "stride-47": "step-left",
+    "restored-goku-guard": "idle",
+    "restored-goku-close": "guard",
+    "restored-goku-ranged": "ranged",
+    "restored-goku-strain": "strain",
+    "restored-goku-dodge-desvio": "dodge-slip",
+    "restored-goku-dodge-retorno": "dodge-exit",
+    "restored-goku-dodge-entrada": "dodge-entry",
+    "restored-goku-cast-dispara": "cast-fire",
+    "restored-goku-cast-carrega": "cast-load",
+    "restored-goku-cast-conduz": "cast-shift",
+    "restored-goku-cast-recolhe": "cast-recoil",
+    "restored-goku-salto": "jump",
+    "restored-goku-queda": "fall",
+    "restored-goku-pouso": "land",
+    "restored-goku-dano": "hit",
+    "restored-goku-dash": "dash",
+    "restored-goku-recoil": "punch-recoil",
+    "restored-goku-punch": "punch",
+    "restored-goku-kick-prepare": "kick-prepare",
+    "restored-goku-kick-impact": "kick",
+    "restored-goku-idle-ui": "idle",
+    "restored-goku-idle-ui-breath": "breath",
+    "restored-goku-walk-0": "idle",
+    "restored-goku-walk-1": "step-right",
+    "restored-goku-walk-2": "breath",
+    "restored-goku-walk-3": "step-left",
+    "goku-spirit-levanta": "spirit-lift",
+    "goku-spirit-carrega": "spirit-hold",
+    "goku-spirit-transfere": "spirit-shift",
+    "goku-spirit-solta": "spirit-fire",
+    "goku-spirit-recupera": "spirit-recover",
+    "ui-dodge-0": "dodge-entry",
+    "ui-dodge-1": "dodge-slip",
+    "ui-dodge-2": "dodge-exit",
+    "defend-ranged": "ranged",
+    "ki-recovery": "idle",
+    "transform-0": "idle",
+    "transform-1": "idle",
+    "transform-2": "strain",
+    "transform-3": "strain",
+    "transform-4": "strain",
+    "goku-jump-0": "land",
+    "goku-jump-1": "jump",
+    "goku-jump-2": "jump",
+    "goku-jump-3": "fall",
+    "goku-fall-0": "jump",
+    "goku-fall-1": "fall",
+    "goku-fall-2": "fall",
+    "goku-land-0": "land",
+    "goku-land-1": "idle",
+    "goku-land-2": "idle",
+    "goku-dash-0": "idle",
+    "goku-dash-1": "dash",
+    "goku-dash-2": "dash",
+    "goku-dash-3": "idle",
+    "goku-hit-0": "hit",
+    "goku-hit-1": "hit",
+    "goku-hit-2": "idle",
+    "goku-punch-0": "idle",
+    "goku-punch-1": "punch-recoil",
+    "goku-punch-2": "punch-mid",
+    "goku-punch-3": "punch",
+    "goku-punch-4": "punch-out",
+    "goku-punch-5": "idle",
+    "goku-kick-0": "idle",
+    "goku-kick-1": "kick-prepare",
+    "goku-kick-2": "kick-prepare",
+    "goku-kick-3": "kick",
+    "goku-kick-4": "kick-out",
+    "goku-kick-5": "idle",
+    "combo-1-1": "punch-recoil",
+    "combo-1-2": "punch-mid",
+    "combo-1-3": "punch",
+    "combo-1-4": "punch-out",
+    "combo-1-5": "idle",
+    "combo-2-1": "kick-prepare",
+    "combo-2-2": "kick-prepare",
+    "combo-2-3": "kick",
+    "combo-2-4": "kick-out",
+    "combo-2-5": "idle",
+    "combo-3-1": "idle",
+    "combo-3-2": "punch-mid",
+    "combo-3-3": "punch",
+    "combo-3-4": "punch-out",
+    "combo-3-5": "idle",
+    "spirit-0": "spirit-lift",
+    "spirit-1": "spirit-hold",
+    "spirit-2": "spirit-hold",
+    "spirit-3": "spirit-shift",
+    "spirit-4": "spirit-fire",
+    "spirit-5": "spirit-recover",
+    "classic-0": "idle",
+    "classic-1": "breath",
+    "classic-2": "idle",
+    "classic-3": "breath",
+    "classic-4": "step-right",
+    "classic-5": "idle",
+    "classic-6": "step-left",
+    "classic-7": "breath",
+    "classic-8": "punch",
+    "classic-9": "kick",
+    "classic-10": "guard",
+    "classic-11": "cast-fire",
+    "classic-12": "spirit-lift",
+    "classic-13": "dash",
+    "classic-14": "dash",
+    "classic-15": "idle",
+    "hd-slip-in": "slip-in",
+    "hd-slip-out": "slip-out",
+    "hd-entry-0": "entry-0",
+    "hd-entry-1": "entry-1",
+    "hd-entry-2": "entry-2",
+    "hd-entry-3": "entry-3",
+    "walk-0": "idle",
+    "walk-1": "idle",
+    "walk-2": "idle",
+    "walk-3": "idle",
+    "walk-4": "idle",
+    "walk-5": "idle",
+    "punch-0": "punch-recoil",
+    "punch-1": "punch-recoil",
+    "punch-2": "punch-recoil",
+    "punch-3": "punch-recoil",
+    "punch-4": "punch-recoil",
+    "punch-5": "punch-recoil",
+    "kick-0": "kick-prepare",
+    "kick-1": "kick-prepare",
+    "kick-2": "kick-prepare",
+    "kick-3": "kick-prepare",
+    "kick-4": "kick-prepare",
+    "kick-5": "kick-prepare",
+    "charge-0": "strain",
+    "charge-1": "strain",
+    "charge-2": "strain",
+    "charge-3": "strain",
+    "charge-4": "strain",
+    "charge-5": "strain",
+    "special-0": "cast-load",
+    "special-1": "cast-load",
+    "special-2": "cast-load",
+    "special-3": "cast-load",
+    "special-4": "cast-load",
+    "special-5": "cast-load",
+    "genki-0": "spirit-hold",
+    "genki-1": "spirit-hold",
+    "genki-2": "spirit-hold",
+    "genki-3": "spirit-hold",
+    "genki-4": "spirit-hold",
+    "genki-5": "spirit-hold",
+    "walk-6": "idle",
+    "walk-7": "idle",
+    "walk-8": "idle",
+    "walk-9": "idle",
+    "walk-10": "idle",
+    "walk-11": "idle",
+    "walk-12": "idle",
+    "walk-13": "idle",
+    "walk-14": "idle",
+    "walk-15": "idle",
+    "walk-16": "idle",
+    "walk-17": "idle"
+  },
+  "meta": {
+    "image": "atlas.png",
+    "size": {
+      "w": 2048,
+      "h": 1052
+    },
+    "scale": "1"
+  }
+}

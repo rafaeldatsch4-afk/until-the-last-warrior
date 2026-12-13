@@ -7,6 +7,8 @@ import addCell from './combo-art/cell.mjs';
 import addLeonardo from './combo-art/leonardo.mjs';
 import addGear from './combo-art/gear.mjs';
 import addPowerLaunch from './combo-art/power-launch.mjs';
+import restoreGokuArt from './combo-art/goku-recovered.mjs';
+import addGokuCorrections from './combo-art/goku-corrections.mjs';
 import { rebuildAlternatingGait } from '../game/sprites/AlternatingGait.ts';
 import { kiChargeProfile } from '../game/sprites/KiChargeProfiles.ts';
 import { createAtlasWalkCycle, advanceWalkCycle, measureFootContact } from '../game/sprites/WalkCycle.ts';
@@ -220,6 +222,8 @@ for (const file of files) {
   const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
   atlas.contactGait = locomotion.cycle;
   for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
+  const restoredAliases = await restoreGokuArt(comboContext);
+  const correctionAliases = await addGokuCorrections(comboContext);
   // Shelf pack new trimmed drawings below the existing PNG.
   const width = Math.max(info.width, fighter === "itachi_ssj" ? 1280 : 1024);
   let x = 0, y = info.height + 1, rowHeight = 0;
@@ -229,6 +233,7 @@ for (const file of files) {
     atlas.frames[p.key] = { frame: { x:p.x, y:p.y, w:p.w, h:p.h }, rotated:false,
       trimmed:true, spriteSourceSize:{x:p.x0,y:p.y0,w:p.w,h:p.h}, sourceSize:{w:W,h:H} };
   }
+  for (const [alias, frame] of [...restoredAliases, ...correctionAliases]) atlas.frames[alias] = atlas.frames[frame];
   const height = y + rowHeight;
   const output = Buffer.alloc(width * height * 4);
   for (let row = 0; row < info.height; row++) original.copy(output, row * width * 4, row * info.width * 4, (row + 1) * info.width * 4);
