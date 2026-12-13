@@ -20,6 +20,7 @@ MOBILE_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
 FIND_TEXT = """([key, label, match]) => {
   const scene = window.gameInstance?.scene.keys[key];
   if (!scene?.scene.isActive()) return null;
+  if ((key === "StoryHubScene" || scene.storySelection) && scene.cameras.main.fadeEffect.isRunning) return null;
   const all = [];
   const walk = (items) => items.forEach(item => {
     if (!item.visible || item.alpha < 0.99) return;
@@ -38,12 +39,29 @@ FIND_TEXT = """([key, label, match]) => {
 
 
 def active(page, name):
-    page.wait_for_function("name => window.gameInstance?.scene.isActive(name)", arg=name, timeout=90000)
+    try:
+        page.wait_for_function("name => window.gameInstance?.scene.isActive(name)", arg=name,
+                               timeout=90000 if name == "MenuScene" else 20000)
+    except Exception:
+        print("Cena esperada:", name, "ativas:", page.evaluate(
+            "window.gameInstance?.scene.getScenes(true).map(s => [s.sys.settings.key, s.storySelection])"), flush=True)
+        raise
 
 
 def tap_label(page, mobile, scene, label, match="exact"):
     x, y = page.wait_for_function(FIND_TEXT, arg=[scene, label, match], timeout=15000).json_value()
-    (page.touchscreen.tap if mobile else page.mouse.click)(x, y)
+    if mobile:
+        page.touchscreen.tap(x, y)
+    else:
+        page.mouse.click(x, y, delay=35)
+
+
+def pick_story_fighter(page, mobile, name):
+    tap_label(page, mobile, "CharacterSelectScene", name)
+    page.wait_for_function("""name => {
+      const s = gameInstance.scene.keys.CharacterSelectScene;
+      return s.state.characters.find(c => c.name === name)?.id === s.storyCandidate;
+    }""", arg=name, timeout=5000)
 
 
 def keyboard_focus(page, scene):
@@ -249,7 +267,7 @@ with sync_playwright() as pw:
             before = stored(page)
             if not legacy:
                 verify_all_pages(page, mobile, viewport)
-            tap_label(page, mobile, "CharacterSelectScene", other)
+            pick_story_fighter(page, mobile, other)
             if mobile:
                 tap_label(page, mobile, "CharacterSelectScene", "story-back")
             else:
@@ -264,7 +282,7 @@ with sync_playwright() as pw:
                 assert keyboard_focus(page, "CharacterSelectScene") == "focus-story-fighter-0"
                 page.keyboard.press("Enter")
             else:
-                tap_label(page, mobile, "CharacterSelectScene", fighter)
+                pick_story_fighter(page, mobile, fighter)
             touch_layout(page, "CharacterSelectScene", viewport)
             page.wait_for_timeout(350)
             page.screenshot(path=OUT / f"{evidence}-escolha.png")
@@ -324,13 +342,13 @@ with sync_playwright() as pw:
                 assert previous["stats"]["attack"] == attack + 1 and previous["statPoints"] == points - 1
                 assert stored(page)["storyState"]["customCharacter"] == LEGACY_FIGHTER
             tap_label(page, mobile, "StoryHubScene", "TROCAR LUTADOR")
-            tap_label(page, mobile, "CharacterSelectScene", other)
-            tap_label(page, mobile, "CharacterSelectScene", "← VOLTAR")
+            pick_story_fighter(page, mobile, other)
+            tap_label(page, mobile, "CharacterSelectScene", "story-back")
             active(page, "StoryHubScene")
             assert campaign(page) == previous
             tap_label(page, mobile, "StoryHubScene", "TROCAR LUTADOR")
-            tap_label(page, mobile, "CharacterSelectScene", other)
-            tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
+            pick_story_fighter(page, mobile, other)
+            tap_label(page, mobile, "CharacterSelectScene", "story-confirm")
             active(page, "StoryHubScene")
             following = campaign(page)
             assert following["fighterId"] != previous["fighterId"]
