@@ -46,6 +46,79 @@ def tap_label(page, mobile, scene, label, match="exact"):
     (page.touchscreen.tap if mobile else page.mouse.click)(x, y)
 
 
+def keyboard_focus(page, scene):
+    return page.evaluate("""name => {
+      const s = gameInstance.scene.keys[name];
+      return s.children.list.flatMap(o => o.list ?? []).find(o => o.name.startsWith('focus-story-'))?.name;
+    }""", scene)
+
+
+def touch_layout(page, scene, viewport):
+    boxes = page.evaluate("""key => {
+      const s = gameInstance.scene.keys[key], c = gameInstance.canvas.getBoundingClientRect();
+      const w = c.width / s.cameras.main.width, h = c.height / s.cameras.main.height;
+      const found = {};
+      function scan(items) {
+        for (const obj of items) {
+          if (obj.name.startsWith('story-') && obj.input?.enabled) {
+            const b = obj.getBounds();
+            found[obj.name] = [c.x + b.x*w, c.y + b.y*h, b.width*w, b.height*h];
+          }
+          if (obj.list) scan(obj.list);
+        }
+      }
+      scan(s.children.list);
+      return found;
+    }""", scene)
+    measured = list(boxes.items())
+    assert measured, scene
+    for index, (name, (x, y, w, h)) in enumerate(measured):
+        assert w >= 43.95 and h >= 43.95, (viewport, name, w, h)
+        assert x >= -0.1 and y >= -0.1 and x+w <= viewport["width"]+0.1 and y+h <= viewport["height"]+0.1, (name, x, y, w, h)
+        for other, (bx, by, bw, bh) in measured[index+1:]:
+            assert min(x+w, bx+bw) <= max(x, bx)+0.1 or min(y+h, by+bh) <= max(y, by)+0.1, (name, other)
+    return boxes
+
+
+def trail(page, stage):
+    labels = page.evaluate("""() => gameInstance.scene.keys.StoryHubScene.board.root.list
+      .filter(o => typeof o.text === 'string').map(o => o.text)""")
+    first = max(1, stage - 2)
+    for number in range(first, first+5):
+        assert ("✓ " if number < stage else "▸ " if number == stage else "× ") + str(number) in labels, labels
+    assert {"Atual", "Bloqueada"}.issubset(labels)
+    if stage > 1:
+        assert "Concluída" in labels
+
+
+def verify_all_pages(page, mobile, viewport):
+    expected = page.evaluate("window.UTLW.state.characters.filter(c => c.unlocked).map(c => 'story-fighter-' + c.id)")
+    pages = (len(expected) + 7) // 8
+
+    def available(index):
+        page.wait_for_function(FIND_TEXT, arg=["CharacterSelectScene", f"{index} / {pages}", "exact"])
+        return touch_layout(page, "CharacterSelectScene", viewport)
+
+    def visible(controls):
+        return {name for name in controls if name.startswith("story-fighter-")}
+
+    controls = available(1)
+    seen = visible(controls)
+    for index in range(2, pages + 1):
+        assert "story-page-next" in controls, controls
+        tap_label(page, mobile, "CharacterSelectScene", "story-page-next")
+        controls = available(index)
+        fighters = visible(controls)
+        assert fighters and fighters.isdisjoint(seen), (fighters, seen)
+        seen.update(fighters)
+    assert seen == set(expected) and "story-page-next" not in controls, (seen, expected)
+    for index in range(pages - 1, 0, -1):
+        assert "story-page-back" in controls
+        tap_label(page, mobile, "CharacterSelectScene", "story-page-back")
+        controls = available(index)
+    assert "story-page-back" not in controls
+
+
 def stored(page):
     return page.evaluate("JSON.parse(localStorage.getItem('utlw_save_v1'))")
 
@@ -82,7 +155,7 @@ def cast(page, mobile, action, key):
 
 
 def complete_bout(page, mobile, fighter, initial_stage, evidence):
-    tap_label(page, mobile, "StoryHubScene", "ENTRAR NA BATALHA" if initial_stage != 5 else "DESAFIAR CHEFE", "contains")
+    tap_label(page, mobile, "StoryHubScene", "story-fight")
     active(page, "BattleScene")
     info = page.evaluate("""() => {
       const b = gameInstance.scene.keys.BattleScene;
@@ -142,9 +215,10 @@ def complete_bout(page, mobile, fighter, initial_stage, evidence):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL", "chrome"),
                                  executable_path=os.getenv("CHROME_PATH"), args=["--disable-webgl"])
-    for mobile in (False, True):
-        kind = "mobile" if mobile else "desktop"
-        viewport = {"width": 844, "height": 390} if mobile else {"width": 1363, "height": 936}
+    for width, height in ((1363, 936), (640, 360), (844, 390)):
+        mobile = width < 1000
+        kind = f"{width}x{height}"
+        viewport = {"width": width, "height": height}
         for legacy in (False, True):
             fighter = "Leonardo" if legacy else "Goku"
             other = "Goku" if legacy else "Vegeta"
@@ -173,18 +247,54 @@ with sync_playwright() as pw:
             if not legacy:
                 assert page.evaluate(FIND_TEXT, ["CharacterSelectScene", "Leonardo", "exact"]) is None
             before = stored(page)
+            if not legacy:
+                verify_all_pages(page, mobile, viewport)
             tap_label(page, mobile, "CharacterSelectScene", other)
-            tap_label(page, mobile, "CharacterSelectScene", "← VOLTAR")
+            if mobile:
+                tap_label(page, mobile, "CharacterSelectScene", "story-back")
+            else:
+                page.keyboard.press("Escape")
             active(page, "ModeSelectScene")
             assert stored(page) == before
             tap_label(page, mobile, "ModeSelectScene", "HISTÓRIA")
             active(page, "CharacterSelectScene")
-            tap_label(page, mobile, "CharacterSelectScene", fighter)
+            if not mobile and not legacy:
+                page.keyboard.press("Tab")
+                page.keyboard.press("Tab")
+                assert keyboard_focus(page, "CharacterSelectScene") == "focus-story-fighter-0"
+                page.keyboard.press("Enter")
+            else:
+                tap_label(page, mobile, "CharacterSelectScene", fighter)
+            touch_layout(page, "CharacterSelectScene", viewport)
             page.wait_for_timeout(350)
             page.screenshot(path=OUT / f"{evidence}-escolha.png")
-            tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
+            if not mobile and not legacy:
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Shift+Tab")
+                assert keyboard_focus(page, "CharacterSelectScene") == "focus-story-confirm"
+                page.keyboard.press("Enter")
+            else:
+                tap_label(page, mobile, "CharacterSelectScene", "story-confirm")
             active(page, "StoryHubScene")
-            assert page.evaluate("""fighter => gameInstance.scene.keys.StoryHubScene.children
+            trail(page, 5 if legacy else 1)
+            layout = touch_layout(page, "StoryHubScene", viewport)
+            assert page.evaluate("""name => {
+              const items = gameInstance.scene.keys.StoryHubScene.board.root.list;
+              return items.find(o => o.text === name).getBounds().bottom
+                <= items.find(o => o.name === 'story-change').getBounds().top;
+            }""", fighter.upper())
+            print(kind, fighter, "alvos principais CSS:",
+                  {i: [round(layout[i][2], 1), round(layout[i][3], 1)] for i in ("story-back", "story-change", "story-fight")}, flush=True)
+            tap_label(page, mobile, "StoryHubScene", "story-options")
+            page.wait_for_function(FIND_TEXT, arg=["StoryHubScene", "story-close-options", "exact"])
+            touch_layout(page, "StoryHubScene", viewport)
+            if mobile:
+                tap_label(page, mobile, "StoryHubScene", "story-close-options")
+            else:
+                page.keyboard.press("Escape")
+            page.wait_for_function(FIND_TEXT, arg=["StoryHubScene", "story-fight", "exact"])
+            assert stored(page)["storyState"]["fighterId"] == (6 if legacy else 0)
+            assert page.evaluate("""fighter => gameInstance.scene.keys.StoryHubScene.board.root
               .getByName('story-fighter')?.anims.currentAnim?.key === fighter.toLowerCase() + '_idle'""", fighter)
             first = stored(page)
             assert first["p1CharacterId"] == seed["p1CharacterId"]
@@ -204,6 +314,15 @@ with sync_playwright() as pw:
             active(page, "StoryHubScene")
             previous = campaign(page)
             assert previous["stage"] == stage + 1 and previous["fighterId"] == info[1]
+            trail(page, stage+1)
+            if legacy:
+                attack = previous["stats"]["attack"]
+                points = previous["statPoints"]
+                tap_label(page, mobile, "StoryHubScene", "story-stat-attack")
+                page.wait_for_function("x => window.UTLW.state.storyState.stats.attack === x", arg=attack + 1)
+                previous = campaign(page)
+                assert previous["stats"]["attack"] == attack + 1 and previous["statPoints"] == points - 1
+                assert stored(page)["storyState"]["customCharacter"] == LEGACY_FIGHTER
             tap_label(page, mobile, "StoryHubScene", "TROCAR LUTADOR")
             tap_label(page, mobile, "CharacterSelectScene", other)
             tap_label(page, mobile, "CharacterSelectScene", "← VOLTAR")
@@ -220,7 +339,15 @@ with sync_playwright() as pw:
             page.wait_for_function(FIND_TEXT, arg=["StoryHubScene", other.upper(), "exact"])
             page.wait_for_timeout(350)
             page.screenshot(path=OUT / f"{evidence}-retomada.png")
-            if not legacy:
+            if legacy:
+                tap_label(page, mobile, "StoryHubScene", "story-fight")
+                active(page, "BattleScene")
+                actual = page.evaluate("""() => {
+                  const b = gameInstance.scene.keys.BattleScene;
+                  return [b.playerData.id, b.gameState.storyState.stage, b.gameState.gameMode];
+                }""")
+                assert actual == [following["fighterId"], stage + 1, "story"], actual
+            else:
                 for menu, mode in (("TREINAMENTO", "training"), ("1 VS 1 (CPU)", "single")):
                     if mode == "training":
                         tap_label(page, mobile, "StoryHubScene", "← VOLTAR")

@@ -1,615 +1,223 @@
 import Phaser from "phaser";
 import { transitionTo } from "../utils/sceneTransition";
 import { syncCloudSaveImmediate } from "../systems/CloudSave";
-import type { GameState } from "../types";
-import { createStoryProgress, findStoryFighter } from "../systems/StoryCampaign";
-import { ResponsiveUtils } from "../utils/ResponsiveUtils";
-import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import type { CharacterData, GameState } from "../types";
+import { createStoryProgress, findStoryFighter, getStoryOpponent, type StoryState } from "../systems/StoryCampaign";
 import { StoryStatsMath } from "../systems/StoryStatsMath";
+import { StoryBoard, STORY_INK, STORY_MUTED } from "../ui/StoryBoard";
+
+const ATTRIBUTES = [
+  ["attack", "Ataque"], ["defense", "Defesa"], ["ki", "Ki"],
+  ["speed", "Velocidade"], ["health", "Vitalidade"],
+] as const;
 
 export default class StoryHubScene extends Phaser.Scene {
   private gameState!: GameState;
-  
+  private board!: StoryBoard;
+  private optionsOpen = false;
+  private leaving = false;
+
   constructor() {
     super("StoryHubScene");
   }
 
   create() {
-    // Rebuild against the new visible area after rotation or a window resize.
-    let resizeTimer: Phaser.Time.TimerEvent | undefined;
-    const onResize = () => {
-      resizeTimer?.remove();
-      resizeTimer = this.time.delayedCall(120, () => this.scene.restart());
-    };
-    this.scale.on(Phaser.Scale.Events.RESIZE, onResize);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.scale.off(Phaser.Scale.Events.RESIZE, onResize);
-      resizeTimer?.remove();
-    });
-    this.events.off('update-stat-buttons');
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN,()=>this.events.off('update-stat-buttons'));
-    this.cameras.main.fadeIn(300, 0, 0, 0);
+    this.cameras.main.fadeIn(210, 0, 0, 0);
     this.gameState = this.registry.get("gameState");
-    const storyState = this.gameState.storyState;
-    const char = findStoryFighter(this.gameState.characters, storyState?.fighterId);
-    if (!storyState || !char) {
+    const story = this.gameState.storyState;
+    const fighter = findStoryFighter(this.gameState.characters, story?.fighterId);
+    if (!story || !fighter) {
       transitionTo(this, "CharacterSelectScene", { storySelection: "mode" });
       return;
     }
+    this.leaving = false;
+    this.optionsOpen = false;
+    this.board = new StoryBoard(this, () => this.render(story, fighter), () => this.back());
+    this.board.redraw();
+  }
 
-    // Bg
-    const bg = this.add.graphics();
-    bg.fillGradientStyle(0x0a0515, 0x000000, 0x1f0f38, 0x050510, 1);
-    bg.fillRect(0, 0, 960, 540);
+  private playSelect() {
+    if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
+  }
 
-    // Grid pattern for retro feel
-    const grid = this.add.graphics();
-    grid.lineStyle(1, 0x3498db, 0.1);
-    for (let x = 0; x < 960; x += 40) grid.moveTo(x, 0).lineTo(x, 540);
-    for (let y = 0; y < 540; y += 40) grid.moveTo(0, y).lineTo(960, y);
-    grid.strokePath();
+  private leave(action: () => void) {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.playSelect();
+    action();
+  }
 
-    this.add
-      .image(480, 270, "arena")
-      .setAlpha(0.15)
-      .setBlendMode(Phaser.BlendModes.SCREEN);
+  private chooseFighter() {
+    this.leave(() => transitionTo(this, "CharacterSelectScene", { storySelection: "hub" }));
+  }
 
-    const bounds = ResponsiveUtils.getSafeBounds(this);
-    const headerY = Math.max(26, bounds.top + 18);
-
-    // --- Header ---
-    this.add.text(480, headerY - 2, "MODO HISTÓRIA", {
-      fontSize: "20px",
-      color: "#f1c40f",
-      fontStyle: "900",
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-      stroke: "#000000",
-      strokeThickness: 4,
-      shadow: { color: "#e67e22", blur: 8, fill: true },
-    }).setOrigin(0.5);
-
-    if (storyState) {
-      const stageInfo = StoryStatsMath.getStageInfo(storyState.stage);
-      const bossBadge = stageInfo.isBoss ? "👑 CHEFE • " : "";
-      this.add.text(480, headerY + 14, `LUTA ${storyState.stage} • ${bossBadge}CAPÍTULO ${stageInfo.chapterNumber}: ${stageInfo.chapterTitle.toUpperCase()}`, {
-        fontSize: "11px",
-        color: stageInfo.isBoss ? "#fbbf24" : "#94a3b8",
-        fontStyle: "bold",
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-      }).setOrigin(0.5);
+  private back() {
+    if (this.optionsOpen) {
+      this.optionsOpen = false;
+      this.board.focusOn("story-options");
+      this.board.redraw();
+      return;
     }
-
-    // Back Button (Top Left)
-    const backBtnX = Math.max(68, bounds.left + 54);
-    const exitToModes = () => {
+    this.leave(() => {
       syncCloudSaveImmediate();
       transitionTo(this, "ModeSelectScene");
-    };
-    this.createHeaderBtn(backBtnX, headerY, 104, 32, "← VOLTAR", 0x1e293b, 0x64748b, exitToModes);
-    this.input.keyboard?.on("keydown-ESC", exitToModes);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.keyboard?.off("keydown-ESC", exitToModes));
-    
-    // Config Button (Top Right)
-    const configBtnX = Math.min(892, bounds.right - 54);
-    this.createHeaderBtn(configBtnX, headerY, 104, 32, "⚙ OPÇÕES", 0x1e293b, 0x64748b, () => {
-      this.showConfigMenu();
     });
+  }
 
-    // Layout Dimensions for Mobile/Desktop Harmony
-    const contentTopY = headerY + 26;
-    const btnHeight = 40;
-    const battleBtnY = Math.min(bounds.bottom - btnHeight / 2 - 8, 484);
-    const maxPanelBottom = battleBtnY - btnHeight / 2 - 10;
-    const panelY = contentTopY;
-    const panelHeight = Math.min(345, maxPanelBottom - panelY);
-
-    const availableW = Math.min(900, bounds.width - 16);
-    const leftPanelW = Math.min(380, Math.floor(availableW * 0.44));
-    const rightPanelW = Math.min(488, Math.floor(availableW * 0.53));
-    const gap = 16;
-    const totalW = leftPanelW + rightPanelW + gap;
-    const leftPanelX = Math.floor(bounds.centerX - totalW / 2);
-    const rightPanelX = leftPanelX + leftPanelW + gap;
-
-    // LEFT PANEL (Character & Level)
-    const leftPanel = this.add.graphics();
-    leftPanel.fillStyle(0x0f172a, 0.85);
-    leftPanel.fillRoundedRect(leftPanelX, panelY, leftPanelW, panelHeight, 10);
-    leftPanel.lineStyle(1.5, 0x38bdf8, 0.7);
-    leftPanel.strokeRoundedRect(leftPanelX, panelY, leftPanelW, panelHeight, 10);
-
-    const charCenterX = leftPanelX + leftPanelW / 2;
-
-    // Character Name Badge
-    this.add.text(charCenterX, panelY + 18, char.name.toUpperCase(), {
-      fontSize: "16px",
-      color: "#38bdf8",
-      fontStyle: "900",
-      stroke: "#000",
-      strokeThickness: 3,
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(0.5);
-
-    // Character Pedestal Frame & Shadow
-    const pedestalY = panelY + 138;
-    const shadow = this.add.graphics();
-    // Frame background behind character
-    shadow.fillStyle(0x020617, 0.6);
-    shadow.fillRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
-    shadow.lineStyle(1, 0x1e293b, 0.8);
-    shadow.strokeRoundedRect(charCenterX - 52, panelY + 34, 104, 114, 8);
-
-    // Pedestal ellipse
-    shadow.fillStyle(0x000000, 0.5);
-    shadow.fillEllipse(charCenterX, pedestalY + 2, 50, 10);
-
-    const idle = this.anims.get(char.key + "_idle");
-    if (this.textures.exists(char.key)) {
-      const sprite = this.add.sprite(charCenterX, pedestalY, char.key, "0").setName("story-fighter").setOrigin(0.5, 0.92);
-      if (idle) sprite.play(idle.key);
-      const art = arenaFighterEnvelope(sprite);
-      const scale = Math.min(3.4, 88 / Math.max(1, art.right - art.left), 86 / Math.max(1, art.bottom - art.top));
-      sprite.setScale(scale).setPosition(
-        charCenterX + (charCenterX - (art.left + art.right) / 2) * scale,
-        pedestalY + (pedestalY - art.bottom) * scale,
-      );
-    } else {
-      this.add.text(charCenterX, panelY + 90, "IMAGEM\nINDISPONÍVEL", {
-        color: "#fff", fontSize: "12px", align: "center",
-      }).setOrigin(0.5);
+  private render(story: StoryState, fighter: CharacterData) {
+    const board = this.board;
+    const { x, y, w, h, target } = board.size();
+    const stage = story.stage || 1;
+    const current = StoryStatsMath.getStageInfo(stage);
+    board.backdrop(current.arenaKey);
+    if (this.optionsOpen) {
+      this.renderOptions();
+      return;
     }
 
-    // Fighter selection shortcut (Compact, right below character frame)
-    const changeFighterBtnY = panelY + 168;
-    const changeFighterContainer = this.add.container(charCenterX, changeFighterBtnY);
-    const changeFighterBg = this.add.graphics();
-    const drawChangeFighter = (isHover: boolean) => {
-      changeFighterBg.clear();
-      changeFighterBg.fillStyle(isHover ? 0x0284c7 : 0x1e293b, 0.95);
-      changeFighterBg.fillRoundedRect(-75, -11, 150, 22, 5);
-      changeFighterBg.lineStyle(1, isHover ? 0x38bdf8 : 0x475569, 0.9);
-      changeFighterBg.strokeRoundedRect(-75, -11, 150, 22, 5);
-    };
-    drawChangeFighter(false);
-
-    const changeFighterTxt = this.add.text(0, 0, "TROCAR LUTADOR", {
-      fontSize: "10.5px",
-      color: "#94a3b8",
-      fontStyle: "bold",
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-    }).setOrigin(0.5);
-
-    const changeFighterHit = this.add.rectangle(0, 0, 150, 24, 0, 0).setInteractive({ useHandCursor: true });
-    changeFighterContainer.add([changeFighterBg, changeFighterTxt, changeFighterHit]);
-
-    changeFighterHit.on("pointerover", () => {
-      drawChangeFighter(true);
-      changeFighterTxt.setColor("#ffffff");
+    board.action({ x, y, w: 132, h: target }, "story-back", "← VOLTAR", () => this.back());
+    board.text(x + w / 2, y + target / 2, "MODO HISTÓRIA", 29, {
+      align: 0.5, tracking: 1.8, max: w - 300,
     });
-    changeFighterHit.on("pointerout", () => {
-      drawChangeFighter(false);
-      changeFighterTxt.setColor("#94a3b8");
+    board.action({ x: x + w - 132, y, w: 132, h: target }, "story-options", "OPÇÕES", () => {
+      this.playSelect();
+      this.optionsOpen = true;
+      board.focusOn("story-close-options");
+      board.redraw();
     });
-    changeFighterHit.on("pointerdown", () => {
-      if (this.sound && this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-      transitionTo(this, "CharacterSelectScene", { storySelection: "hub" });
+    board.line(x, y + target + 5, w, 0xe49a63, 0.55);
+
+    const top = y + target + 15;
+    const bottom = y + h;
+    const leftW = Math.round(w * 0.57);
+    const rightX = x + leftW + 12;
+    const rightW = w - leftW - 12;
+    const trailH = 84;
+    const trailY = bottom - target - trailH - 10;
+    const stageH = trailY - top - 10;
+    const inset = 20;
+
+    board.card({ x, y: top, w: leftW, h: stageH }, 0x201c30, 0xbd7c55, 0.84);
+    board.line(x + inset, top + 22, 25, 0xffb96e, 1, 3);
+    board.text(x + inset + 34, top + 23, "CAPÍTULO " + current.chapterNumber, 15, {
+      color: STORY_INK, tracking: 2, max: leftW - 74,
+    });
+    const opponent = getStoryOpponent(this.gameState.characters, stage);
+    board.fighter(opponent.key, x + leftW * 0.81, top + stageH - 22, leftW * 0.30, stageH * 0.73)
+      ?.setAlpha(0.28);
+    board.text(x + inset, top + stageH * 0.34, current.chapterTitle, 27, { max: leftW - inset * 2 });
+    board.text(x + inset, top + stageH * 0.59, "FASE " + stage, Math.min(41, stageH * 0.24), {
+      max: leftW - inset * 2, tracking: 0.8,
+    });
+    const enemyLevel = StoryStatsMath.getEnemyLevel(stage, story.level);
+    const threat = current.isBoss ? current.bossTitle : current.threatLevel;
+    board.text(x + inset, top + stageH - 33, (current.isBoss ? "◆ " : "") + (threat ?? ""), 15, {
+      color: STORY_INK, tracking: 1, max: leftW - inset * 2,
+    });
+    board.text(x + inset, top + stageH - 14, opponent.name + "  /  NÍVEL " + enemyLevel, 14, {
+      color: STORY_MUTED, max: leftW - inset * 2,
     });
 
-    // Character Level & EXP Progress
-    const expNeeded = StoryStatsMath.getExpNeededForLevel(storyState.level);
-    const expBarWidth = Math.min(250, leftPanelW - 40);
-    const expBarY = panelY + 236;
-    const badgeY = panelY + 206;
-
-    // Level Badge (Compact & Centered)
-    const lvlBadge = this.add.graphics();
-    lvlBadge.fillStyle(0x0284c7, 1);
-    lvlBadge.fillCircle(charCenterX, badgeY, 14);
-    lvlBadge.lineStyle(2, 0xffffff, 0.9);
-    lvlBadge.strokeCircle(charCenterX, badgeY, 14);
-    this.add.text(charCenterX, badgeY - 6, "LVL", { fontSize: "7.5px", color: "#e0f2fe", fontStyle: "bold" }).setOrigin(0.5);
-    this.add.text(charCenterX, badgeY + 5, `${storyState.level}`, { fontSize: "12.5px", color: "#ffffff", fontStyle: "900" }).setOrigin(0.5);
-
-    // EXP Bar Background
-    this.add.rectangle(charCenterX, expBarY, expBarWidth, 16, 0x1e293b).setOrigin(0.5).setStrokeStyle(1.5, 0x475569);
-    
-    // EXP Bar Fill
-    const expRatio = Math.min(1, Math.max(0, storyState.exp / expNeeded));
-    const expFillWidth = Math.max(0, expBarWidth * expRatio);
-    
-    const expFill = this.add.graphics();
-    expFill.fillGradientStyle(0x10b981, 0x059669, 0x10b981, 0x059669, 1);
-    expFill.fillRect(charCenterX - expBarWidth / 2, expBarY - 8, expFillWidth, 16);
-    
-    // EXP Text (Centered on the bar)
-    this.add.text(charCenterX, expBarY, `EXP: ${storyState.exp} / ${expNeeded}`, { 
-        fontSize: "10px", 
-        color: "#ffffff", 
-        fontStyle: "bold",
-        stroke: "#000000",
-        strokeThickness: 3 
-    }).setOrigin(0.5);
-
-    // Overall Infinite Story Stats footer on card
-    const totalWins = storyState.totalStoryWins || 0;
-    const bossesDefeated = storyState.bossesDefeated || 0;
-    this.add.text(charCenterX, panelY + panelHeight - 16, `🏆 VITÓRIAS: ${totalWins}  •  👑 CHEFES: ${bossesDefeated}`, {
-        fontSize: "9.5px",
-        color: "#38bdf8",
-        fontStyle: "bold",
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(0.5);
-
-    // RIGHT PANEL (Attributes)
-    const rightPanel = this.add.graphics();
-    rightPanel.fillStyle(0x0f172a, 0.85);
-    rightPanel.fillRoundedRect(rightPanelX, panelY, rightPanelW, panelHeight, 10);
-    rightPanel.lineStyle(1.5, 0xf59e0b, 0.7);
-    rightPanel.strokeRoundedRect(rightPanelX, panelY, rightPanelW, panelHeight, 10);
-
-    const rightPanelCenterX = rightPanelX + rightPanelW / 2;
-
-    this.add.text(rightPanelX + 20, panelY + 18, "ATRIBUTOS DO GUERREIRO", { 
-        fontSize: "14px", 
-        color: "#f59e0b", 
-        fontStyle: "900",
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(0, 0.5);
-
-    const pointsTxt = this.add.text(rightPanelX + rightPanelW - 20, panelY + 18, `PONTOS: ${storyState.statPoints}`, { 
-        fontSize: "13px", 
-        color: storyState.statPoints > 0 ? "#fbbf24" : "#64748b",
-        fontStyle: "bold",
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(1, 0.5);
-    
-    if (storyState.statPoints > 0) {
-        this.tweens.add({
-            targets: pointsTxt,
-            scale: 1.1,
-            yoyo: true,
-            repeat: -1,
-            duration: 500
-        });
+    board.card({ x, y: trailY, w: leftW, h: trailH });
+    board.text(x + 12, trailY + 15, "TRILHA DE FASES", 13, { color: STORY_INK, tracking: 1 });
+    const first = Math.max(1, stage - 2);
+    const stepW = (leftW - 18) / 5;
+    board.line(x + 9 + stepW / 2, trailY + 43, stepW * 4, 0x55556d, 1, 2);
+    for (let index = 0; index < 5; index++) {
+      const number = first + index;
+      const state = number < stage ? "Concluída" : number === stage ? "Atual" : "Bloqueada";
+      const symbol = number < stage ? "✓" : number === stage ? "▸" : "×";
+      const color = number < stage ? "#a9e0ca" : number === stage ? STORY_INK : STORY_MUTED;
+      const mid = x + 9 + stepW * (index + 0.5);
+      board.card({ x: mid - (stepW - 5) / 2, y: trailY + 29, w: stepW - 5, h: 25 },
+        number === stage ? 0x533b34 : 0x262638, number === stage ? 0xfdb579 : 0x50536b);
+      board.text(mid, trailY + 41, symbol + " " + number, 15, {
+        color, align: 0.5, max: stepW - 13,
+      });
+      board.text(mid, trailY + 68, state, 13, { color, align: 0.5, max: stepW - 8 });
     }
 
-    const startY = panelY + 48;
-    const rowGap = 39;
-    const stats = ["attack", "defense", "ki", "speed", "health"];
-    const labels: Record<string, string> = {
-      attack: "ATAQUE",
-      defense: "DEFESA",
-      ki: "KI",
-      speed: "VELOCIDADE",
-      health: "VITALIDADE"
-    };
-    const colors: Record<string, number> = {
-      attack: 0xef4444,
-      defense: 0x3b82f6,
-      ki: 0xa855f7,
-      speed: 0xeab308,
-      health: 0x10b981
-    };
+    const portraitH = target + 63;
+    board.card({ x: rightX, y: top, w: rightW, h: portraitH });
+    const faceX = rightX + 53;
+    board.card({ x: rightX + 10, y: top + 10, w: 86, h: portraitH - 20 }, 0x292238, 0x584569);
+    board.fighter(fighter.key, faceX, top + portraitH - 15, 72, portraitH - 33, true)?.setName("story-fighter");
+    board.text(rightX + 108, top + 16, "LUTADOR", 12, { color: STORY_INK, tracking: 1.3 });
+    board.text(rightX + 108, top + 35, fighter.name.toUpperCase(), 23, { max: rightW - 121 });
+    board.action({ x: rightX + 109, y: top + portraitH - target - 5, w: rightW - 122, h: target },
+      "story-change", "TROCAR LUTADOR", () => this.chooseFighter());
 
-    stats.forEach((stat, i) => {
-       const y = startY + i * rowGap;
-       const val = (storyState.stats as any)[stat];
-       
-       // Row background
-       const rowBg = this.add.graphics();
-       rowBg.fillStyle(0xffffff, 0.04);
-       rowBg.fillRoundedRect(rightPanelX + 16, y - 15, rightPanelW - 32, 31, 6);
-       rowBg.lineStyle(1, 0x334155, 0.6);
-       rowBg.strokeRoundedRect(rightPanelX + 16, y - 15, rightPanelW - 32, 31, 6);
-
-       // Color indicator pill
-       this.add.rectangle(rightPanelX + 26, y, 5, 16, colors[stat]).setOrigin(0.5);
-
-       this.add.text(rightPanelX + 38, y, labels[stat], {
-         fontSize: "13px",
-         color: "#e2e8f0",
-         fontStyle: "bold",
-         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-       }).setOrigin(0, 0.5);
-
-       const valTxt = this.add.text(rightPanelX + rightPanelW - 74, y, val.toString(), {
-         fontSize: "15px",
-         color: "#ffffff",
-         fontStyle: "900",
-         fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-       }).setOrigin(1, 0.5);
-       
-       // Add Button Container & Hitbox
-       const btnX = rightPanelX + rightPanelW - 36;
-       const addBtnContainer = this.add.container(btnX, y);
-       const addBtnBg = this.add.graphics();
-       const btnSize = 26;
-
-       const drawAddBtn = (active: boolean, hover: boolean) => {
-         addBtnBg.clear();
-         if (active) {
-           addBtnBg.fillStyle(hover ? 0x16a34a : 0x22c55e, 1);
-           addBtnBg.fillRoundedRect(-btnSize / 2, -btnSize / 2, btnSize, btnSize, 5);
-           addBtnBg.lineStyle(1.5, 0x86efac, 1);
-           addBtnBg.strokeRoundedRect(-btnSize / 2, -btnSize / 2, btnSize, btnSize, 5);
-         } else {
-           addBtnBg.fillStyle(0x334155, 0.5);
-           addBtnBg.fillRoundedRect(-btnSize / 2, -btnSize / 2, btnSize, btnSize, 5);
-           addBtnBg.lineStyle(1, 0x475569, 0.5);
-           addBtnBg.strokeRoundedRect(-btnSize / 2, -btnSize / 2, btnSize, btnSize, 5);
-         }
-       };
-
-       const isActive = storyState.statPoints > 0;
-       drawAddBtn(isActive, false);
-
-       const addBtnTxt = this.add.text(0, 0, "+", {
-         fontSize: "17px",
-         color: isActive ? "#000000" : "#64748b",
-         fontStyle: "900",
-       }).setOrigin(0.5);
-
-       const addHit = this.add.rectangle(0, 0, 40, 32, 0, 0).setInteractive({ useHandCursor: true });
-       addBtnContainer.add([addBtnBg, addBtnTxt, addHit]);
-
-       addHit.on("pointerover", () => {
-         if (storyState.statPoints > 0) {
-           drawAddBtn(true, true);
-           this.tweens.add({ targets: addBtnContainer, scale: 1.1, duration: 80 });
-         }
-       });
-       addHit.on("pointerout", () => {
-         drawAddBtn(storyState.statPoints > 0, false);
-         this.tweens.add({ targets: addBtnContainer, scale: 1, duration: 80 });
-       });
-
-       addHit.on("pointerdown", () => {
-          if (storyState.statPoints > 0) {
-             storyState.statPoints--;
-             (storyState.stats as any)[stat]++;
-             valTxt.setText((storyState.stats as any)[stat].toString());
-             pointsTxt.setText(`PONTOS: ${storyState.statPoints}`);
-             
-             if (storyState.statPoints <= 0) {
-                 pointsTxt.setColor("#64748b");
-                 this.tweens.killTweensOf(pointsTxt);
-                 pointsTxt.setScale(1);
-             } else {
-                 pointsTxt.setColor("#fbbf24");
-             }
-
-             this.registry.set("gameState", this.gameState);
-             if (window.UTLW) window.UTLW.save();
-             syncCloudSaveImmediate();
-             if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-             
-             // Update all buttons visually
-             this.events.emit('update-stat-buttons');
-             
-             // Pop animation
-             this.tweens.add({ targets: addBtnContainer, scale: 1.25, duration: 60, yoyo: true });
-             this.tweens.add({ targets: valTxt, scale: 1.3, duration: 100, yoyo: true });
-          }
-       });
-       
-       this.events.on('update-stat-buttons', () => {
-           const hasPts = storyState.statPoints > 0;
-           drawAddBtn(hasPts, false);
-           addBtnTxt.setColor(hasPts ? "#000000" : "#64748b");
-       });
+    const statsY = top + portraitH + 10;
+    board.card({ x: rightX, y: statsY, w: rightW, h: bottom - statsY });
+    const expNeeded = StoryStatsMath.getExpNeededForLevel(story.level);
+    board.text(rightX + 12, statsY + 16, "NÍVEL " + story.level, 17, { color: STORY_INK, max: rightW * 0.39 });
+    board.text(rightX + rightW - 12, statsY + 16, "EXP " + story.exp + " / " + expNeeded, 15, {
+      align: 1, max: rightW * 0.53,
     });
+    board.line(rightX + 12, statsY + 32, rightW - 24, 0x444558, 1, 7);
+    board.line(rightX + 12, statsY + 32, (rightW - 24) * Phaser.Math.Clamp(story.exp / expNeeded, 0, 1),
+      0xf7ad6d, 1, 7);
 
-    // Tip regarding Combat inside Right Panel
-    this.add.text(rightPanelCenterX, panelY + panelHeight - 16, "💡 DICA: PARRY anula dano (DEFESA) • COMBOS aumentam Ki e dano (VELOCIDADE)", {
-       fontSize: "9.5px",
-       color: "#94a3b8",
-       align: "center",
-       fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-    }).setOrigin(0.5);
-
-    // --- Bottom Battle Button (Harmoniously Centered with Clean Margins) ---
-    const battleBtnContainer = this.add.container(480, battleBtnY).setDepth(200);
-    
-    const btnGraphics = this.add.graphics();
-    const btnWidth = Math.min(440, bounds.width - 48);
-    const btnRadius = 8;
-    
-    const drawBattleBtn = (isHover: boolean) => {
-        btnGraphics.clear();
-        // Drop Shadow
-        btnGraphics.fillStyle(0x000000, 0.45);
-        btnGraphics.fillRoundedRect(-btnWidth / 2 + 3, -btnHeight / 2 + 3, btnWidth, btnHeight, btnRadius);
-
-        // Main Surface
-        btnGraphics.fillStyle(isHover ? 0xd93829 : 0xe74c3c, 1);
-        btnGraphics.fillRoundedRect(-btnWidth / 2, -btnHeight / 2, btnWidth, btnHeight, btnRadius);
-        
-        // Inner Top Highlight
-        btnGraphics.fillStyle(0xffffff, isHover ? 0.2 : 0.12);
-        btnGraphics.fillRoundedRect(-btnWidth / 2 + 2, -btnHeight / 2 + 2, btnWidth - 4, btnHeight / 2 - 2, { tl: btnRadius - 1, tr: btnRadius - 1, bl: 0, br: 0 });
-
-        // Border
-        btnGraphics.lineStyle(1.5, isHover ? 0xfef08a : 0xfca5a5, 1);
-        btnGraphics.strokeRoundedRect(-btnWidth / 2, -btnHeight / 2, btnWidth, btnHeight, btnRadius);
-    };
-    
-    drawBattleBtn(false);
-    
-    const stageInfo = StoryStatsMath.getStageInfo(storyState.stage);
-    const enemyLvlPreview = StoryStatsMath.getEnemyLevel(storyState.stage, storyState.level);
-    const btnLabel = stageInfo.isBoss
-      ? `👑 DESAFIAR CHEFE (LUTA ${storyState.stage} • LVL ${enemyLvlPreview})`
-      : `⚔️ ENTRAR NA BATALHA (LUTA ${storyState.stage} • LVL ${enemyLvlPreview})`;
-
-    const battleTxt = this.add.text(0, 0, btnLabel, { 
-        fontSize: "14px", 
-        color: "#ffffff", 
-        fontStyle: "900", 
-        stroke: "#000000", 
-        strokeThickness: 3,
-        letterSpacing: 0.5,
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" 
-    }).setOrigin(0.5);
-    
-    battleBtnContainer.add([btnGraphics, battleTxt]);
-    
-    const battleHitZone = this.add.rectangle(0, 0, btnWidth, btnHeight + 8, 0x000000, 0)
-        .setInteractive({ useHandCursor: true });
-    
-    battleBtnContainer.add(battleHitZone);
-    
-    battleHitZone.on("pointerover", () => {
-        drawBattleBtn(true);
-        this.tweens.add({ targets: battleBtnContainer, scale: 1.03, duration: 100 });
+    board.text(rightX + 12, statsY + 59, "ATRIBUTOS", 14, { tracking: 1 });
+    board.text(rightX + rightW - 12, statsY + 59, story.statPoints + " PONTOS", 14, {
+      color: story.statPoints ? STORY_INK : STORY_MUTED, align: 1, max: rightW * 0.47,
     });
-    
-    battleHitZone.on("pointerout", () => {
-        drawBattleBtn(false);
-        this.tweens.add({ targets: battleBtnContainer, scale: 1.0, duration: 100 });
+    const tileW = (rightW - 40) / 3;
+    const tileH = Math.min(target + 10, (bottom - statsY - 101) / 2);
+    ATTRIBUTES.forEach(([key, label], index) => {
+      const tileX = rightX + 12 + (index % 3) * (tileW + 8);
+      const tileY = statsY + 72 + Math.floor(index / 3) * (tileH + 8);
+      board.hit({ x: tileX, y: tileY, w: tileW, h: tileH }, "story-stat-" + key,
+        story.statPoints > 0 ? () => {
+          if (this.leaving || story.statPoints <= 0) return;
+          story.statPoints--;
+          story.stats[key]++;
+          this.registry.set("gameState", this.gameState);
+          window.UTLW?.save();
+          syncCloudSaveImmediate();
+          this.playSelect();
+          this.events.emit("update-stat-buttons");
+          board.redraw();
+        } : undefined);
+      board.text(tileX + 7, tileY + tileH * 0.27, label, 14, { color: STORY_MUTED, max: tileW - 13 });
+      board.text(tileX + 7, tileY + tileH * 0.69, String(story.stats[key]), 22, { max: tileW - 29 });
+      if (story.statPoints > 0) {
+        board.text(tileX + tileW - 8, tileY + tileH * 0.69, "+", 21, { color: STORY_INK, align: 1 });
+      }
     });
-    
-    let isStarting = false;
-    battleHitZone.on("pointerdown", () => {
-       if (isStarting) return;
-       isStarting = true;
-       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-       this.tweens.add({
-         targets: battleBtnContainer,
-         scale: 0.94,
-         duration: 60,
-         yoyo: true,
-         onComplete: () => {
-           this.startNextBattle();
-         }
-       });
-    });
+    const wins = story.totalStoryWins || 0;
+    const bosses = story.bossesDefeated || 0;
+    board.text(rightX + 12, bottom - 13,
+      wins + (wins === 1 ? " VITÓRIA" : " VITÓRIAS") + "  /  " + bosses + (bosses === 1 ? " CHEFE" : " CHEFES"),
+      12, { color: STORY_MUTED, max: rightW - 24 });
+
+    board.action({ x, y: bottom - target, w: leftW, h: target }, "story-fight",
+      current.isBoss ? "DESAFIAR CHEFE  ›" : stage === 1 ? "INICIAR LUTA  ›" : "CONTINUAR  ›",
+      () => this.leave(() => this.startNextBattle()), "primary");
   }
 
-  showConfigMenu() {
-    const overlay = this.add.rectangle(480, 270, 960, 540, 0x000000, 0.85).setInteractive().setDepth(300);
-    const bg = this.add.graphics().setDepth(301);
-    bg.fillStyle(0x0f172a, 0.98);
-    bg.fillRoundedRect(480 - 210, 270 - 150, 420, 300, 12);
-    bg.lineStyle(2, 0xf1c40f, 0.9);
-    bg.strokeRoundedRect(480 - 210, 270 - 150, 420, 300, 12);
-
-    const title = this.add.text(480, 160, "OPÇÕES DA HISTÓRIA", {
-      fontSize: "20px",
-      color: "#f1c40f",
-      fontStyle: "900",
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(0.5).setDepth(302);
-
-    const editBtn = this.createModalBtn(480, 220, 340, 44, "TROCAR LUTADOR", 0x0284c7, () => {
-       transitionTo(this, "CharacterSelectScene", { storySelection: "hub" });
-    });
-
-    const deleteBtn = this.createModalBtn(480, 280, 340, 44, "🗑️ REINICIAR MODO HISTÓRIA", 0xd93829, () => {
-       this.gameState.storyState = {
-         ...createStoryProgress(), highestStageReached: 1, totalStoryWins: 0, bossesDefeated: 0,
-         fighterId: null, fighterSelectedAt: Date.now(),
-       };
-       this.registry.set("gameState", this.gameState);
-       if (window.UTLW) window.UTLW.save();
-       syncCloudSaveImmediate();
-       transitionTo(this, "ModeSelectScene");
-    });
-
-    const closeBtn = this.createModalBtn(480, 345, 340, 44, "✕ FECHAR", 0x334155, () => {
-       overlay.destroy();
-       bg.destroy();
-       title.destroy();
-       editBtn.destroy();
-       deleteBtn.destroy();
-       closeBtn.destroy();
-    });
-  }
-
-  createModalBtn(x: number, y: number, width: number, height: number, text: string, color: number, callback: () => void) {
-    const container = this.add.container(x, y).setDepth(302);
-    const bg = this.add.graphics();
-    const radius = 8;
-
-    const drawBtn = (isHover: boolean) => {
-      bg.clear();
-      bg.fillStyle(isHover ? color : color, isHover ? 1 : 0.9);
-      bg.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
-      bg.lineStyle(1.5, isHover ? 0xffffff : 0x94a3b8, isHover ? 1 : 0.6);
-      bg.strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
-    };
-    drawBtn(false);
-
-    const txt = this.add.text(0, 0, text, {
-      fontSize: "13px",
-      color: "#ffffff",
-      fontStyle: "bold",
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    }).setOrigin(0.5);
-
-    const hitArea = this.add.rectangle(0, 0, width + 10, height + 8, 0x000, 0).setInteractive({ useHandCursor: true });
-    container.add([bg, txt, hitArea]);
-
-    hitArea.on("pointerover", () => {
-       drawBtn(true);
-       this.tweens.add({ targets: container, scale: 1.03, duration: 80 });
-    });
-    hitArea.on("pointerout", () => {
-       drawBtn(false);
-       this.tweens.add({ targets: container, scale: 1.0, duration: 80 });
-    });
-    hitArea.on("pointerdown", () => {
-       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-       this.tweens.add({ targets: container, scale: 0.94, duration: 60, yoyo: true, onComplete: callback });
-    });
-    
-    return {
-       destroy: () => {
-           container.destroy();
-       }
-    };
-  }
-
-  createHeaderBtn(x: number, y: number, width: number, height: number, text: string, bgColor: number, strokeColor: number, callback: () => void) {
-    const container = this.add.container(x, y).setDepth(200);
-    const radius = 8;
-    const bg = this.add.graphics();
-
-    const drawBtn = (isHover: boolean) => {
-      bg.clear();
-      bg.fillStyle(0x000000, 0.6);
-      bg.fillRoundedRect(-width / 2 + 2, -height / 2 + 2, width, height, radius);
-      bg.fillStyle(isHover ? 0xd93829 : bgColor, 0.95);
-      bg.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
-      bg.lineStyle(1.5, isHover ? 0xfca5a5 : strokeColor, 0.9);
-      bg.strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
-    };
-    drawBtn(false);
-
-    const txt = this.add.text(0, 0, text, {
-      fontSize: "13px",
-      color: "#ffffff",
-      fontStyle: "bold",
-      fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-      resolution: 3,
-    }).setOrigin(0.5);
-
-    const hitArea = this.add.rectangle(0, 0, width + 24, height + 16, 0, 0).setInteractive({ useHandCursor: true });
-    container.add([bg, txt, hitArea]);
-
-    hitArea.on("pointerover", () => {
-       drawBtn(true);
-       this.tweens.add({ targets: container, scale: 1.05, duration: 100 });
-    });
-    hitArea.on("pointerout", () => {
-       drawBtn(false);
-       this.tweens.add({ targets: container, scale: 1, duration: 100 });
-    });
-    hitArea.on("pointerdown", () => {
-       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-       this.tweens.add({ targets: container, scale: 0.93, duration: 70, yoyo: true, onComplete: callback });
-    });
-
-    return container;
+  private renderOptions() {
+    const board = this.board;
+    const { x, y, w, h, target } = board.size();
+    const panelW = Math.min(440, w - 30);
+    const panelH = 83 + target * 3;
+    const left = x + (w - panelW) / 2;
+    const top = y + (h - panelH) / 2;
+    board.card({ x: left, y: top, w: panelW, h: panelH }, 0x1a1a2a, 0xd28f64);
+    board.text(left + panelW / 2, top + 23, "OPÇÕES DA HISTÓRIA", 24, { align: 0.5 });
+    const row = (index: number) => ({ x: left + 16, y: top + 48 + index * (target + 8), w: panelW - 32, h: target });
+    board.action(row(0), "story-change-options", "TROCAR LUTADOR", () => this.chooseFighter());
+    board.action(row(1), "story-reset", "REINICIAR MODO HISTÓRIA", () => this.leave(() => {
+      this.gameState.storyState = {
+        ...createStoryProgress(), highestStageReached: 1, totalStoryWins: 0, bossesDefeated: 0,
+        fighterId: null, fighterSelectedAt: Date.now(),
+      };
+      this.registry.set("gameState", this.gameState);
+      window.UTLW?.save();
+      syncCloudSaveImmediate();
+      transitionTo(this, "ModeSelectScene");
+    }), "danger");
+    board.action(row(2), "story-close-options", "FECHAR", () => this.back());
   }
 
   startNextBattle() {
@@ -649,33 +257,5 @@ export default class StoryHubScene extends Phaser.Scene {
      syncCloudSaveImmediate();
      
      transitionTo(this, "BattleScene");
-  }
-
-  createBtn(x: number, y: number, width: number, height: number, text: string, color: number, callback: () => void) {
-    const container = this.add.container(x, y);
-    
-    const bg = this.add.rectangle(0, 0, width, height, color).setStrokeStyle(2, 0xffffff);
-    const txt = this.add.text(0, 0, text, { fontSize: Math.floor(height * 0.4) + "px", color: "#fff", fontStyle: "bold", fontFamily: "system-ui" }).setOrigin(0.5);
-    
-    container.add([bg, txt]);
-    
-    const hitArea = this.add.rectangle(0, 0, width, height, 0x000, 0).setInteractive({ useHandCursor: true });
-    container.add(hitArea);
-    
-    hitArea.on("pointerover", () => {
-       bg.setFillStyle(0xffffff);
-       txt.setColor("#000");
-    });
-    
-    hitArea.on("pointerout", () => {
-       bg.setFillStyle(color);
-       txt.setColor("#fff");
-    });
-    
-    hitArea.on("pointerdown", () => {
-       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
-       this.tweens.add({ targets: container, scale: 0.9, duration: 50, yoyo: true, onComplete: callback });
-    });
-    return container;
   }
 }
