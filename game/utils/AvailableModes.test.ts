@@ -71,8 +71,15 @@ test("login projection and subsequent cloud save preserve archived records on th
     assert.equal(findStoryFighter(game.characters, game.storyState?.fighterId), undefined);
     assert.equal(confirmStoryFighter(game, 1), true);
     context.cloudFixture.previous = { ...previous, storyState: { ...story, stage: 7 } };
+    await cloud.syncStorySelection(game.storyState);
+    const [choicePath, choicePayload] = context.cloudFixture.writes[0];
+    assert.equal(choicePath, "users/fixture/save/progress");
+    assert.equal(choicePayload.characters, undefined);
+    assert.equal(choicePayload.coins, undefined);
+    assert.equal(choicePayload.storyState.fighterId, 1);
+    assert.equal(choicePayload.storyState.stage, 7);
     await cloud.saveToCloud("fixture", state);
-    const [path,payload,opts] = context.cloudFixture.writes[0];
+    const [path,payload,opts] = context.cloudFixture.writes[1];
     assert.equal(path, "users/fixture/save/progress");
     assert.deepEqual(payload.characters, [...roster, archived]);
     assert.equal(payload.storyState?.customCharacter, undefined);

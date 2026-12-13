@@ -87,17 +87,20 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
     });
 
     const progressRef = doc(db, "users", userId, "save", "progress");
-    if (!AVAILABLE_MODES.workshop && Array.isArray(payload.characters)) {
-      // Firestore replaces arrays. Read the latest archived entries within the
-      // transaction so saving stock unlocks cannot erase a legacy fighter.
+    const story = activeStory(payload.storyState);
+    const preserveRoster = !AVAILABLE_MODES.workshop && Array.isArray(payload.characters);
+    if (preserveRoster || story) {
+      // Firestore replaces arrays. Keep archived entries when writing the roster,
+      // and reconcile campaign progress and hero against the latest account save.
       await runTransaction(db, async tx => {
         const previous = await tx.get(progressRef);
         const stored = previous.data();
         const roster = stored?.characters;
-        const story = activeStory(payload.storyState);
         tx.set(progressRef, {
           ...payload,
-          characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+          ...(preserveRoster && {
+            characters: preserveWorkshopRecords(payload.characters, Array.isArray(roster) ? roster : undefined),
+          }),
           ...(story && { storyState: sanitizePayload(storyForCloudSave(story, activeStory(stored?.storyState))) }),
         }, { merge: true });
       });
@@ -262,6 +265,11 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
 /**
  * Dispara uma sincronização imediata do estado atual do jogo para o Firestore
  */
+export function syncStorySelection(storyState: GameState["storyState"]): Promise<boolean> {
+  const user = auth?.currentUser;
+  return user && storyState ? saveToCloud(user.uid, { storyState }) : Promise.resolve(false);
+}
+
 export function syncCloudSaveImmediate(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
   const user = auth?.currentUser;

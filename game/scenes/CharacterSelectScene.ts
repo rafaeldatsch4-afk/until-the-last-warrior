@@ -1,5 +1,5 @@
 import { confirmStoryFighter, findStoryFighter, type StorySelectionSource } from "../systems/StoryCampaign";
-import { syncCloudSaveImmediate } from "../systems/CloudSave";
+import { syncStorySelection } from "../systems/CloudSave";
 import { enforceAvailableModes, isWorkshopCharacter } from "../utils/AvailableModes";
 import { transitionTo } from "../utils/sceneTransition";
 import { openChallenge } from "../ui/ChallengeDialog";
@@ -588,7 +588,7 @@ export default class CharacterSelectScene extends Phaser.Scene {
       this.leavingStorySelection = true;
       if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select");
       window.UTLW?.save();
-      syncCloudSaveImmediate();
+      syncStorySelection(this.state.storyState);
       transitionTo(this, "StoryHubScene");
       return;
     }

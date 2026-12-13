@@ -22,12 +22,12 @@ FIND_TEXT = """([key, label, match]) => {
   if (!scene?.scene.isActive()) return null;
   const all = [];
   const walk = (items) => items.forEach(item => {
-    if (!item.visible || item.alpha < 0.90) return;
-    if (typeof item.text === 'string') all.push(item);
+    if (!item.visible || item.alpha < 0.99) return;
+    if (typeof item.text === 'string' || item.name === label) all.push(item);
     if (item.list) walk(item.list);
   });
   walk(scene.children.list);
-  const item = all.find(item => match === 'contains' ? item.text.includes(label) : item.text === label);
+  const item = all.find(item => match === 'contains' ? item.text?.includes(label) : item.text === label || item.name === label);
   if (!item) return null;
   const bounds = item.getBounds(), camera = scene.cameras.main;
   const canvas = gameInstance.canvas.getBoundingClientRect();
@@ -173,6 +173,7 @@ with sync_playwright() as pw:
             tap_label(page, mobile, "ModeSelectScene", "HISTÓRIA")
             active(page, "CharacterSelectScene")
             tap_label(page, mobile, "CharacterSelectScene", fighter)
+            page.wait_for_timeout(350)
             page.screenshot(path=OUT / f"{evidence}-escolha.png")
             tap_label(page, mobile, "CharacterSelectScene", "CONFIRMAR")
             active(page, "StoryHubScene")
@@ -208,6 +209,7 @@ with sync_playwright() as pw:
             assert {k: v for k, v in following.items() if not k.startswith("fighter")} == {
                 k: v for k, v in previous.items() if not k.startswith("fighter")}
             page.wait_for_function(FIND_TEXT, arg=["StoryHubScene", other.upper(), "exact"])
+            page.wait_for_timeout(350)
             page.screenshot(path=OUT / f"{evidence}-retomada.png")
             if not legacy:
                 for menu, mode in (("TREINAMENTO", "training"), ("1 VS 1 (CPU)", "single")):
@@ -218,12 +220,14 @@ with sync_playwright() as pw:
                     assert page.evaluate("gameInstance.scene.keys.CharacterSelectScene.storySelection === undefined")
                     tap_label(page, mobile, "CharacterSelectScene", "LUTAR!")
                     if mode == "single":
-                        tap_label(page, mobile, "CharacterSelectScene", "FÁCIL")
+                        tap_label(page, mobile, "CharacterSelectScene", "level-0")
                     active(page, "BattleScene")
                     assert page.evaluate("gameInstance.scene.keys.BattleScene.gameState.gameMode") == mode
                     if mode == "training":
                         page.reload()
                         enter_modes(page, mobile)
+                    else:
+                        assert page.evaluate("gameInstance.scene.keys.BattleScene.gameState.difficulty") == 0
             print(f"PASS {kind}: {fighter}, {info[2]}, fase {stage}→{stage + 1}, volta e troca sem perda", flush=True)
             page.close()
     browser.close()
