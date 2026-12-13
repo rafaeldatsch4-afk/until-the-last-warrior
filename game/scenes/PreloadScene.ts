@@ -18,6 +18,7 @@ import dioCarryUrl from "../assets/powers/dio-world-carry.png?url";
 import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
+import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
 import { preloadArenaArt } from "../battle/ArenaAtlases";
 import { preloadRosterAtlases } from "../sprites/RosterAtlases";
@@ -61,6 +62,7 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.image("goku-spirit-bomb", new URL("../assets/vfx/goku-spirit-bomb.png", import.meta.url).href);
     this.load.spritesheet(GEAR5_LIMBS, luffyGear5LimbsUrl, {frameWidth:128,frameHeight:80});
     this.load.image(BAJRANG_LIMB_PALETTE, luffyBajrangPaletteUrl);
     this.load.image("luffy-bajrang-free-arm", luffyBajrangFreeArmUrl);
@@ -80,6 +82,7 @@ export default class PreloadScene extends Phaser.Scene {
     preloadItachiAtlases(this);
     preloadRosterAtlases(this);
     preloadFighterMotionAtlases(this);
+    preloadGokuUltraInstinctHD(this);
     if (AVAILABLE_MODES.workshop) preloadCustomArt(this);
     const width = this.cameras.main.width;
     const height = this.cameras.main.height;
@@ -156,37 +159,6 @@ export default class PreloadScene extends Phaser.Scene {
     graphicsStreak.generateTexture("hit_spark_streak", 24, 16);
     graphicsStreak.destroy();
 
-    // Metallic shard texture for Guard Break visual shatter
-    const graphicsShard = this.make.graphics({ x: 0, y: 0 });
-    graphicsShard.fillStyle(0xffffff, 1);
-    graphicsShard.beginPath();
-    graphicsShard.moveTo(0, 8);
-    graphicsShard.lineTo(12, 0);
-    graphicsShard.lineTo(24, 6);
-    graphicsShard.lineTo(16, 16);
-    graphicsShard.lineTo(4, 14);
-    graphicsShard.closePath();
-    graphicsShard.fillPath();
-    graphicsShard.generateTexture("metal_shard", 24, 16);
-    graphicsShard.destroy();
-
-    // Dizzy 4-pointed star texture for Stun visual effect
-    const graphicsStar = this.make.graphics({ x: 0, y: 0 });
-    graphicsStar.fillStyle(0xffffff, 1);
-    graphicsStar.beginPath();
-    graphicsStar.moveTo(8, 0);
-    graphicsStar.lineTo(10, 6);
-    graphicsStar.lineTo(16, 8);
-    graphicsStar.lineTo(10, 10);
-    graphicsStar.lineTo(8, 16);
-    graphicsStar.lineTo(6, 10);
-    graphicsStar.lineTo(0, 8);
-    graphicsStar.lineTo(6, 6);
-    graphicsStar.closePath();
-    graphicsStar.fillPath();
-    graphicsStar.generateTexture("dizzy_star", 16, 16);
-    graphicsStar.destroy();
-
     // Illustrated arena files finish loading before Canvas fallbacks run in create().
   }
 
@@ -253,6 +225,7 @@ export default class PreloadScene extends Phaser.Scene {
     }
     registerPowerPoses(this);
     registerFighterMotionSockets(this);
+    registerGokuUltraInstinctHD(this);
     const currentState = window.UTLW?.state;
     const chars = currentState?.characters ?? INITIAL_CHARACTERS;
 

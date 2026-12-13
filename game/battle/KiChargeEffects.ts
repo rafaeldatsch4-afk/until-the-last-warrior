@@ -158,13 +158,40 @@ export class KiChargeEffects {
       return;
     }
 
+    if (kit.style === "flare") {
+      // Goku's existing flame palette grows out of his planted stance. On
+      // release the tips break away as embers while the flame roots go dark.
+      const release = state.releaseAt === undefined ? 0 : clamp01((now - state.releaseAt) / 150);
+      const extent = .28 + .72 * a;
+      const sole = sprite.y + (sprite.height - sprite.displayOriginY) * Math.abs(sprite.scaleY);
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 ? -1 : 1;
+        const lane = Math.floor(i / 2);
+        const beat = (1 + Math.sin(phase * 12 + lane * 1.4)) / 2;
+        const x = sprite.x + side * (29 + lane * 9) * spread * (.7 + .3 * extent);
+        const root = sole - lane * 5 * spread;
+        const length = (130 + lane * 12 + beat * 23) * spread * extent;
+        const bend = side * (6 + beat * 5) * spread;
+        const tipY = root - length;
+        const opacity = (1 - release) * (.48 + .33 * beat);
+        stroke(x, root, x + bend, tipY + length * .36, 4, color, opacity);
+        stroke(x + bend, tipY + length * .36, x + bend * .32, tipY, 2, light, opacity);
+        if (i % 3 !== 0) {
+          const drift = fract(phase * (1.9 + lane * .26) + i * .381966);
+          diamond(x + bend * (.5 + drift), tipY - (drift * 18 + release * 38) * spread,
+            (2.3 - drift) * z, light, (1 - drift) * .84);
+        }
+      }
+      return;
+    }
+
     for (let i = 0; i < count; i++) {
       const u = fract(phase * (1 + i % 3 * .19) + i * .381966);
       const blink = Math.sin(u * Math.PI);
       const s = i % 2 ? -1 : 1;
       const colorAt = i % 3 ? color : light;
       switch (kit.style) {
-        case "flare": case "jets": case "chakra": {
+        case "jets": case "chakra": {
           const x = sprite.x + (s * (35 + i%4*10) + Math.sin(u*6+i)*(kit.style==="chakra"?14:7)) * spread;
           const y = ground - u * (kit.style==="jets"?178:133) * spread;
           const drift = kit.style==="jets"?8*s:4 * Math.sin(i);

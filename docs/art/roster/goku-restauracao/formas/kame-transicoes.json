@@ -1,0 +1,56 @@
+[
+  {
+    "name": "ssj-kame-carrega",
+    "w": 42,
+    "h": 59,
+    "pos": [
+      75,
+      68
+    ]
+  },
+  {
+    "name": "ssj-kame-conduz",
+    "w": 43,
+    "h": 59,
+    "pos": [
+      74,
+      68
+    ]
+  },
+  {
+    "name": "ssj-kame-recolhe",
+    "w": 43,
+    "h": 59,
+    "pos": [
+      74,
+      68
+    ]
+  },
+  {
+    "name": "ui-kame-carrega",
+    "w": 42,
+    "h": 59,
+    "pos": [
+      75,
+      68
+    ]
+  },
+  {
+    "name": "ui-kame-conduz",
+    "w": 43,
+    "h": 59,
+    "pos": [
+      74,
+      68
+    ]
+  },
+  {
+    "name": "ui-kame-recolhe",
+    "w": 43,
+    "h": 60,
+    "pos": [
+      74,
+      67
+    ]
+  }
+]

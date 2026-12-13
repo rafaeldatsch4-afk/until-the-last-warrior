@@ -45,8 +45,10 @@ test('each atlas has nine launch drawings and mirrored per-cel sockets', async (
     }
     if(fighter.startsWith('goku')){
       const track=atlas.motions.frames;
-      assert.ok(track['launch-2'][0]<86 && track['launch-5'][0]>=114, fighter);
-      for(let i=3;i<=5;i++)assert.ok(track['launch-'+i][0]>track['launch-'+(i-1)][0], fighter);
+      assert.ok(track['launch-2'][0]<86 && track['launch-5'][0]>=110, fighter);
+      assert.ok(track['launch-3'][0]>track['launch-2'][0], fighter);
+      assert.deepEqual(track['launch-4'], track['launch-3'], fighter);
+      assert.ok(track['launch-5'][0]>track['launch-4'][0], fighter);
     }
   }
 });

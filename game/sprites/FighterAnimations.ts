@@ -106,6 +106,11 @@ export function registerFighterAnimations(
     for (const [action, definition] of Object.entries({ ...clips, ...FIGHTER_AUXILIARY_CLIPS })) {
       if (preview && action === "idle") continue; // Use the native high-resolution wardrobe drawing.
       const clip = fighterMotionClip(texKey, action, definition);
+      const authored = clip.frames.map(([frame, duration]) => ["goku-" + frame, duration] as const);
+      if (authored.every(([frame]) => atlas.has(frame))) {
+        createTimedAnimation(`${baseKey}_${action}`, atlas, authored, clip.repeat, clip.yoyo);
+        continue;
+      }
       const definitionToUse = clip.frames.every(([frame]) => atlas.has(frame))
         ? clip : action === "idle" ? clips.idle : undefined;
       if (!definitionToUse || !definitionToUse.frames.every(([frame]) => atlas.has(frame))) continue;
@@ -125,8 +130,17 @@ export function registerFighterAnimations(
       createTimedAnimation(baseKey + "_charge", atlas,
         [[2,beat[0]],[3,beat[1]],[4,beat[2]],[5,beat[3]],[4,beat[2]],[3,beat[1]]]
           .map(([cel, ms]) => ["ki-" + cel, ms] as const), -1);
+      const releaseCels = atlas.has("ki-recovery")
+        ? ["ki-5", "ki-4", "ki-3", "ki-recovery", "ki-1", "ki-0"]
+        : ["ki-5", "ki-4", "ki-3", "ki-2", "ki-1", "ki-0"];
       createTimedAnimation(baseKey + "_chargerecovery", atlas,
-        [5,4,3,2,1,0].map((cel,i) => ["ki-" + cel, (i < 4 ? beat[i] : beat[0]) * .57] as const));
+        releaseCels.map((cel, i) => [cel, (i < 4 ? beat[i] : beat[0]) * .57] as const));
+    }
+    if (atlas.has("spirit-0")) {
+      createTimedAnimation(baseKey + "_genki", atlas,
+        [["spirit-0", 140], ["spirit-1", 250], ["spirit-2", 160]]);
+      createTimedAnimation(baseKey + "_genkirelease", atlas,
+        [["spirit-4", 170], ["spirit-5", 210]]);
     }
     // Only the dedicated fighter sheets carry a full, character-specific set.
     for (const [action, frames] of Object.entries(plantedClips(texKey, frame => atlas.has(frame),

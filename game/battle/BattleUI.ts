@@ -1,3 +1,4 @@
+import { guardPostureStyle } from "./GuardPostureStyle";
 import { isOnlineMode } from "../types";
 import { Responsive } from "../utils/Responsive";
 import { StoryStatsMath } from "../systems/StoryStatsMath";
@@ -13,6 +14,7 @@ export class BattleUI {
   p2HpBar!: Phaser.GameObjects.Rectangle;
   p2KiBar!: Phaser.GameObjects.Rectangle;
   logText!: Phaser.GameObjects.Text;
+  private parryLabels?: [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
   p1KiPulseTween?: Phaser.Tweens.Tween;
   p2KiPulseTween?: Phaser.Tweens.Tween;
   p1KiPulseDuration: number = 0;
@@ -261,6 +263,24 @@ export class BattleUI {
       })
       .setOrigin(1, 0);
     this.p2HudContainer.add([p2GuardBg, this.p2GuardBar, this.p2GuardText]);
+
+    const parryLabel = (parent: Phaser.GameObjects.Container, x: number) => {
+      const label = bs.add.text(x, 101, "Perry", {
+        fontSize: "13px",
+        fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+        fontStyle: "bold",
+        color: "#f1e5b1",
+        stroke: "#08111e",
+        strokeThickness: 2,
+        resolution: 2,
+      }).setOrigin(0.5, 0).setAlpha(0);
+      parent.add(label);
+      return label;
+    };
+    this.parryLabels = [
+      parryLabel(this.p1HudContainer, 150),
+      parryLabel(this.p2HudContainer, 810),
+    ];
 
     // Reset tracking state for new rounds
     this.lastP1HpP = 1;
@@ -635,57 +655,28 @@ export class BattleUI {
         }
       }
 
-      // Guard / Posture Bars Update
-      if (this.p1GuardBar && this.p1GuardBar.active) {
-        const clampedP1Guard = Phaser.Math.Clamp(p1GuardP, 0, 1);
-        this.p1GuardBar.scaleX = clampedP1Guard;
-
-        if (clampedP1Guard >= 0.85) {
-          this.p1GuardBar.fillColor = 0xff2200; // Danger Red
-          if (this.p1GuardText) {
-            this.p1GuardText.setText(clampedP1Guard >= 1 ? "💥 QUEBRADA!" : "⚠️ POSTURA CRÍTICA!");
-            this.p1GuardText.setColor("#ff3333");
-          }
-        } else if (clampedP1Guard >= 0.5) {
-          this.p1GuardBar.fillColor = 0xf39c12; // Warning Amber
-          if (this.p1GuardText) {
-            this.p1GuardText.setText("🛡️ INSTÁVEL");
-            this.p1GuardText.setColor("#f59e0b");
-          }
-        } else {
-          this.p1GuardBar.fillColor = 0x3498db; // Normal Stance
-          if (this.p1GuardText) {
-            this.p1GuardText.setText("🛡️ POSTURA");
-            this.p1GuardText.setColor("#94a3b8");
-          }
-        }
-      }
-
-      if (this.p2GuardBar && this.p2GuardBar.active) {
-        const clampedP2Guard = Phaser.Math.Clamp(p2GuardP, 0, 1);
-        this.p2GuardBar.scaleX = clampedP2Guard;
-
-        if (clampedP2Guard >= 0.85) {
-          this.p2GuardBar.fillColor = 0xff2200;
-          if (this.p2GuardText) {
-            this.p2GuardText.setText(clampedP2Guard >= 1 ? "QUEBRADA! 💥" : "POSTURA CRÍTICA! ⚠️");
-            this.p2GuardText.setColor("#ff3333");
-          }
-        } else if (clampedP2Guard >= 0.5) {
-          this.p2GuardBar.fillColor = 0xf39c12;
-          if (this.p2GuardText) {
-            this.p2GuardText.setText("INSTÁVEL 🛡️");
-            this.p2GuardText.setColor("#f59e0b");
-          }
-        } else {
-          this.p2GuardBar.fillColor = 0x3498db;
-          if (this.p2GuardText) {
-            this.p2GuardText.setText("POSTURA 🛡️");
-            this.p2GuardText.setColor("#94a3b8");
-          }
-        }
-      }
+      const now = this.scene.time.now;
+      const posture = (isP1: boolean, gauge: number, stunnedUntil: number) => {
+        const bar = isP1 ? this.p1GuardBar : this.p2GuardBar;
+        const label = isP1 ? this.p1GuardText : this.p2GuardText;
+        if (!bar?.active) return;
+        const pressure = Phaser.Math.Clamp(gauge, 0, 1);
+        const style = guardPostureStyle(pressure, now < stunnedUntil, isP1);
+        bar.scaleX = pressure;
+        bar.fillColor = style.bar;
+        label?.setText(style.text).setColor(style.color);
+      };
+      posture(true, p1GuardP, this.scene.p1StunnedUntil);
+      posture(false, p2GuardP, this.scene.p2StunnedUntil);
     }
+  }
+
+  showParry(isP1: boolean) {
+    const label = this.parryLabels?.[isP1 ? 0 : 1];
+    if (!label?.active) return;
+    this.scene.tweens.killTweensOf(label);
+    label.setAlpha(1);
+    this.scene.tweens.add({ targets: label, alpha: 0, delay: 600, duration: 200 });
   }
 
   showLog(m: string) {

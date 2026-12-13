@@ -107,7 +107,7 @@ export function strikeProperties(fighter: string, slot: 0 | 1 | 2, scale = 3, eq
   const profile = profileFor(fighter);
   const implement = comboImplement(fighter, slot, equippedSword);
   const nominal = equippedSword ? 45 : authoredReach[fighter]?.[slot] ?? profile.reach[slot];
-  return { reach: nominal * Math.abs(scale), damage: profile.damage[slot], ki: profile.ki?.[slot] ?? 0, implement };
+  return { reach: nominal * Math.abs(scale), damage: profile.damage[slot], ki: profile.ki?.[slot] ?? 0, implement, style: equippedSword ? "punch" as const : profile.styles[slot] };
 }
 
 export function inPlantedReach(dx: number, dy: number, facing: -1 | 1, reach: number): boolean {

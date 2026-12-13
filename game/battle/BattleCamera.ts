@@ -1,4 +1,4 @@
-import { fitArenaView, type ArenaView } from "./ArenaPlacement";
+import { fitArenaView, type ArenaView, type SpiritBombEnvelope } from "./ArenaPlacement";
 import { arenaFighterEnvelope } from "./FighterFootprint";
 import Phaser from "phaser";
 import type BattleScene from "../scenes/BattleScene";
@@ -14,6 +14,7 @@ export class BattleCamera {
   camera: Phaser.Cameras.Scene2D.Camera;
   private lastShakeTime: number = 0;
   private framing?: ArenaView;
+  private readonly spiritBombs = new Map<Phaser.GameObjects.Image, () => number>();
   private vignette?: Phaser.GameObjects.Image;
 
   constructor(scene: BattleScene) {
@@ -73,6 +74,26 @@ export class BattleCamera {
     update();
   }
 
+  trackSpiritBomb(orb: Phaser.GameObjects.Image, upcomingRise: () => number) {
+    this.spiritBombs.set(orb, upcomingRise);
+    return () => { this.spiritBombs.delete(orb); };
+  }
+
+  private spiritBombBounds(): SpiritBombEnvelope | undefined {
+    if (!this.spiritBombs.size) return;
+    const bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, rise: 0 };
+    let anticipatedTop = Infinity;
+    for (const [orb, upcomingRise] of this.spiritBombs) {
+      bounds.left = Math.min(bounds.left, orb.x - orb.displayWidth / 2);
+      bounds.right = Math.max(bounds.right, orb.x + orb.displayWidth / 2);
+      bounds.top = Math.min(bounds.top, orb.y - orb.displayHeight / 2);
+      bounds.bottom = Math.max(bounds.bottom, orb.y + orb.displayHeight / 2);
+      anticipatedTop = Math.min(anticipatedTop, orb.y - orb.displayHeight / 2 - upcomingRise());
+    }
+    bounds.rise = bounds.top - anticipatedTop;
+    return bounds;
+  }
+
   followFighters(player:Phaser.GameObjects.Sprite,enemy:Phaser.GameObjects.Sprite,floor:number,delta:number) {
     const {camera,scene}=this;
     const {displaySize,parentSize}=scene.scale;
@@ -82,7 +103,7 @@ export class BattleCamera {
     const height=camera.height*fraction(parentSize.height,displaySize.height);
     const initial=this.framing??{x:(player.x+enemy.x)/2,y:camera.height/2,zoom:1};
     const view=fitArenaView(arenaFighterEnvelope(player),arenaFighterEnvelope(enemy),floor,width,height,initial,delta,
-      !!scene.battleInput?.mobileControls.length);
+      !!scene.battleInput?.mobileControls.length,this.spiritBombBounds());
     this.framing=view;
     camera.setZoom(view.zoom).centerOn(view.x,view.y);
     scene.battleEnvironment?.fitToCamera(camera,floor);

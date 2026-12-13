@@ -17,22 +17,30 @@ export function placeArenaStep(previousX:number,desiredX:number,rivalX:number,ve
 
 export type ArenaView={x:number;y:number;zoom:number};
 export type FighterEnvelope={left:number;right:number;top:number;bottom:number};
+export type SpiritBombEnvelope=FighterEnvelope & { rise:number };
+
 export function fitArenaView(a:FighterEnvelope,b:FighterEnvelope,floor:number,width:number,height:number,
-  current:ArenaView,delta:number,touchHud=false):ArenaView {
-  const left=Math.min(a.left,b.left),right=Math.max(a.right,b.right);
-  const top=Math.min(a.top,b.top),bottom=Math.max(a.bottom,b.bottom,floor+18);
+  current:ArenaView,delta:number,touchHud=false,spirit?:SpiritBombEnvelope):ArenaView {
+  const left=Math.min(a.left,b.left,spirit?.left??Infinity);
+  const right=Math.max(a.right,b.right,spirit?.right??-Infinity);
+  const top=Math.min(a.top,b.top,spirit?.top??Infinity);
+  const bottom=Math.max(a.bottom,b.bottom,floor+18,spirit?.bottom??-Infinity);
   const xRoom=Math.max(1,width/2-36);
-  const headRoom=Math.max(1,height/2-(touchHud?72:28));
+  const headRoom=Math.max(1,height/2-(touchHud||spirit?72:28));
   const footRoom=Math.max(1,height/2-28);
   const yRoom=headRoom+footRoom;
-  const softZoom=Math.min(1,(2*xRoom)/Math.max(1,right-left+56),yRoom/Math.max(1,bottom-top+6));
+  // Make room for the impending lift while the palms are still low.
+  // Only the real envelope constrains the current frame.
+  const anticipatedTop=spirit ? Math.min(top,spirit.top-spirit.rise) : top;
+  const softZoom=Math.min(1,(2*xRoom)/Math.max(1,right-left+56),yRoom/Math.max(1,bottom-anticipatedTop+6));
   const hardZoom=Math.min(1,(2*xRoom)/Math.max(1,right-left),yRoom/Math.max(1,bottom-top));
   // Smooth within safe limits, but never catch up after a fighter already left the view.
-  const t=1-Math.exp(-Math.max(0,delta)/145);
+  const t=1-Math.exp(-Math.max(0,delta)/(spirit?.rise ? 48 : 145));
   const zoom=Math.min(current.zoom+(softZoom-current.zoom)*t,hardZoom);
   const mid=(left+right)/2;
   const x=clamp(current.x+(mid-current.x)*t,right-xRoom/zoom,left+xRoom/zoom);
-  const targetY=floor-footRoom*.81/zoom;
+  const groundTarget=floor-footRoom*.81/zoom;
+  const targetY=spirit?.rise ? Math.min(groundTarget,anticipatedTop+headRoom/zoom) : groundTarget;
   const y=clamp(current.y+(targetY-current.y)*t,bottom-footRoom/zoom,top+headRoom/zoom);
   return {x,y,zoom};
 }

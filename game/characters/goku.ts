@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { playSpiritBomb } from "../battle/vfx/SpiritBomb";
+import type BattleScene from "../scenes/BattleScene";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -91,6 +93,11 @@ export class GokuFighter extends Fighter {
     } = params;
     const bs = scene as any;
     const dmg = Math.floor(120 * bs.getDamageMultiplier(transformLevel));
+    const data = isPlayer ? bs.playerData : bs.enemyData;
+    if (data.key === "goku" && bs.textures.exists("goku-spirit-bomb")) {
+      playSpiritBomb(scene as BattleScene, attacker, target, isPlayer, transformLevel, dmg);
+      return null as any;
+    }
 
     // Spirit Bomb gathers energy overhead; Ki recovery keeps both fists down.
     bs.playFighterAnimation(attacker, transformLevel, "genki");
