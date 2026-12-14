@@ -1,3 +1,4 @@
+import { ROSTER_LANDMARKS } from '../../game/sprites/RosterCombatPolish.ts';
 import { jotaroLaunch } from './jotaro.mjs';
 import { POWER_HAND_TRACKS, powerLaunchProfile } from '../../game/sprites/PowerLaunchProfiles.ts';
 
@@ -78,7 +79,10 @@ export default function addPowerLaunch({fighter,atlas,cell,packCell,W,H}) {
   const allHands=atlas.motions.frames??={};
   for (let i=0;i<shape.length;i++){
     const key='launch-'+i;
-    const px=upperWeight(cell('special-'+shape[i]),W,H,weight[i],drop[i]);
+    const staffRelease = fighter === 'frieren_ssj' && i === 5;
+    // The transformed special-3 painting omits the staff. Keep the intact
+    // jeweled staff from the extension cel for the actual beam release.
+    const px=staffRelease ? Buffer.from(cell('punch-3')) : upperWeight(cell('special-'+shape[i]),W,H,weight[i],drop[i]);
     const p=(fighter.startsWith("minipekka") ? allHands["special-"+shape[i]] : undefined) ?? points[i];
     const w=Math.max(0,Math.min(1,(103-p[1])/17));
     const point=[p[0]+Math.round(weight[i]*w),p[1]+Math.round(drop[i]*w)];
@@ -98,7 +102,7 @@ export default function addPowerLaunch({fighter,atlas,cell,packCell,W,H}) {
       }
       gokuHandArt(W,px,point,fighter,i);
     }
-    allHands[key]=point;
+    allHands[key]=ROSTER_LANDMARKS[fighter]?.[key] ?? point;
     const paint = fighter === 'jotaro_ssj' ? jotaroLaunch({cell,W,H,atlas},i,point) : null;
     packCell(key,paint ?? px);
   }

@@ -1,3 +1,5 @@
+import { getAttackSocket } from "../sprites/CombatPoses";
+import { ROSTER_LANDMARKS } from "../sprites/RosterCombatPolish";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -137,7 +139,7 @@ export class SaitamaFighter extends Fighter {
     const targetStartX = target.x;
 
     // Slow dramatic walk
-    bs.playFighterAnimation(attacker, transLevel, "idle");
+    bs.playFighterAnimation(attacker, transLevel, "walk");
 
     // Manga-style speed lines in the background
     const speedLines = bs.add.graphics();
@@ -168,6 +170,8 @@ export class SaitamaFighter extends Fighter {
       ease: "Power1.easeInOut",
       onComplete: () => {
         if (!bs.scene.isActive()) return;
+
+        bs.playFighterAnimation(attacker, transLevel, "idle");
 
         // Everything goes quiet for a second...
         bs.time.delayedCall(300, () => {
@@ -235,7 +239,7 @@ export class SaitamaFighter extends Fighter {
               onComplete: () => {
                 bs.time.delayedCall(200, () => {
                   if (!bs.scene.isActive() || !target.active) return;
-                  target.setX(isPlayer ? 900 : 60);
+                  target.setX(Phaser.Math.Clamp(targetStartX + (attacker.flipX ? -190 : 190), 66, 1934));
                   bs.tweens.add({
                     targets: target,
                     x: targetStartX,
@@ -278,16 +282,20 @@ export class SaitamaFighter extends Fighter {
     const startY = attacker.y;
     const transLevel = transformLevel;
     const targetStartX = target.x;
+    const targetStartY = target.y;
+    const facing = attacker.flipX ? -1 : 1;
+    const head = () => getAttackSocket(attacker, ROSTER_LANDMARKS.saitama.head);
 
     // specialSupremeHeadbutt
     const dmg = Math.floor(130 * bs.getDamageMultiplier(transLevel));
 
+    const anchor = head();
     // Preparation: Wind gathering effect
     for (let i = 0; i < 15; i++) {
       const p = bs.add
         .circle(
-          attacker.x + Phaser.Math.Between(-60, 60),
-          attacker.y + Phaser.Math.Between(-60, 60),
+          anchor.x + Phaser.Math.Between(-60, 60),
+          anchor.y + Phaser.Math.Between(-60, 60),
           Phaser.Math.Between(2, 4),
           0xffffff,
           0.8,
@@ -295,8 +303,8 @@ export class SaitamaFighter extends Fighter {
         .setDepth(15);
       bs.tweens.add({
         targets: p,
-        x: attacker.x,
-        y: attacker.y - 45,
+        x: anchor.x - facing * 60,
+        y: anchor.y,
         alpha: 0,
         scale: 0.2,
         duration: 600,
@@ -306,24 +314,25 @@ export class SaitamaFighter extends Fighter {
 
     bs.tweens.add({
       targets: attacker,
-      x: attacker.x + (isPlayer ? -60 : 60),
+      x: Phaser.Math.Clamp(startX - facing * 60, 66, 1934),
       duration: 500,
       ease: "Cubic.easeOut",
       onComplete: () => {
         if (!bs.scene.isActive()) return;
 
         // Head glint
-        const glow = bs.add
-          .circle(attacker.x, attacker.y - 45, 12, 0xffffff, 1)
-          .setDepth(20);
+        const point = head();
+        const glow = bs.add.circle(point.x, point.y, 12, 0xffffff, 1).setDepth(20);
         bs.tweens.add({ targets: glow, scale: 6, alpha: 0, duration: 200 });
 
         if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-        // DASH! (Almost instantaneous)
+        // The lunge has a forward pose instead of sliding with both feet down.
+        bs.playFighterAnimation(attacker, transLevel, "dash");
         bs.tweens.add({
           targets: attacker,
-          x: target.x + (attacker.x < target.x ? 30 : -30),
+          x: Phaser.Math.Clamp(target.x - facing * 30, 66, 1934),
+          onUpdate: () => { const spot = head(); glow.setPosition(spot.x, spot.y); },
           duration: 60,
           ease: "Linear",
           onComplete: () => {
@@ -337,9 +346,9 @@ export class SaitamaFighter extends Fighter {
             // PHYSICS-BASED KNOCKBACK (Intense)
             bs.tweens.add({
               targets: target,
-              x: target.x + (attacker.x < target.x ? 400 : -400),
+              x: Phaser.Math.Clamp(target.x + facing * 400, 66, 1934),
               y: target.y - 100,
-              angle: isPlayer ? 20 : -20,
+              angle: facing * 20,
               duration: 500,
               ease: "Expo.easeOut",
               onComplete: () => {
@@ -347,7 +356,7 @@ export class SaitamaFighter extends Fighter {
                 bs.tweens.add({
                   targets: target,
                   x: targetStartX,
-                  y: startY,
+                  y: targetStartY,
                   angle: 0,
                   duration: 400,
                   ease: "Bounce.easeOut",
@@ -361,6 +370,7 @@ export class SaitamaFighter extends Fighter {
               bs.tweens.add({
                 targets: attacker,
                 x: startX,
+                y: startY,
                 duration: 200,
                 ease: "Power2",
                 onComplete: () => bs.onSpecialComplete(isPlayer),
