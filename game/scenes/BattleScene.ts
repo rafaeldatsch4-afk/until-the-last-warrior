@@ -1,4 +1,5 @@
 import { drawGokuUltraInstinctHD, playGokuUltraInstinctEntry } from "../sprites/GokuUltraInstinctHD";
+import { drawFighterIllustration, loadActiveFighterIllustrations } from "../sprites/FighterIllustration";
 import { easePlantedRelease, reflectPlantedPhase } from "../sprites/GroundedStride";
 import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
@@ -468,6 +469,8 @@ export default class BattleScene extends Phaser.Scene {
       this.enemyData =
         available[Phaser.Math.Between(0, available.length - 1)] || chars[1];
     }
+
+    loadActiveFighterIllustrations(this, [this.playerData.key, this.enemyData.key]);
 
     // Rebuild local/cloud custom saves before creating either fighter sprite.
     ensureCustomAppearance(this,this.playerData);
@@ -2026,6 +2029,7 @@ export default class BattleScene extends Phaser.Scene {
       .setScale(3) // Scaled down from 4 to fit screen better (Texture height 128 * 3 = 384px)
       .setDepth(1);
 
+    drawFighterIllustration(this.player, () => this.p1SuperActive);
     if (this.playerData.key === "goku") drawGokuUltraInstinctHD(this.player);
 
     if (this.playerData.key === "custom_999") {
@@ -2100,6 +2104,7 @@ export default class BattleScene extends Phaser.Scene {
       .setFlipX(true)
       .setDepth(1);
 
+    drawFighterIllustration(this.enemy, () => this.p2SuperActive);
     if (this.enemyData.key === "goku") drawGokuUltraInstinctHD(this.enemy);
 
     if (this.enemyData.key === "custom_999") {

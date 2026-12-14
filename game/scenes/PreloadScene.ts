@@ -14,7 +14,8 @@ import gear5RibbonUrl from "../assets/powers/luffy-gear5-ribbon.png?url";
 import luffyRubberUrl from "../assets/powers/luffy-rubber-strike.png?url";
 import luffySteamUrl from "../assets/powers/luffy-gear2-steam.png?url";
 import dioAlarmUrl from "../assets/powers/dio-alarm.png?url";
-import dioCarryUrl from "../assets/powers/dio-world-carry.png?url";
+import dioCarryUrl from "../assets/powers/dio-world-carry-hd.webp?url";
+import { DIO_CARRY_FRAME_WIDTH, DIO_CARRY_FRAME_HEIGHT } from "../sprites/DioWorldCarryArt";
 import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
@@ -76,7 +77,7 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet("luffy-gear2-steam", luffySteamUrl, { frameWidth: 192, frameHeight: 192 });
     this.load.image("dio-road-roller", dioRollerUrl);
     this.load.image("dio-alarm", dioAlarmUrl);
-    this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: 128, frameHeight: 112 });
+    this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: DIO_CARRY_FRAME_WIDTH, frameHeight: DIO_CARRY_FRAME_HEIGHT });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);

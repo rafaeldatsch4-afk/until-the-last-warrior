@@ -1,3 +1,4 @@
+import { drawFighterIllustration } from "../sprites/FighterIllustration";
 import { drawPowerBeam } from "./vfx/PowerArt";
 import { getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { SpecialEffects } from "./vfx/SpecialEffects";
@@ -841,6 +842,8 @@ export class BattleEffects {
         .setRotation(sprite.rotation)
         .setAlpha(initialAlpha)
         .setDepth(Math.max(1, sprite.depth - 1));
+
+      drawFighterIllustration(ghost);
 
       if (options.blendMode !== undefined) {
         ghost.setBlendMode(options.blendMode);

@@ -29,5 +29,25 @@ registerRoute(new NavigationRoute(async (options) => {
   return offlineShell(options);
 }, { denylist: [/^\/api(?:\/|$)/] }));
 
+// Installed players fetch new illustrated atlases only when their fighter
+// is picked. Keep a small offline cache of those hashed files, not the roster.
+registerRoute(({ sameOrigin, url }) =>
+  sameOrigin && url.pathname.startsWith('/assets/fighter-illustration/'),
+async ({ event, request }) => {
+  const cache = await caches.open('utlw-fighter-illustrations').catch(() => null);
+  const cached = await cache?.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (cache && response.ok) {
+    const clone = response.clone();
+    event.waitUntil((async () => {
+      await cache.put(request, clone);
+      const fileKeys = await cache.keys();
+      await Promise.all(fileKeys.slice(0, Math.max(0, fileKeys.length - 18)).map(key => cache.delete(key)));
+    })().catch(() => undefined));
+  }
+  return response;
+});
+
 addRoute();
 cleanupOutdatedCaches();

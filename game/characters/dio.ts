@@ -4,6 +4,7 @@ import type { AttackParams } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { DIO_ALARM_DAMAGE, DIO_ALARM_ADVANCE_MS, DIO_ALARM_RANGE, dioAlarmMotion, dioAlarmHits, DIO_TIME_STOP_MS } from "../utils/DioTimeStop";
 import { dioRollerHits, dioRollerMotion, DIO_ROLLER_IMPACT_MS, DIO_ROLLER_RECOVERY_MS } from "../utils/DioRollerMotion";
+import { DIO_CARRY_DENSITY } from "../sprites/DioWorldCarryArt";
 import gripByFrame from "../assets/powers/dio-world-grips.json";
 
 const GOLD = 0xfac454;
@@ -58,12 +59,12 @@ export class DioFighter extends Fighter {
     const goalY = reaches ? defender.y + 82 : hand.y + 16;
     const dial = scene.add.image(0,0,"dio-alarm").setOrigin(.5,.72).setDepth(11).setName("dio-alarm-clock");
     const stand = scene.add.image(0,0,"dio-world-carry",0).setDepth(12)
-      .setScale(facing*1.8,1.8).setName("dio-alarm-stand");
+      .setScale(facing * 1.8 / DIO_CARRY_DENSITY, 1.8 / DIO_CARRY_DENSITY).setName("dio-alarm-stand");
     const cursor={t:0};
     const animateCarry=()=>{
       const shot=dioAlarmMotion(hand.x,hand.y-28,goalX,goalY,facing,cursor.t);
       const [gx,gy]=gripByFrame[shot.frame];
-      stand.setFrame(shot.frame).setDisplayOrigin(gx,gy).setPosition(shot.x,shot.y);
+      stand.setFrame(shot.frame).setDisplayOrigin(gx * DIO_CARRY_DENSITY, gy * DIO_CARRY_DENSITY).setPosition(shot.x,shot.y);
       dial.setPosition(shot.x,shot.y).setAngle(shot.angle).setFlipX(facing<0)
         .setDisplaySize(125*shot.scale,125*shot.scale);
     };
@@ -95,7 +96,7 @@ export class DioFighter extends Fighter {
             if(!scene.scene.isActive()||!dial.active)return;
             dial.destroy();
             const [gx,gy]=gripByFrame[3];
-            stand.setFrame(3).setDisplayOrigin(gx,gy);
+            stand.setFrame(3).setDisplayOrigin(gx * DIO_CARRY_DENSITY, gy * DIO_CARRY_DENSITY);
             scene.tweens.add({targets:stand,alpha:0,duration:48,onComplete:()=>stand.destroy()});
             scene.soundManager?.playWithVariation("sfx_explosion", .47, 40, 160);
             const puff=scene.add.graphics().setDepth(10).setPosition(goalX,goalY).setName("dio-alarm-pop");
@@ -231,7 +232,7 @@ export class DioFighter extends Fighter {
     const floor = (isPlayer ? scene.p2StartPos.y : scene.p1StartPos.y) + 171;
     const glitter = scene.add.graphics().setDepth(10);
     const roller = scene.add.image(0, 0, "dio-road-roller").setOrigin(.5, .65).setDepth(11);
-    const stand = scene.add.image(0, 0, "dio-world-carry", 0).setDepth(12).setScale(facing * 2.45, 2.45);
+    const stand = scene.add.image(0, 0, "dio-world-carry", 0).setDepth(12).setScale(facing * 2.45 / DIO_CARRY_DENSITY, 2.45 / DIO_CARRY_DENSITY);
     stand.setName("dio-world-carry");
     const targetMark = scene.add.ellipse(goal, floor, 176, 23, 0x22161d, .45)
       .setStrokeStyle(2, GOLD, .55).setDepth(0);
@@ -240,7 +241,7 @@ export class DioFighter extends Fighter {
     const render = () => {
       const s = dioRollerMotion(launchX, goal, floor, facing, cursor.t);
       const [gx, gy] = gripByFrame[s.frame];
-      stand.setFrame(s.frame).setDisplayOrigin(gx, gy);
+      stand.setFrame(s.frame).setDisplayOrigin(gx * DIO_CARRY_DENSITY, gy * DIO_CARRY_DENSITY);
       stand.setPosition(s.gripX, s.gripY).setAlpha(s.phase === "summon" ? .4 + .6 * s.opacity : s.opacity);
       roller.setPosition(s.gripX, s.gripY).setDisplaySize(183 * s.rollerScale, 123 * s.rollerScale)
         .setFlipX(facing < 0).setAngle(s.angle).setAlpha(s.opacity);
