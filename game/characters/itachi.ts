@@ -99,11 +99,8 @@ export class ItachiFighter extends Fighter {
     bs.playFighterAnimation(attacker, transformLevel, "special");
     if (bs.soundManager) bs.soundManager.playBeamFire();
     bs.effects.specials.play("amaterasu", target, 0x8b2454, attacker.flipX ? -1 : 1);
-    // Visual preparation/release only; original damage and completion times remain.
-    bs.time.delayedCall(250, () => {
-      if (bs.scene.isActive() && attacker.active)
-        bs.playFighterAnimation(attacker, transformLevel, "attack");
-    });
+    // Amaterasu is cast with the eyes; hold the existing hand seal,
+    // not a generic kick halfway through the flame effect.
     bs.time.delayedCall(1000, () => {
       if (!bs.scene.isActive()) return;
       if (bs.soundManager) bs.soundManager.playExplosion(true);
@@ -128,7 +125,6 @@ export class ItachiFighter extends Fighter {
     // Keep combat on the scene clock, independent of visual quality and tweens.
     bs.time.delayedCall(1550, () => {
       if (!bs.scene.isActive()) return;
-      if (attacker.active) bs.playFighterAnimation(attacker, transformLevel, "attack");
       if (bs.soundManager) bs.soundManager.playExplosion(true);
     });
     bs.time.delayedCall(2200, () => {

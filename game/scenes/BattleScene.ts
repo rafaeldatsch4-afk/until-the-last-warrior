@@ -19,6 +19,7 @@ import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { luffyWalkMultiplier } from "../utils/LuffyElastic";
 import { ARENA_WIDTH, ARENA_WALL_LEFT, ARENA_WALL_RIGHT, arenaLandingWeight, placeArenaStep } from "../battle/ArenaPlacement";
 import { standingOriginY } from "../battle/FighterFootprint";
+import { attackSide, hasRosterCombatPolish } from "../sprites/RosterCombatPolish";
 import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
 import { advanceWalkCycle, settleWalkProgress, shouldSettleWalk, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
@@ -2331,7 +2332,7 @@ export default class BattleScene extends Phaser.Scene {
       ? sampleAlternatingGait(gait, position, distance) : advanceWalkCycle(cycle!, position, distance);
     const previous = this.walkPlayback.get(sprite);
     const data = sprite === this.player ? this.playerData : this.enemyData;
-    const preservesPlant = data.key === "goku" || data.key === "batman" || data.key === "spiderman";
+    const preservesPlant = data.key === "goku" || hasRosterCombatPolish(data.key);
     const planted = local && preservesPlant && gait && !gait.wheeled ? gait : undefined;
     if (local && shouldSettleWalk(!!desiredWalk, moved)) {
       // Release, stage wall, and body collision all settle the walk. Without
@@ -2627,6 +2628,12 @@ export default class BattleScene extends Phaser.Scene {
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
     const attackerData = isPlayer ? this.playerData : this.enemyData;
+    // The last movement frame can face away just as KI is pressed. Lock
+    // the reviewed ranged poses toward the opponent before sampling a socket.
+    if (attackType === "ki" && hasRosterCombatPolish(attackerData.key)) {
+      attacker.setFlipX(attackSide(attacker.x, target.x, getAttackDirection(attacker)) < 0);
+    }
+
 
     const dist = Math.abs(attacker.x - target.x);
     const yDist = Math.abs((attacker.y || 0) - (target.y || 0));

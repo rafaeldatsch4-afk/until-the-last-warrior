@@ -1,6 +1,4 @@
 import Phaser from "phaser";
-import { getAttackSocket } from "../sprites/CombatPoses";
-import type { MotionSocketMap } from "../sprites/FighterMotionClips";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -31,7 +29,7 @@ export class JotaroFighter extends Fighter {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Jotaro Ki: Star Finger (or throwing something)
-      bs.playFighterAnimation(attacker, transLevel, "punch");
+      bs.playMeleeAnimation(attacker, transLevel, 1, false, "punch", true);
       if (bs.cache.audio.exists("sfx_ki"))
         bs.sound.play("sfx_ki", { volume: 0.8 });
 
@@ -86,8 +84,7 @@ export class JotaroFighter extends Fighter {
     // specialStarFinger
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
-    // Keep the actual release drawing in view. Capture the same established
-    // default punch socket from the old entry without changing its coordinate.
+    // Keep the actual release drawing and use its fingertip, not the normal punch.
     const release = attacker.anims.currentAnim?.key.endsWith("_castrelease");
     if (!release) bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
@@ -107,34 +104,28 @@ export class JotaroFighter extends Fighter {
     });
 
     // Elongated purple beam
-    const sockets = (attacker.texture as Phaser.Textures.Texture & { motionSockets?: MotionSocketMap }).motionSockets;
-    const hand = release && sockets
-      ? getAttackSocket(attacker, sockets.punch)
-      : bs.getHandPosition(isPlayer);
-    const fingerGlow = bs.add
-      .rectangle(hand.x, hand.y, 20, 20, 0x8a2be2)
-      .setDepth(14)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.6);
-    const finger = bs.add
-      .rectangle(hand.x, hand.y, 10, 10, 0x8a2be2)
-      .setDepth(15);
-    const fingerCore = bs.add
-      .rectangle(hand.x, hand.y, 4, 4, 0xffffff)
-      .setDepth(16);
-
+    const hand = bs.getHandPosition(isPlayer);
+    const finger = bs.add.graphics().setName("jotaro-star-finger").setDepth(16);
+    const tip = { length: 0 };
+    const dir = attacker.flipX ? -1 : 1;
+    const length = Math.max(16, (target.x - hand.x) * dir);
+    const drawFinger = () => {
+      const x = hand.x + dir * tip.length;
+      finger.clear();
+      finger.lineStyle(14, 0x8a2be2, .55).lineBetween(hand.x, hand.y, x, hand.y);
+      finger.lineStyle(6, 0xa978ff, .94).lineBetween(hand.x, hand.y, x, hand.y);
+      finger.lineStyle(2, 0xffffff, 1).lineBetween(hand.x, hand.y, x, hand.y);
+    };
     bs.tweens.add({
-      targets: [finger, fingerCore, fingerGlow],
-      x: target.x,
-      scaleX: 40, // Stretch it out
-      duration: 150,
-      ease: "Power2",
+      targets: tip, length, duration: 150, ease: "Power2", onUpdate: drawFinger,
       onComplete: () => {
-        bs.createImpactEffect(target.x, target.y + 120, 0x8a2be2, "beam");
+        if (!bs.scene.isActive()) return;
+        const contactX = hand.x + dir * length;
+        bs.createImpactEffect(contactX, hand.y, 0x8a2be2, "beam");
 
         // Piercing effect
         const pierce = bs.add
-          .circle(target.x, target.y + 120, 30, 0xffffff)
+          .circle(contactX, hand.y, 30, 0xffffff)
           .setDepth(20)
           .setBlendMode(Phaser.BlendModes.ADD);
         bs.tweens.add({
@@ -151,13 +142,11 @@ export class JotaroFighter extends Fighter {
           if (bs.soundManager) bs.soundManager.playPunchImpact(false);
 
         bs.tweens.add({
-          targets: [finger, fingerCore, fingerGlow],
+          targets: finger,
           alpha: 0,
           duration: 150,
           onComplete: () => {
             finger.destroy();
-            fingerCore.destroy();
-            fingerGlow.destroy();
             bs.onSpecialComplete(isPlayer);
           },
         });
@@ -205,6 +194,7 @@ export class JotaroFighter extends Fighter {
       x: target.x + (attacker.x < target.x ? -50 : 50),
       duration: 150,
       ease: "Power2",
+      onUpdate: () => aura.setPosition(attacker.x, attacker.y + 120),
       onComplete: () => {
         // Flurry of punches
         let punches = 0;
@@ -219,8 +209,11 @@ export class JotaroFighter extends Fighter {
 
             // Draw the native Stand strike in phase with the existing barrage.
             // No extra attack timer, animation ID, hit, or socket is introduced.
-            if (transLevel > 0 && attacker.active && attacker.texture.has("jotaro-ora-0")) {
+            if (attacker.active && transLevel > 0 && attacker.texture.has("jotaro-ora-0")) {
+              attacker.anims.stop();
               attacker.setFrame("jotaro-ora-" + (punches % 2));
+            } else if (attacker.active && punches % 5 === 0) {
+              bs.playMeleeAnimation(attacker, transLevel, 1, false, "punch", true);
             }
 
             // Fist graphic

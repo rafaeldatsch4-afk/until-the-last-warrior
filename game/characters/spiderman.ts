@@ -137,10 +137,10 @@ export class SpidermanFighter extends Fighter {
               Math.floor(40 * bs.getDamageMultiplier(transLevel)),
             );
 
-            // Send them flying back
+            // Knock them back away from the impact, not toward the training spawn.
             bs.tweens.add({
               targets: target,
-              x: isPlayer ? bs.p2StartPos.x : bs.p1StartPos.x,
+              x: Phaser.Math.Clamp(target.x + (attacker.flipX ? -150 : 150), 66, 1934),
               duration: 200,
               ease: "Quad.easeOut",
             });
@@ -181,73 +181,46 @@ export class SpidermanFighter extends Fighter {
 
     const beamColor = isIron ? 0xffd700 : 0xaa0000;
 
-    // Dash through screen multiple times! INSTANT KILL MODE
-    bs.playFighterAnimation(attacker, transLevel, "punch");
-
+    // Each hit traverses the target from the last position instead of
+    // picking a random aerial spawn; keep the original hit count and cadence.
     let strikes = 0;
+    const facing = attacker.flipX ? -1 : 1;
     const maxStrikes = isIron ? 8 : 5;
 
     const performStrike = () => {
       if (!bs.scene.isActive()) return;
       if (strikes >= maxStrikes) {
-        // Final return
-        attacker.setAlpha(0);
-        attacker.x = startX;
-        attacker.y = startY;
-        bs.time.delayedCall(150, () => {
-          if (!bs.scene.isActive()) return;
-          attacker.setAlpha(1);
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.onSpecialComplete(isPlayer);
+        attacker.setFlipX(startX < attacker.x);
+        bs.playFighterAnimation(attacker, transLevel, "dash");
+        bs.tweens.add({
+          targets: attacker, x: startX, y: startY, duration: 150, ease: "Sine.easeOut",
+          onComplete: () => {
+            attacker.setFlipX(attacker.x > target.x);
+            bs.onSpecialComplete(isPlayer);
+          },
         });
         return;
       }
 
-      strikes++;
+      const dir = strikes % 2 === 0 ? facing : -facing;
+      const fromX = attacker.x;
+      const toX = Phaser.Math.Clamp(target.x + dir * 48, 66, 1934);
+      attacker.setFlipX(dir < 0);
+      if (strikes % 2 === 0) bs.playMeleeAnimation(attacker, transLevel, 1, false, "punch", true);
 
-      // Random attack vector
-      const fromX = target.x + (Math.random() * 400 - 200);
-      const fromY = target.y + 120 + (Math.random() * 300 - 200);
-
-      attacker.x = fromX;
-      attacker.y = fromY;
-      attacker.setAlpha(0);
-
-      // Show quick line
-      const slash = bs.add.graphics();
-      slash.lineStyle(6, beamColor, 0.8);
-      slash.beginPath();
-      slash.moveTo(fromX, fromY);
-      slash.lineTo(target.x, target.y + 120);
-      slash.strokePath();
-      slash.setDepth(4);
+      const slash = bs.add.graphics().setDepth(4);
+      slash.lineStyle(4, beamColor, 0.65);
+      slash.lineBetween(fromX, attacker.y + 102, toX, target.y + 120);
+      bs.tweens.add({ targets: slash, alpha: 0, duration: 100, onComplete: () => slash.destroy() });
 
       bs.tweens.add({
-        targets: slash,
-        alpha: 0,
-        duration: 100,
-        onComplete: () => slash.destroy(),
-      });
-
-      bs.tweens.add({
-        targets: attacker,
-        x: target.x,
-        y: target.y,
-        alpha: 1,
-        duration: 80,
+        targets: attacker, x: toX, y: target.y, duration: 80, ease: "Linear",
         onComplete: () => {
           if (!bs.scene.isActive()) return;
-          if (bs.soundManager) bs.soundManager.playPunchImpact(true);
-          bs.createImpactEffect(
-            target.x + (Math.random() * 40 - 20),
-            target.y + 120 + (Math.random() * 40 - 20),
-            0xffffff,
-          );
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor((isIron ? 15 : 20) * bs.getDamageMultiplier(transLevel)),
-          );
-
+          bs.soundManager?.playPunchImpact(true);
+          bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
+          bs.takeDamage(!isPlayer, Math.floor((isIron ? 15 : 20) * bs.getDamageMultiplier(transLevel)));
+          strikes++;
           performStrike();
         },
       });

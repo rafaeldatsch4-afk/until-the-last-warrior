@@ -1,4 +1,5 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
+import { ROSTER_LANDMARKS } from "../sprites/RosterCombatPolish";
+import { getAttackDirection, getAttackSocket } from "../sprites/CombatPoses";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -83,37 +84,27 @@ export class ObitoFighter extends Fighter {
     // Obito specialKamui
     const dmg = Math.floor(60 * bs.getDamageMultiplier(transformLevel));
     const startX = attacker.x;
+    const { scaleX, scaleY } = attacker;
+    const facing = getAttackDirection(attacker);
+    const mask = getAttackSocket(attacker, ROSTER_LANDMARKS[transformLevel ? "obito_ssj" : "obito"].kamui);
 
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    // Swirl effect around attacker
-    const swirlGlow = bs.add
-      .circle(attacker.x, attacker.y + 120, 60, 0x000000)
-      .setDepth(14)
-      .setAlpha(0.6);
-    const swirl = bs.add.graphics().setDepth(15);
+    // All layers share the visible mask/eye, not the transparent space above it.
+    const swirlGlow = bs.add.circle(mask.x, mask.y, 60, 0x000000)
+      .setDepth(14).setAlpha(0.6);
+    const swirl = bs.add.graphics().setDepth(15).setPosition(mask.x, mask.y);
     swirl.lineStyle(10, 0x000000, 0.9);
-    swirl.strokeCircle(attacker.x, attacker.y, 40);
-
-    const swirlCore = bs.add
-      .circle(attacker.x, attacker.y + 120, 15, 0x000000)
-      .setDepth(16);
-
-    // Distortion spiral
-    const spiral = bs.add
-      .particles(attacker.x, attacker.y, "particle", {
-        color: [0x000000, 0x444444],
-        colorEase: "quad.out",
-        lifespan: 500,
-        angle: { min: 0, max: 360 },
-        scale: { start: 2, end: 0 },
-        speed: { min: 100, max: 200 },
-        blendMode: "MULTIPLY",
-      })
-      .setDepth(14);
+    swirl.strokeCircle(0, 0, 40);
+    const swirlCore = bs.add.circle(mask.x, mask.y, 15, 0x000000).setDepth(16);
+    const spiral = bs.add.particles(mask.x, mask.y, "particle", {
+      color: [0x000000, 0x444444], colorEase: "quad.out",
+      lifespan: 500, angle: { min: 0, max: 360 }, scale: { start: 1.5, end: 0 },
+      speed: { min: 100, max: 360 }, blendMode: "MULTIPLY",
+    }).setDepth(14);
 
     bs.tweens.add({
-      targets: [swirl, swirlCore],
+      targets: [swirl, swirlCore, swirlGlow],
       scale: 0,
       duration: 300,
       ease: "Cubic.easeIn",
@@ -135,12 +126,13 @@ export class ObitoFighter extends Fighter {
             if (!bs.scene.isActive()) return;
 
             // Instantly warp to target
-            attacker.x = target.x + (attacker.x < target.x ? 60 : -60);
+            attacker.x = Phaser.Math.Clamp(target.x + facing * 60, 66, 1934);
+            attacker.setFlipX(attacker.x > target.x);
 
             // Warp attacker back in
             bs.tweens.add({
               targets: attacker,
-              scale: 2,
+              scaleX, scaleY,
               alpha: 1,
               duration: 100,
               onComplete: () => {
@@ -165,9 +157,10 @@ export class ObitoFighter extends Fighter {
                     onComplete: () => {
                       // Warp back to start position
                       attacker.x = startX;
+                      attacker.setFlipX(facing < 0);
                       bs.tweens.add({
                         targets: attacker,
-                        scale: 2,
+                        scaleX, scaleY,
                         alpha: 1,
                         duration: 100,
                         onComplete: () => {

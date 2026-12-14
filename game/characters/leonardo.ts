@@ -83,33 +83,27 @@ export class LeonardoFighter extends Fighter {
 
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transformLevel));
 
-    bs.playFighterAnimation(attacker, transformLevel, "punch");
-
-    // Quick dash past enemy
+    const startX = attacker.x;
+    const facing = attacker.flipX ? -1 : 1;
+    const past = Phaser.Math.Clamp(target.x + facing * 100, 66, 1934);
+    // Keep the paired blades through the dash. The authored release is lost
+    // if this is replaced immediately by an ordinary, empty-handed jab.
     bs.tweens.add({
-      targets: attacker,
-      x: target.x + (isPlayer ? 100 : -100),
-      duration: 300,
-      ease: "Power2",
+      targets: attacker, x: past, duration: 300, ease: "Power2",
       onComplete: () => {
-        // Minecraft Double Sword Sweep Slash Effect
-        if (bs.createSwordSweepSlash) {
-          bs.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0x2ecc71, 1.5, true);
-        } else if (bs.effects?.createSwordSweepSlash) {
-          bs.effects.createSwordSweepSlash(target.x, target.y + 60, isPlayer, 0x2ecc71, 1.5, true);
-        }
-
-        if (bs.soundManager) bs.soundManager.playSwordSlash(true);
-        bs.createImpactEffect(target.x, target.y + 50, 0x00ff00, "super");
+        if (!bs.scene.isActive()) return;
+        bs.effects?.createSwordSweepSlash(target.x, target.y + 100, facing > 0, 0x2ecc71, 1.5, true);
+        bs.soundManager?.playSwordSlash(true);
+        bs.createImpactEffect(target.x, target.y + 100, 0x00ff00, "super");
         bs.takeDamage(!isPlayer, dmg);
-
-        bs.time.delayedCall(400, () => {
-          if (!bs.scene.isActive()) return;
-          attacker.x = isPlayer
-            ? Math.min(target.x - 150, target.x)
-            : Math.max(target.x + 150, target.x);
-          bs.playFighterAnimation(attacker, transformLevel, "idle");
-          bs.onSpecialComplete(isPlayer);
+        attacker.setFlipX(startX < attacker.x);
+        bs.playFighterAnimation(attacker, transformLevel, "dash");
+        bs.tweens.add({
+          targets: attacker, x: startX, duration: 400, ease: "Sine.easeInOut",
+          onComplete: () => {
+            attacker.setFlipX(attacker.x > target.x);
+            bs.onSpecialComplete(isPlayer);
+          },
         });
       },
     });
@@ -131,43 +125,40 @@ export class LeonardoFighter extends Fighter {
 
     const dmg = Math.floor(80 * bs.getDamageMultiplier(transformLevel));
 
-    bs.playFighterAnimation(attacker, transformLevel, "punch");
-
+    const startX = attacker.x;
+    const facing = attacker.flipX ? -1 : 1;
     let hits = 0;
-    const slashInterval = bs.time.addEvent({
-      delay: 100,
-      repeat: 9,
-      callback: () => {
-        if (!bs.scene.isActive()) return;
-        hits++;
-        attacker.x = target.x + (Math.random() - 0.5) * 200;
-        attacker.y = target.y - 50 + (Math.random() - 0.5) * 100;
-
-        if (hits % 2 === 0) {
-          if (bs.createSwordSweepSlash) {
-            bs.createSwordSweepSlash(target.x + (Math.random() - 0.5) * 60, target.y + 40 + (Math.random() - 0.5) * 40, isPlayer, 0x2ecc71, 1.1);
-          } else if (bs.effects?.createSwordSweepSlash) {
-            bs.effects.createSwordSweepSlash(target.x + (Math.random() - 0.5) * 60, target.y + 40 + (Math.random() - 0.5) * 40, isPlayer, 0x2ecc71, 1.1);
-          }
-
-        }
-        if (bs.soundManager) bs.soundManager.playSwordSlash(false);
-      },
-    });
-
+    const sweep = () => {
+      if (!bs.scene.isActive()) return;
+      const dir = hits % 2 === 0 ? facing : -facing;
+      attacker.setFlipX(dir < 0);
+      if (hits % 2 === 0) bs.playFighterAnimation(attacker, transformLevel, "dash");
+      bs.tweens.add({
+        targets: attacker,
+        x: Phaser.Math.Clamp(target.x + dir * 68, 66, 1934),
+        duration: 100, ease: "Linear",
+        onComplete: () => {
+          if (!bs.scene.isActive()) return;
+          hits++;
+          if (hits % 2 === 0) bs.effects?.createSwordSweepSlash(target.x, target.y + 100, dir > 0, 0x2ecc71, 1.1);
+          bs.soundManager?.playSwordSlash(false);
+          if (hits < 10) sweep();
+        },
+      });
+    };
+    sweep();
     bs.time.delayedCall(1200, () => {
       if (!bs.scene.isActive()) return;
-
-      if (bs.soundManager) bs.soundManager.playExplosion(true);
+      bs.soundManager?.playExplosion(true);
       bs.takeDamage(!isPlayer, dmg);
-
-      bs.time.delayedCall(500, () => {
-        if (!bs.scene.isActive()) return;
-        const startPos = isPlayer ? bs.p1StartPos : bs.p2StartPos;
-        attacker.x = startPos.x;
-        attacker.y = startPos.y;
-        bs.playFighterAnimation(attacker, transformLevel, "idle");
-        bs.onSpecialComplete(isPlayer);
+      attacker.setFlipX(startX < attacker.x);
+      bs.playFighterAnimation(attacker, transformLevel, "dash");
+      bs.tweens.add({
+        targets: attacker, x: startX, duration: 500, ease: "Sine.easeInOut",
+        onComplete: () => {
+          attacker.setFlipX(attacker.x > target.x);
+          bs.onSpecialComplete(isPlayer);
+        },
       });
     });
 

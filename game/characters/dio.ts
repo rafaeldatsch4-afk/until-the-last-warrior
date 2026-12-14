@@ -25,7 +25,7 @@ export class DioFighter extends Fighter {
     } else if (p.transformLevel > 0) {
       this.standBarrage(scene, p);
     } else {
-      scene.playFighterAnimation(p.attacker, p.transformLevel, "punch");
+      scene.playMeleeAnimation(p.attacker, p.transformLevel, 1, false, "punch", true);
       this.knives(scene, p, 1, 12, 470);
     }
   }
@@ -200,7 +200,7 @@ export class DioFighter extends Fighter {
   }
 
   private standBarrage(scene: BattleScene, p: AttackParams) {
-    scene.playFighterAnimation(p.attacker, p.transformLevel, "punch");
+    scene.playMeleeAnimation(p.attacker, p.transformLevel, 1, false, "punch", true);
     const hand = scene.getHandPosition(p.isPlayer);
     const facing = p.attacker.flipX ? -1 : 1;
     for (let i = 0; i < 4; i++) {

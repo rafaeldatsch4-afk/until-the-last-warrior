@@ -16,7 +16,7 @@ R=2; W=192*R; H=128*R; MW=2048; PAD=4
 Y,X=np.indices((H,W)); lx=X/R; ly=Y/R
 LIVE_SHA={
  'frieren':'f1c2213ffaacf6a662a4ec23759af202176a0b8485262b058cb049561f7d1c31',
- 'frieren_ssj':'46d3d2098d3f21159e3b379f8d1a2f0e32faebe9b6d5d9250487992f9dffc5d7',
+ 'frieren_ssj':'e7d48e4a18cf85ee9d8acd8772dee8ae18e2af2082ab8a0b48fbed64731d02a9',
  'optimus':'8a9cce36a56089deea05146103167b60694d615c4a59ebc4c185370662fca595',
  'optimus_ssj':'de6da870833946016d52732f1b780c9bf380506e4df75e664bb6655af16bfa4c',
 }

@@ -231,18 +231,23 @@ export class BatmanFighter extends Fighter {
 
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    bs.time.delayedCall(300, () => {
+    const facing = attacker.flipX ? -1 : 1;
+    bs.playFighterAnimation(attacker, transLevel, "dash");
+    bs.tweens.add({
+      targets: attacker,
+      x: Phaser.Math.Clamp(target.x + facing * 60, 66, 1934),
+      duration: 300, ease: "Sine.easeInOut",
+      onComplete: () => {
       if (!bs.scene.isActive()) return;
-
-      // Teleport behind target
-      attacker.x = target.x + (isPlayer ? 60 : -60);
+      attacker.setFlipX(attacker.x > target.x);
 
       // Multiple strikes in the dark
       for (let i = 0; i < 12; i++) {
         bs.time.delayedCall(i * 80, () => {
           if (!bs.scene.isActive()) return;
-          const cx = target.x + Phaser.Math.Between(-40, 40);
-          const cy = target.y + 120 + Phaser.Math.Between(-40, 40);
+          if (i % 3 === 0) bs.playMeleeAnimation(attacker, transLevel, i / 3 + 1, false, "punch");
+          const cx = target.x + Phaser.Math.Between(-22, 22);
+          const cy = target.y + 120 + Phaser.Math.Between(-25, 25);
 
           // Slash effect
           const slash = bs.add
@@ -279,12 +284,17 @@ export class BatmanFighter extends Fighter {
         bs.createImpactEffect(target.x, target.y + 120, 0xf1c40f, "beam");
         bs.takeDamage(!isPlayer, dmg);
 
-        bs.time.delayedCall(400, () => {
-          if (!bs.scene.isActive()) return;
-          attacker.x = startX;
-          bs.onSpecialComplete(isPlayer);
+        attacker.setFlipX(startX < attacker.x);
+        bs.playFighterAnimation(attacker, transLevel, "dash");
+        bs.tweens.add({
+          targets: attacker, x: startX, duration: 400, ease: "Sine.easeInOut",
+          onComplete: () => {
+            attacker.setFlipX(attacker.x > target.x);
+            bs.onSpecialComplete(isPlayer);
+          },
         });
       });
+      },
     });
 
     return null as any;

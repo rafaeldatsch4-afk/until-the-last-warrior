@@ -87,32 +87,29 @@ export class ChapolimFighter extends Fighter {
 
     if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 
-    // Create a giant mallet sprite (using graphics)
-    const mallet = bs.add.graphics().setDepth(15);
-    mallet.fillStyle(0xff0000, 1);
-    mallet.fillRect(-20, -30, 40, 60); // Head
-    mallet.fillStyle(0xffff00, 1);
-    mallet.fillRect(-25, -20, 50, 40); // Yellow middle
-    mallet.fillStyle(0xffff00, 1);
-    mallet.fillRect(-5, 30, 10, 80); // Handle
-
-    const startX = attacker.x + (attacker.x < target.x ? 50 : -50);
-    const startY = attacker.y - 100;
-    mallet.setPosition(startX, startY);
-    mallet.rotation = isPlayer ? -Math.PI / 4 : Math.PI / 4;
+    // The painted blow ends at the mallet. Start its enlarged echo there,
+    // not in the blank space above the sprite's centre.
+    const origin = bs.getHandPosition(isPlayer);
+    const direction = attacker.flipX ? -1 : 1;
+    const impactY = target.y + 120;
+    const mallet = bs.add.graphics().setDepth(15).setName("chapolim-chipote");
+    mallet.fillStyle(0xff0000, 1).fillRoundedRect(-22, -18, 44, 36, 5);
+    mallet.fillStyle(0xffff00, 1).fillRect(-6, -18, 12, 36);
+    mallet.fillStyle(0xffcc52, 1).fillRoundedRect(-4, 17, 8, 36, 3);
+    mallet.setPosition(origin.x, origin.y).setScale(.32).setRotation(-direction * .35);
 
     // Charge up effect
     bs.tweens.add({
       targets: mallet,
-      scale: 2.5,
+      scale: .95,
       duration: 300,
       ease: "Back.easeOut",
       onComplete: () => {
         bs.tweens.add({
           targets: mallet,
           x: target.x,
-          y: target.y - 50,
-          rotation: isPlayer ? Math.PI / 2 : -Math.PI / 2,
+          y: impactY,
+          rotation: direction * Math.PI / 2,
           duration: 200,
           ease: "Cubic.easeIn",
           onComplete: () => {
@@ -142,7 +139,6 @@ export class ChapolimFighter extends Fighter {
             bs.tweens.add({
               targets: mallet,
               alpha: 0,
-              y: target.y + 120,
               duration: 200,
               onComplete: () => {
                 mallet.destroy();

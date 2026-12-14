@@ -1,3 +1,4 @@
+import { ROSTER_LANDMARKS } from "./RosterCombatPolish";
 import guardianHands from "./guardian-hands.json";
 import poses from "./combat-poses.json";
 import type { MotionSocketMap } from "./FighterMotionClips";
@@ -31,7 +32,9 @@ export function getAttackSocket(sprite: CombatSprite, override?: Point): { x: nu
   // Legacy procedural hands use the drawing grid (32px x shift, 32px y shift, scale 2).
   const motions = sprite.texture.motionSockets;
   const [action, index] = String(sprite.frame.name).split("-");
-  const motionPoint = motions?.frames?.[String(sprite.frame.name)] ?? (action === "special"
+  const body = sprite.texture.key.replace(/^fighter-motion:/, "");
+  const motionPoint = (motions ? ROSTER_LANDMARKS[body]?.[String(sprite.frame.name)] : undefined)
+    ?? motions?.frames?.[String(sprite.frame.name)] ?? (action === "special"
     ? (Number(index) < 3 ? motions?.windup : motions?.special)
     : motions?.punch);
   const sourceHands = sprite.texture.customFrameHands
