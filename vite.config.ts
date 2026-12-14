@@ -18,7 +18,7 @@ export default defineConfig({
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,png,webp,jpg,jpeg,svg,mp3,ogg,wav}"],
         // Store/install screenshots are only read by the browser's install UI
-        globIgnores: ["screenshots/**"],
+        globIgnores: ["screenshots/**", "assets/fighter-illustration/**"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
@@ -31,6 +31,16 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Keep optional character art out of the app shell and its precache.
+        assetFileNames: asset => {
+          const optional = asset.originalFileNames.some(name =>
+            name.replace(/\\/g, "/").includes("game/assets/fighter-illustration/"));
+          return (optional ? "assets/fighter-illustration/" : "assets/") + "[name]-[hash][extname]";
+        },
+      },
+    },
   },
   resolve: {
     alias: {
