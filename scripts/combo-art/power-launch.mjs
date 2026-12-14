@@ -1,3 +1,4 @@
+import { jotaroLaunch } from './jotaro.mjs';
 import { POWER_HAND_TRACKS, powerLaunchProfile } from '../../game/sprites/PowerLaunchProfiles.ts';
 
 const mix = (a,b,t) => [Math.round(a[0] + (b[0]-a[0])*t), Math.round(a[1] + (b[1]-a[1])*t)];
@@ -98,6 +99,7 @@ export default function addPowerLaunch({fighter,atlas,cell,packCell,W,H}) {
       gokuHandArt(W,px,point,fighter,i);
     }
     allHands[key]=point;
-    packCell(key,px);
+    const paint = fighter === 'jotaro_ssj' ? jotaroLaunch({cell,W,H,atlas},i,point) : null;
+    packCell(key,paint ?? px);
   }
 }

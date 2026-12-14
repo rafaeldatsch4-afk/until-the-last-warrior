@@ -2331,7 +2331,8 @@ export default class BattleScene extends Phaser.Scene {
       ? sampleAlternatingGait(gait, position, distance) : advanceWalkCycle(cycle!, position, distance);
     const previous = this.walkPlayback.get(sprite);
     const data = sprite === this.player ? this.playerData : this.enemyData;
-    const planted = local && data.key === "goku" && gait && !gait.wheeled ? gait : undefined;
+    const preservesPlant = data.key === "goku" || data.key === "batman" || data.key === "spiderman";
+    const planted = local && preservesPlant && gait && !gait.wheeled ? gait : undefined;
     if (local && shouldSettleWalk(!!desiredWalk, moved)) {
       // Release, stage wall, and body collision all settle the walk. Without
       // this, a held stick can leave a foot hanging in mid-stride indefinitely.

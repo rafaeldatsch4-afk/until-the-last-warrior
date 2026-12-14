@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { getAttackSocket } from "../sprites/CombatPoses";
+import type { MotionSocketMap } from "../sprites/FighterMotionClips";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -84,7 +86,10 @@ export class JotaroFighter extends Fighter {
     // specialStarFinger
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
 
-    bs.playFighterAnimation(attacker, transLevel, "punch");
+    // Keep the actual release drawing in view. Capture the same established
+    // default punch socket from the old entry without changing its coordinate.
+    const release = attacker.anims.currentAnim?.key.endsWith("_castrelease");
+    if (!release) bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Stand aura
@@ -102,7 +107,10 @@ export class JotaroFighter extends Fighter {
     });
 
     // Elongated purple beam
-    const hand = bs.getHandPosition(isPlayer);
+    const sockets = (attacker.texture as Phaser.Textures.Texture & { motionSockets?: MotionSocketMap }).motionSockets;
+    const hand = release && sockets
+      ? getAttackSocket(attacker, sockets.punch)
+      : bs.getHandPosition(isPlayer);
     const fingerGlow = bs.add
       .rectangle(hand.x, hand.y, 20, 20, 0x8a2be2)
       .setDepth(14)
@@ -209,6 +217,12 @@ export class JotaroFighter extends Fighter {
             const hitX = target.x + (Math.random() * 80 - 40);
             const hitY = target.y + 120 + (Math.random() * 80 - 40);
 
+            // Draw the native Stand strike in phase with the existing barrage.
+            // No extra attack timer, animation ID, hit, or socket is introduced.
+            if (transLevel > 0 && attacker.active && attacker.texture.has("jotaro-ora-0")) {
+              attacker.setFrame("jotaro-ora-" + (punches % 2));
+            }
+
             // Fist graphic
             const hand = bs.getHandPosition(isPlayer);
             const fist = bs.add
@@ -268,6 +282,10 @@ export class JotaroFighter extends Fighter {
 
               // Final heavy punch
               bs.time.delayedCall(100, () => {
+
+                if (transLevel > 0 && attacker.active && attacker.texture.has("jotaro-ora-2")) {
+                  attacker.setFrame("jotaro-ora-2");
+                }
 
                 bs.createImpactEffect(
                   target.x,

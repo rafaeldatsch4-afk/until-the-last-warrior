@@ -3,9 +3,11 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import addJotaro, { polishJotaro } from './combo-art/jotaro.mjs';
 import addCell from './combo-art/cell.mjs';
 import addLeonardo from './combo-art/leonardo.mjs';
 import addGear from './combo-art/gear.mjs';
+import addStockFollowThrough from './combo-art/stock-follow-through.mjs';
 import addPowerLaunch from './combo-art/power-launch.mjs';
 import restoreGokuArt from './combo-art/goku-recovered.mjs';
 import addGokuCorrections from './combo-art/goku-corrections.mjs';
@@ -47,7 +49,8 @@ const plans = {
 for (const file of files) {
   const atlas = JSON.parse(await readFile(new URL(file, src), 'utf8'));
   const png = await readFile(new URL(atlas.meta.image, src));
-  const { data: original, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data: loaded, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const original = /^jotaro(?:_ssj)?\.json$/.test(file) ? polishJotaro(loaded) : loaded;
   const cache = new Map();
   function cell(key) {
     if (cache.has(key)) return cache.get(key);
@@ -219,9 +222,13 @@ for (const file of files) {
   addLeonardo(comboContext);
   addGear(comboContext);
   if (!/^dio(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  addJotaro(comboContext);
   const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
   atlas.contactGait = locomotion.cycle;
-  for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
+  const stockReplacements = new Map();
+  const replaceStockPixels = (key, pixels) => stockReplacements.set(key, pixels);
+  if (!addStockFollowThrough({ ...comboContext, locomotion, replaceStockPixels }))
+    for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
   const restoredAliases = await restoreGokuArt(comboContext);
   const correctionAliases = await addGokuCorrections(comboContext);
   // Shelf pack new trimmed drawings below the existing PNG.
@@ -237,6 +244,15 @@ for (const file of files) {
   const height = y + rowHeight;
   const output = Buffer.alloc(width * height * 4);
   for (let row = 0; row < info.height; row++) original.copy(output, row * width * 4, row * info.width * 4, (row + 1) * info.width * 4);
+  // Stock transitions keep their source geometry and atlas slots. Only the
+  // generated sheet gets retouched; the input PNG and metadata never change.
+  for (const [key,pixels] of stockReplacements) {
+    const {frame:r,spriteSourceSize:t}=atlas.frames[key];
+    for(let row=0;row<r.h;row++){
+      const source=((t.y+row)*W+t.x)*4;
+      pixels.copy(output,((r.y+row)*width+r.x)*4,source,source+r.w*4);
+    }
+  }
   for (const p of parts) for (let row=0;row<p.h;row++) {
     p.pixels.copy(output, ((p.y+row)*width+p.x)*4, row*p.w*4, (row+1)*p.w*4);
   }
