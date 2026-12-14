@@ -9,7 +9,7 @@ const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 
 const protectedWalks = new Set([
   "spiderman","spiderman_ssj","batman","batman_ssj","piccolo",
-  "madara_ssj","cell","cell_ssj","leonardo","jotaro_ssj","obito_ssj",
+  "madara_ssj","cell","cell_ssj","leonardo","jotaro","jotaro_ssj","obito_ssj",
   "frieren_ssj","optimus","minipekka_ssj","vegeta_ssj","vegeta_ui","gohan_ssj","cyberninja_ssj","naruto_ssj","thukuna_ssj","static_ssj","saitama_ssj",
 ]);
 export function prefersIntactWalk(key:string) { return protectedWalks.has(key); }
