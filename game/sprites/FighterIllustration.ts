@@ -11,6 +11,7 @@ export type IllustrationAtlas = {
   offsets?: Record<string, readonly number[]>;
   pageByFrame?: Record<string, number>;
   renderRatio?: 2 | 3 | 4;
+  webSockets?: Record<string, readonly [number, number]>;
 };
 
 type Source = { atlas: string; image: string };
@@ -69,6 +70,14 @@ export function setFighterIllustrationPose(sprite: Fighter, pose?: string) {
   if (pose) poseOverrides.set(sprite, pose);
   else poseOverrides.delete(sprite);
 }
+
+export function getFighterIllustrationWebSocket(sprite: Fighter, pose: string) {
+  const key = textureKey(logicalForm(sprite.texture.key));
+  if (!sprite.scene.textures.exists(key)) return;
+  const atlas = sprite.scene.textures.get(key).customData as Partial<IllustrationAtlas>;
+  return atlas.webSockets?.[pose];
+}
+
 const motionPrefix = "fighter-motion:";
 const logicalForm = (key: string) => key.startsWith(motionPrefix)
   ? key.slice(motionPrefix.length).replace(/:stride$/, "")

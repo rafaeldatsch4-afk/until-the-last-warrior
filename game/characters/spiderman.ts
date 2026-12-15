@@ -1,4 +1,6 @@
 import { webSegment } from "../utils/CombatView";
+import { getAttackSocket } from "../sprites/CombatPoses";
+import { getFighterIllustrationWebSocket, setFighterIllustrationPose } from "../sprites/FighterIllustration";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -90,24 +92,56 @@ export class SpidermanFighter extends Fighter {
     const transLevel = transformLevel;
     const isIron = transLevel > 0;
 
-    const webColor = isIron ? 0xcc2222 : 0xdddddd;
+    const webColor = isIron ? 0xffd9a1 : 0xe4f8ff;
+    const webEdge = isIron ? 0x733e25 : 0x4e667e;
+    const valid = () => bs.scene.isActive() && !bs.isBattleOver && attacker.active && target.active;
 
-    // Select the firing pose before sampling its wrist socket.
     bs.playFighterAnimation(attacker, transLevel, "special");
-    const webLine = scene.add.graphics().setDepth(4);
+    const webLine = scene.add.graphics().setDepth(4).setName("spider-web-line");
+    setFighterIllustrationPose(attacker, "special-3");
     const launch = { progress: 0 };
+    const loose = { progress: 0 };
+    let phase: "fire" | "pull" | "release" = "fire";
+    const anchor = () => {
+      const pose = phase === "pull" ? "special-4"
+        : phase === "fire" ? "special-3" : String(attacker.frame.name);
+      return getAttackSocket(attacker, getFighterIllustrationWebSocket(attacker, pose));
+    };
+    const chest = () => target.getWorldTransformMatrix().transformPoint(
+      target.width / 2 - target.displayOriginX,
+      target.height * 0.72 - target.displayOriginY,
+    );
+    let releaseTip: { x: number; y: number } | undefined;
     const drawWeb = () => {
-      const wrist = bs.getHandPosition(isPlayer);
-      const chest = target.getWorldTransformMatrix().transformPoint(
-        target.width / 2 - target.displayOriginX,
-        target.height * 0.72 - target.displayOriginY,
-      );
-      const tip = webSegment(wrist, chest, launch.progress);
-      webLine.clear().lineStyle(4, webColor).lineBetween(wrist.x, wrist.y, tip.x, tip.y);
+      if (!valid()) {
+        webLine.destroy();
+        return;
+      }
+      const wrist = anchor();
+      const tip = phase === "release" && releaseTip
+        ? webSegment(releaseTip, wrist, loose.progress)
+        : webSegment(wrist, chest(), launch.progress);
+      const alpha = phase === "release" ? 1 - loose.progress : Math.min(1, launch.progress * 5);
+      const slack = phase === "release" ? 12 * (1 - loose.progress)
+        : phase === "fire" ? 8 * Math.sin(Math.PI * launch.progress) : 3;
+      const points = [wrist];
+      for (let part = 1; part < 8; part++) {
+        const k = part / 8;
+        points.push({
+          x: wrist.x + (tip.x - wrist.x) * k,
+          y: wrist.y + (tip.y - wrist.y) * k + slack * Math.sin(Math.PI * k),
+        });
+      }
+      points.push(tip);
+      webLine.clear()
+        .lineStyle(4, webEdge, .78 * alpha).strokePoints(points)
+        .lineStyle(1.9, webColor, .98 * alpha).strokePoints(points);
+      if (phase === "pull") webLine.fillStyle(webColor, .68).fillCircle(tip.x, tip.y, 4);
     };
     scene.events.on(Phaser.Scenes.Events.POST_UPDATE, drawWeb);
     webLine.once(Phaser.GameObjects.Events.DESTROY, () => {
       scene.events.off(Phaser.Scenes.Events.POST_UPDATE, drawWeb);
+      setFighterIllustrationPose(attacker);
     });
 
     bs.tweens.add({
@@ -115,19 +149,31 @@ export class SpidermanFighter extends Fighter {
       progress: 1,
       duration: 150,
       onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        // Hit! the opponent is pulled towards spiderman
-        bs.createImpactEffect(target.x, target.y + 120, webColor);
+        if (!valid()) return;
+        phase = "pull";
+        setFighterIllustrationPose(attacker, "special-4");
+        const contact = chest();
+        bs.createImpactEffect(contact.x, contact.y, webColor);
 
         bs.tweens.add({
           targets: target,
           x: attacker.x + (attacker.x < target.x ? 50 : -50),
           duration: 200,
-          ease: "Back.easeIn",
+          // A taut web pulls toward the caster from the first frame.
+          // Back.easeIn sent the victim away before pulling them in.
+          ease: "Sine.easeInOut",
           onComplete: () => {
-            webLine.destroy();
-            // BAM! Uppercut or heavy punch
-            bs.playFighterAnimation(attacker, transLevel, "punch");
+            if (!valid()) return;
+            releaseTip = chest();
+            phase = "release";
+            setFighterIllustrationPose(attacker);
+            bs.tweens.add({
+              targets: loose, progress: 1, duration: 86,
+              onComplete: () => { if (webLine.active) webLine.destroy(); },
+            });
+            // The pull already ended at contact. Start on the extended punch
+            // and keep the existing damage, knockback and recovery schedule.
+            bs.playMeleeAnimation(attacker, transLevel, 1, false, "punch", true);
 
             if (bs.soundManager) bs.soundManager.playPunchImpact(true);
 

@@ -102,7 +102,7 @@ export function gaitInbetween(a: RGBA,b: RGBA,w: number,h: number): Uint8Array {
 }
 
 /** Warp a single painted key instead of cross-fading feet, straps or hems. */
-export function intactGaitInbetween(a:RGBA,b:RGBA,w:number,h:number,t:number):Uint8Array {
+export function intactGaitInbetween(a:RGBA,b:RGBA,w:number,h:number,t:number, protectedUpper?: readonly [start: number, end: number]):Uint8Array {
   const forward=t<=.5, pixels=forward?a:b, next=forward?b:a;
   const amount=forward?t:1-t;
   const box=bounds(a,b,w,h),scale=w/192;
@@ -110,9 +110,11 @@ export function intactGaitInbetween(a:RGBA,b:RGBA,w:number,h:number,t:number):Ui
   const out=new Uint8Array(w*h*4);
   for(let y=box.t;y<=box.b;y++)for(let x=box.l;x<=box.r;x++){
     let sx=x,sy=y;
+    const ramp=protectedUpper ? Math.max(0,Math.min(1,(y-protectedUpper[0])/(protectedUpper[1]-protectedUpper[0]))) : 1;
+    const travel=amount*ramp*ramp*(3-2*ramp);
     for(let j=0;j<2;j++){
       const [vx,vy]=vectors(sx,sy);
-      sx=x-vx*amount;sy=y-vy*amount;
+      sx=x-vx*travel;sy=y-vy*travel;
     }
     const xx=Math.round(sx),yy=Math.round(sy);
     if(xx<0||xx>=w||yy<0||yy>=h)continue;
