@@ -3555,6 +3555,11 @@ export default class BattleScene extends Phaser.Scene {
     onFire: () => void,
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
+    // These two authored mallet moves own their windup and their hand contact.
+    if (fighter === "chapolim") {
+      if (stillInBattle()) onFire();
+      return;
+    }
     const genki = isSuper && fighter === "goku";
     const windup = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "windup",isSuper);
     const release = genki ? undefined : this.getSpriteCastAnimKey(attacker, level, "release",isSuper);

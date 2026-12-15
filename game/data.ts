@@ -190,7 +190,7 @@ export const INITIAL_CHARACTERS: CharacterData[] = [
     frameWidth: 64,
     frameHeight: 64,
     specialName: "CHIPOTE CHILLÓN",
-    superName: "AEROLITOS",
+    superName: "MEGA MARRETA",
     specialColor: 0xff0000,
   },
   {

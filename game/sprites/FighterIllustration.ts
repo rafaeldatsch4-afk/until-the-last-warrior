@@ -64,6 +64,11 @@ export function loadActiveFighterIllustrations(scene: Phaser.Scene, fighters: re
 }
 
 const wrapped = new WeakSet<Fighter>();
+const poseOverrides = new WeakMap<Fighter, string>();
+export function setFighterIllustrationPose(sprite: Fighter, pose?: string) {
+  if (pose) poseOverrides.set(sprite, pose);
+  else poseOverrides.delete(sprite);
+}
 const motionPrefix = "fighter-motion:";
 const logicalForm = (key: string) => key.startsWith(motionPrefix)
   ? key.slice(motionPrefix.length).replace(/:stride$/, "")
@@ -101,7 +106,11 @@ export function drawFighterIllustration<T extends Fighter>(sprite: T, isSuperCas
     else if (!clip.endsWith("_castrecovery")) renderedSuper = !!isSuperCast?.();
     // Keep the painted follow-through through recovery even if the game's
     // super flag cleared. No gameplay state is changed by this draw path.
-    const { key: selected, frame: frameName } = illustrationVariantKey(variant, name, authored, renderedSuper);
+    const poseOverride = poseOverrides.get(src);
+    const poseFrame = poseOverride ? variant.variants?.[poseOverride] : undefined;
+    const { key: selected, frame: frameName } = poseFrame
+      ? { key: poseOverride!, frame: poseFrame }
+      : illustrationVariantKey(variant, name, authored, renderedSuper);
     if (!frameName) return draw();
     const page = variant.pageByFrame?.[frameName] ?? 0;
     const pageTextureKey = textureKey(form, page);
