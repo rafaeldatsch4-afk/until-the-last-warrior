@@ -70,7 +70,11 @@ export function plantedClips(fighterKey: string, has: (frame: string) => boolean
     const frames = handMade.every(has) ? handMade
       : equippedSword ? sword[i] : base(fighterKey) === "batman" && i === 2
         ? ["defend-0","punch-2","punch-3","punch-4","punch-3"]
-        : gestures[style];
+        : base(fighterKey) === "spiderman" && i === 2
+          // Use the existing shoulder draw-back instead of flashing a KI
+          // charge cel between the jab and the extended finisher.
+          ? ["punch-1","punch-2","punch-3","punch-4","punch-5"]
+          : gestures[style];
     const beat = p.rhythm[i];
     const timings = [p.windup - 3 + 3*i, p.windup + (i === 2 ? 7 : 0), beat, p.recovery + (i === 2 ? 9 : 0), p.recovery - 6];
     clips["combo" + (i+1)] = [[ready, 10], ...frames.map((f, n) => [f, timings[n]] as const), [ready, 8]];

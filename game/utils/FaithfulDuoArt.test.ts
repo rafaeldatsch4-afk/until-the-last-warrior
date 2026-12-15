@@ -17,7 +17,8 @@ for (const form of ["batman", "batman_ssj", "spiderman", "spiderman_ssj"]) {
     }
     for (let i=0;i<pages.length;i++) {
       const tag=i===0?"":"-page"+i;
-      const image=await sharp(await read(tag+".png")).metadata();
+      const ext = pages[i].meta.image.endsWith(".webp") ? ".webp" : ".png";
+      const image=await sharp(await read(tag+ext)).metadata();
       assert.equal(image.hasAlpha,true);
       assert.ok(image.width!<=2048&&image.height!<=2048);
       for (const cel of Object.values(pages[i].frames) as Array<{sourceSize:{w:number,h:number}; frame:{x:number,y:number,w:number,h:number};spriteSourceSize:{x:number,y:number,w:number,h:number}}>) {
