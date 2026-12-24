@@ -11,15 +11,15 @@
       "atlas": "game/assets/fighter-motion/tanjiro.png",
       "size": [
         1024,
-        568
+        640
       ],
-      "frameCount": 121,
+      "frameCount": 125,
       "roster": "game/assets/roster/tanjiro-v1.png",
       "rosterFrames": [
         "idle-0",
         "idle-1",
         "idle-3",
-        "idle-5",
+        "idle-7",
         "walk-0",
         "walk-4",
         "walk-9",
@@ -36,6 +36,10 @@
         "idle-3",
         "idle-4",
         "idle-5",
+        "idle-6",
+        "idle-7",
+        "idle-8",
+        "idle-9",
         "walk-0",
         "walk-1",
         "walk-2",
@@ -157,15 +161,15 @@
       "atlas": "game/assets/fighter-motion/tanjiro_ssj.png",
       "size": [
         1024,
-        624
+        626
       ],
-      "frameCount": 119,
+      "frameCount": 123,
       "roster": "game/assets/roster/tanjiro_ssj-v1.png",
       "rosterFrames": [
         "idle-0",
         "idle-1",
         "idle-3",
-        "idle-5",
+        "idle-7",
         "walk-0",
         "walk-4",
         "walk-9",
@@ -182,6 +186,10 @@
         "idle-3",
         "idle-4",
         "idle-5",
+        "idle-6",
+        "idle-7",
+        "idle-8",
+        "idle-9",
         "walk-0",
         "walk-1",
         "walk-2",

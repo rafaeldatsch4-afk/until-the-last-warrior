@@ -1,7 +1,7 @@
 /** The V7.23 review does not affect other fighters or their approved artwork. */
 const reviewed = new Set([
   "batman", "spiderman", "leonardo", "frieren", "chapolim", "optimus",
-  "saitama", "dio", "itachi", "obito", "jotaro",
+  "saitama", "dio", "itachi", "obito", "jotaro", "tanjiro",
 ]);
 export const hasRosterCombatPolish = (fighter: string) => reviewed.has(fighter);
 

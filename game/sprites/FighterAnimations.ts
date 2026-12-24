@@ -174,7 +174,18 @@ export function registerFighterAnimations(
   if (key === "tanjiro") {
     const baseMotion = scene.textures.exists("fighter-motion:tanjiro") ? scene.textures.get("fighter-motion:tanjiro") : undefined;
     const hinoMotion = scene.textures.exists("fighter-motion:tanjiro_ssj") ? scene.textures.get("fighter-motion:tanjiro_ssj") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      // Ciclo 1 (~1.32s): respiração calma
+      ["idle-0", 240], ["idle-1", 210], ["idle-2", 220], ["idle-3", 240], ["idle-2", 200], ["idle-1", 210],
+      // Ciclo 2 (~1.42s): respiração profunda + brisa no haori
+      ["idle-0", 260], ["idle-1", 210], ["idle-4", 230], ["idle-5", 260], ["idle-4", 230], ["idle-1", 230],
+      // Ciclo 3 (~2.09s): variação natural de inatividade (ajuste de empunhadura da katana)
+      ["idle-0", 220], ["idle-6", 240], ["idle-7", 280], ["idle-8", 340], ["idle-9", 290], ["idle-7", 240], ["idle-6", 220], ["idle-1", 220],
+    ];
     if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("tanjiro_idle", baseMotion, organicIdle, -1);
+      }
       createTimedAnimation("tanjiro_turn", baseMotion, [["turn-0", 65], ["turn-1", 45]]);
       createTimedAnimation("tanjiro_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
       createTimedAnimation("tanjiro_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
@@ -187,6 +198,9 @@ export function registerFighterAnimations(
       ]);
     }
     if (hinoMotion) {
+      if (organicIdle.every(([frame]) => hinoMotion.has(frame))) {
+        createTimedAnimation("tanjiro_ssj_idle", hinoMotion, organicIdle, -1);
+      }
       createTimedAnimation("tanjiro_ssj_turn", hinoMotion, [["turn-0", 65], ["turn-1", 45]]);
       createTimedAnimation("tanjiro_ssj_parry", hinoMotion, [["parry-0", 55], ["parry-1", 110]]);
       createTimedAnimation("tanjiro_ssj_knockdown", hinoMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);

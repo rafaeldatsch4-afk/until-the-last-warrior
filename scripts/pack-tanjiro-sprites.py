@@ -311,8 +311,10 @@ def normalize_character_sheet(
     ref_indices: list[int],
     is_hinokami: bool = False,
     target_h: int = TARGET_BODY_HEIGHT,
+    cols: int = 4,
+    rows: int = 3,
 ) -> list[Image.Image]:
-    cells = load_sheet_cells(path, 4, 3, mode="magenta", keep_small_fx=False)
+    cells = load_sheet_cells(path, cols, rows, mode="magenta", keep_small_fx=False)
     ref_heights = []
     for idx in ref_indices:
         _, hy, fy = measure_body_torso_and_height(cells[idx])
@@ -561,16 +563,38 @@ def main() -> None:
     b1 = normalize_character_sheet(RAW / "base_sheet1.jpg", ref_indices=[0, 1, 2], is_hinokami=False)
     b2 = normalize_character_sheet(RAW / "base_sheet2.jpg", ref_indices=[5, 6, 7], is_hinokami=False)
     b3 = normalize_character_sheet(RAW / "base_sheet3.jpg", ref_indices=[0, 1, 2], is_hinokami=False)
+    b_loc = normalize_character_sheet(RAW / "base_locomotion_idle.jpg", ref_indices=[0, 1, 2, 3], is_hinokami=False, cols=4, rows=3)
+    bc = normalize_character_sheet(RAW / "base_combo_inbetweens.jpg", ref_indices=[0, 1, 3, 4, 5], is_hinokami=False, cols=3, rows=2)
 
     # Hinokami sheets
     h1 = normalize_character_sheet(RAW / "hinokami_sheet1.jpg", ref_indices=[3, 4, 5], is_hinokami=True)
     h2 = normalize_character_sheet(RAW / "hinokami_sheet2.jpg", ref_indices=[0, 1, 2], is_hinokami=True)
     h3 = normalize_character_sheet(RAW / "hinokami_sheet3.jpg", ref_indices=[0, 1, 3, 4], is_hinokami=True)
+    h_loc = normalize_character_sheet(RAW / "hinokami_locomotion_idle.jpg", ref_indices=[0, 2, 3], is_hinokami=True, cols=4, rows=3)
+    hc = normalize_character_sheet(RAW / "hinokami_combo_inbetweens.jpg", ref_indices=[0, 1, 2, 3, 4, 5], is_hinokami=True, cols=3, rows=2)
 
     # Place every authored pose on 192x128 canvas
     # Base:
     b_idle = [place_in_frame(b1[0]), place_in_frame(b1[1]), place_in_frame(b1[2])]
-    b_walk7 = [place_in_frame(b1[i]) for i in range(3, 10)]  # 7 distinct walk frames
+    b_idle_var = [place_in_frame(b_loc[0]), place_in_frame(b_loc[1]), place_in_frame(b_loc[2]), place_in_frame(b_loc[3])]
+    # 10 organic idle cels (idle-0 !== idle-3 strictly guaranteed for FighterMotionClips.test.ts)
+    b_idle10 = [
+        b_idle[0],     # 0: calm guard
+        b_idle[1],     # 1: light inhale
+        b_idle[2],     # 2: breath peak
+        b_idle_var[0], # 3: relaxed stance variation (distinct from idle-0)
+        b_idle[1],     # 4: calm transition
+        b_idle_var[1], # 5: deeper focus inhale
+        b_idle[0],     # 6: neutral anchor
+        b_idle_var[2], # 7: subtle blade raise / grip adjust
+        b_idle_var[3], # 8: focused blade settle
+        b_idle[2],     # 9: soft exhale return
+    ]
+    # True 8-phase unidirectional walk cycle (Row 2: R-step 4..7, Row 3: L-step 8..11)
+    b_walk8 = [place_in_frame(b_loc[i]) for i in range(4, 12)]
+    walk_order_18 = [0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 7]
+    b_walk18 = [b_walk8[i] for i in walk_order_18]
+
     b_dash = [place_in_frame(b1[10], dx=4), place_in_frame(b1[11], dx=4)]
     b_turn = [place_in_frame(b2[0])]
     b_jump = [
@@ -588,9 +612,10 @@ def main() -> None:
     b_knock = [place_in_frame(b2[10], dx=-4), place_in_frame(b2[11], dx=-2), place_in_frame(b2[11])]
     b_getup = [place_in_frame(b2[11]), place_in_frame(b2[4]), place_in_frame(b1[0])]
 
-    b_c1 = [place_in_frame(b3[0]), place_in_frame(b3[0], dx=2), place_in_frame(b3[1], dx=4), place_in_frame(b3[2], dx=3), place_in_frame(b1[0])]
-    b_c2 = [place_in_frame(b3[3]), place_in_frame(b3[3], dx=2), place_in_frame(b3[4], dx=4), place_in_frame(b3[5], dx=2), place_in_frame(b1[0])]
-    b_c3 = [place_in_frame(b3[6]), place_in_frame(b3[6], dx=2), place_in_frame(b3[7], dx=5), place_in_frame(b3[8], dx=3), place_in_frame(b1[0])]
+    # 5 genuinely distinct frames per combo cut: [anticipation, mid-swing, impact, follow-through, settle]
+    b_c1 = [place_in_frame(b3[0]), place_in_frame(bc[0], dx=2), place_in_frame(b3[1], dx=4), place_in_frame(b3[2], dx=3), place_in_frame(bc[3], dx=1)]
+    b_c2 = [place_in_frame(b3[3]), place_in_frame(bc[1], dx=2), place_in_frame(b3[4], dx=4), place_in_frame(b3[5], dx=3), place_in_frame(bc[4], dx=1)]
+    b_c3 = [place_in_frame(b3[6]), place_in_frame(bc[2], dx=2, airborne=4), place_in_frame(b3[7], dx=5), place_in_frame(b3[8], dx=3), place_in_frame(bc[5], dx=1)]
     # Water Wheel: crouch -> somersault 1 -> upside down spin -> somersault 1 tilted -> land -> recover
     wheel_rot1 = place_in_frame(b3[9], airborne=14, center_mode="bbox")
     wheel_inv = place_in_frame(b3[10], airborne=16, center_mode="bbox")
@@ -598,7 +623,6 @@ def main() -> None:
     # Constant Flux: crouch coil -> surging horizontal dash cut -> combo cuts -> final lunge
     b_flux = [place_in_frame(b3[6]), place_in_frame(b3[11], dx=6), place_in_frame(b3[4], dx=5), place_in_frame(b3[1], dx=6), place_in_frame(b3[11], dx=8), place_in_frame(b3[8], dx=4)]
     # Transformation sequence shared between Base & Hinokami handoff:
-    # h1[0]=closed eyes concentration, h1[1]=mark igniting fierce, h1[2]=solar sweep awakening, h1[3]=Hinokami stance
     b_transform = [
         place_in_frame(b2[8]),   # 0: water breath focus
         place_in_frame(b2[9]),   # 1: deeper water breath
@@ -608,16 +632,12 @@ def main() -> None:
         place_in_frame(h1[3]),   # 5: Hinokami stance settled
     ]
 
-    # Build 18-frame walk strip looping cleanly over the 7 distinct walk poses
-    b_walk_order = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 5, 4, 2, 1]
-    b_walk18 = [b_walk7[i] for i in b_walk_order]
-
     base_grouped: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
     def put_seq(target: dict, prefix: str, seq: list):
         for i, item in enumerate(seq):
             target[f"{prefix}-{i}"] = item
 
-    put_seq(base_grouped, "idle", [b_idle[0], b_idle[1], b_idle[2], b_idle[2], b_idle[1], b_idle[0]])
+    put_seq(base_grouped, "idle", b_idle10)
     put_seq(base_grouped, "walk", b_walk18)
     put_seq(base_grouped, "dash", [b_dash[0], b_dash[1], b_dash[0], b_dash[1]])
     put_seq(base_grouped, "turn", [b_turn[0], b_idle[0]])
@@ -632,16 +652,11 @@ def main() -> None:
     put_seq(base_grouped, "getup", b_getup)
     put_seq(base_grouped, "punch", [b_idle[0], *b_c1])
     put_seq(base_grouped, "kick", [b_idle[0], *b_c2])
-    put_seq(base_grouped, "special", [b_idle[0], b3[0], b3[1], b3[11], b3[2], b_idle[0]])
-    # Replace raw images inside special with placed ones
-    base_grouped["special-1"] = place_in_frame(b3[0])
-    base_grouped["special-2"] = place_in_frame(b3[1])
-    base_grouped["special-3"] = place_in_frame(b3[11], dx=6)
-    base_grouped["special-4"] = place_in_frame(b3[2])
+    put_seq(base_grouped, "special", [b_idle[0], b_c1[0], b_c1[1], place_in_frame(b3[11], dx=6), b_c1[3], b_idle[0]])
     put_seq(base_grouped, "launch", [
         b_idle[0], place_in_frame(b3[0]), place_in_frame(b3[3]),
-        place_in_frame(b3[1], dx=2), place_in_frame(b3[1], dx=4), place_in_frame(b3[11], dx=6),
-        place_in_frame(b3[2]), place_in_frame(b3[5]), b_idle[0],
+        place_in_frame(bc[0], dx=2), place_in_frame(b3[1], dx=4), place_in_frame(b3[11], dx=6),
+        place_in_frame(b3[2]), place_in_frame(bc[3]), b_idle[0],
     ])
     for j, seq in enumerate([b_c1, b_c2, b_c3], 1):
         for i, item in enumerate(seq, 1):
@@ -652,12 +667,24 @@ def main() -> None:
 
     # Hinokami Kagura:
     h_idle = [place_in_frame(h1[3]), place_in_frame(h1[4]), place_in_frame(h1[5])]
-    # Walk: h3[1], h3[2], h3[3], h3[4], h3[5] all hold blade consistently forward-down + h3[0]/h3[6] transition
-    h_walk_raw = [h3[1], h3[2], h3[3], h3[4], h3[5], h3[2], h3[6]]
-    # Prefer the 5 forward-sword stride poses + crisp passing steps so sword never teleports behind back mid-walk
-    h_walk5 = [place_in_frame(h3[1]), place_in_frame(h3[2]), place_in_frame(h3[3]), place_in_frame(h3[4]), place_in_frame(h3[5])]
-    h_walk_order = [0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 3, 3, 2, 2, 1, 0]
-    h_walk18 = [h_walk5[i] for i in h_walk_order]
+    # Skip h_loc[1] (eyes squeezed shut looks like hitstun); use focused h_loc[0], blade-raise h_loc[2], settle h_loc[3]
+    h_idle_var = [place_in_frame(h_loc[0]), place_in_frame(h_loc[2]), place_in_frame(h_loc[3])]
+    h_idle10 = [
+        h_idle[0],     # 0: low Hinokami guard (matches transform-5)
+        h_idle[1],     # 1: inhale rise
+        h_idle[2],     # 2: breath peak
+        h_idle[2],     # 3: steady hold (distinct from idle-0)
+        h_idle[1],     # 4: calm breath wave
+        h_idle[2],     # 5: deeper breath peak
+        h_idle_var[0], # 6: deliberate shift to forward low guard
+        h_idle_var[1], # 7: subtle blade raise / grip tighten
+        h_idle_var[2], # 8: return settle lowering blade forward
+        h_idle[1],     # 9: calm exhale return to guard
+    ]
+    # True 8-phase unidirectional Hinokami combat walk cycle (katana stays angled forward-downward)
+    h_walk8 = [place_in_frame(h_loc[i]) for i in range(4, 12)]
+    h_walk18 = [h_walk8[i] for i in walk_order_18]
+
     h_dash = [place_in_frame(h1[6], dx=4), place_in_frame(h1[7], dx=5)]
     h_turn = [place_in_frame(h1[2])]
     h_jump = [
@@ -675,16 +702,17 @@ def main() -> None:
     h_knock = [place_in_frame(h1[11], dx=-4), place_in_frame(h3[11], dx=-2), place_in_frame(h3[11])]
     h_getup = [place_in_frame(h3[11]), place_in_frame(h3[10]), place_in_frame(h1[3])]
 
-    h_c1 = [place_in_frame(h2[0]), place_in_frame(h2[0], dx=2), place_in_frame(h2[1], dx=4), place_in_frame(h2[2], dx=3), place_in_frame(h1[3])]
-    h_c2 = [place_in_frame(h2[3]), place_in_frame(h2[3], dx=2), place_in_frame(h2[4], dx=5), place_in_frame(h2[5], dx=3), place_in_frame(h1[3])]
-    h_c3 = [place_in_frame(h2[6]), place_in_frame(h2[6], dx=2), place_in_frame(h2[7], dx=5), place_in_frame(h2[8], dx=2), place_in_frame(h1[3])]
+    # 5 genuinely distinct frames per Hinokami combo cut
+    h_c1 = [place_in_frame(h2[0]), place_in_frame(hc[0], dx=2), place_in_frame(h2[1], dx=4), place_in_frame(h2[2], dx=3), place_in_frame(hc[3], dx=1)]
+    h_c2 = [place_in_frame(h2[3]), place_in_frame(hc[1], dx=2), place_in_frame(h2[4], dx=5), place_in_frame(h2[5], dx=3), place_in_frame(hc[4], dx=1)]
+    h_c3 = [place_in_frame(h2[6]), place_in_frame(hc[2], dx=2), place_in_frame(h2[7], dx=5), place_in_frame(h2[8], dx=3), place_in_frame(hc[5], dx=1)]
     # Hinokami Dance (50 KI): coil -> leap slash -> wide cleave -> follow-through -> stance
-    h_waltz = [place_in_frame(h2[0]), place_in_frame(h2[9], dx=6, airborne=8), place_in_frame(h2[9], dx=8), place_in_frame(h2[2], dx=4), place_in_frame(h1[3])]
+    h_waltz = [place_in_frame(h2[0]), place_in_frame(h2[9], dx=6, airborne=8), place_in_frame(h2[9], dx=8), place_in_frame(h2[2], dx=4), place_in_frame(hc[3], dx=1)]
     # Solar Halo Dragon (100 KI): rapid cuts -> blazing finisher arc
     h_sundragon = [place_in_frame(h2[6]), place_in_frame(h2[10], dx=5), place_in_frame(h2[4], dx=6), place_in_frame(h2[10], dx=7), place_in_frame(h2[11], dx=8), place_in_frame(h2[8], dx=4)]
 
     hino_grouped: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
-    put_seq(hino_grouped, "idle", [h_idle[0], h_idle[1], h_idle[2], h_idle[2], h_idle[1], h_idle[0]])
+    put_seq(hino_grouped, "idle", h_idle10)
     put_seq(hino_grouped, "walk", h_walk18)
     put_seq(hino_grouped, "dash", [h_dash[0], h_dash[1], h_dash[0], h_dash[1]])
     put_seq(hino_grouped, "turn", [h_turn[0], h_idle[0]])
@@ -699,11 +727,11 @@ def main() -> None:
     put_seq(hino_grouped, "getup", h_getup)
     put_seq(hino_grouped, "punch", [h_idle[0], *h_c1])
     put_seq(hino_grouped, "kick", [h_idle[0], *h_c2])
-    put_seq(hino_grouped, "special", [h_idle[0], place_in_frame(h2[0]), place_in_frame(h2[1], dx=4), place_in_frame(h2[9], dx=6), place_in_frame(h2[2]), h_idle[0]])
+    put_seq(hino_grouped, "special", [h_idle[0], place_in_frame(h2[0]), place_in_frame(hc[0], dx=2), place_in_frame(h2[9], dx=6), place_in_frame(h2[2]), h_idle[0]])
     put_seq(hino_grouped, "launch", [
         h_idle[0], place_in_frame(h2[0]), place_in_frame(h2[3]),
-        place_in_frame(h2[4], dx=3), place_in_frame(h2[4], dx=5), place_in_frame(h2[11], dx=6),
-        place_in_frame(h2[2]), place_in_frame(h2[5]), h_idle[0],
+        place_in_frame(hc[1], dx=3), place_in_frame(h2[4], dx=5), place_in_frame(h2[11], dx=6),
+        place_in_frame(h2[2]), place_in_frame(hc[4]), h_idle[0],
     ])
     for j, seq in enumerate([h_c1, h_c2, h_c3], 1):
         for i, item in enumerate(seq, 1):
@@ -713,7 +741,7 @@ def main() -> None:
     put_seq(hino_grouped, "transform", [h_idle[0], h_idle[1], h_idle[2], h_idle[1], h_idle[0]])
 
     print("3/5 Packing roster strips & motion atlases...")
-    roster_keys = ["idle-0", "idle-1", "idle-3", "idle-5", "walk-0", "walk-4", "walk-9", "walk-13", "punch-3", "kick-3", "defend-1", "charge-2"]
+    roster_keys = ["idle-0", "idle-1", "idle-3", "idle-7", "walk-0", "walk-4", "walk-9", "walk-13", "punch-3", "kick-3", "defend-1", "charge-2"]
     b_contacts = compute_walk_contacts([im for im, _ in b_walk18])
     h_contacts = compute_walk_contacts([im for im, _ in h_walk18])
     b_meta = shelf_pack_atlas("tanjiro", base_grouped, b_contacts, roster_keys, ROSTER_OUT, MOTION_OUT)
@@ -726,25 +754,29 @@ def main() -> None:
     hino_vfx = pack_vfx_sheet(RAW / "hinokami_vfx.jpg", POWERS_OUT / "tanjiro-hinokami-vfx.png", mode="green")
 
     print("5/5 Generating review contact sheets & frame map...")
-    make_contact_sheet("Tanjiro Base (Respiracao da Agua) — All Key Frames", [
-        ("Idle / Turn", [("idle-0", base_grouped["idle-0"][0]), ("idle-1", base_grouped["idle-1"][0]), ("idle-4", base_grouped["idle-4"][0]), ("turn-0", base_grouped["turn-0"][0]), ("dash-0", base_grouped["dash-0"][0]), ("dash-1", base_grouped["dash-1"][0])]),
-        ("Walk (7 unique)", [(f"walk{i}", b_walk7[i][0]) for i in range(7)]),
+    make_contact_sheet("Tanjiro Base (Respiracao da Agua) — All Key Frames (v7.28 Polish)", [
+        ("Idle (10 cels)", [(f"idle-{i}", b_idle10[i][0]) for i in range(10)]),
+        ("Walk (8 unique)", [(f"walk{i}", b_walk8[i][0]) for i in range(8)]),
+        ("Turn / Dash", [("turn-0", base_grouped["turn-0"][0]), ("dash-0", base_grouped["dash-0"][0]), ("dash-1", base_grouped["dash-1"][0])]),
         ("Air / Guard", [("jump-0", b_jump[0][0]), ("jump-1", b_jump[1][0]), ("fall-0", b_fall[0][0]), ("land-0", b_land[0][0]), ("defend", b_defend[1][0]), ("recoil", b_defend[2][0]), ("parry", b_parry[1][0])]),
         ("KI / Hit / KD", [("ki-0", b_charge[1][0]), ("ki-1", b_charge[2][0]), ("hit", b_hit[0][0]), ("knock", b_knock[1][0]), ("getup", b_getup[1][0])]),
-        ("Combo 1 & 2", [("c1-ant", b_c1[0][0]), ("c1-hit", b_c1[2][0]), ("c1-rec", b_c1[3][0]), ("c2-ant", b_c2[0][0]), ("c2-hit", b_c2[2][0]), ("c2-rec", b_c2[3][0])]),
-        ("Combo 3", [("c3-ant", b_c3[0][0]), ("c3-hit", b_c3[2][0]), ("c3-rec", b_c3[3][0])]),
+        ("Combo 1 (5)", [(f"c1-{i+1}", b_c1[i][0]) for i in range(5)]),
+        ("Combo 2 (5)", [(f"c2-{i+1}", b_c2[i][0]) for i in range(5)]),
+        ("Combo 3 (5)", [(f"c3-{i+1}", b_c3[i][0]) for i in range(5)]),
         ("Water Wheel", [(f"wheel-{i}", b_wheel[i][0]) for i in range(6)]),
         ("Constant Flux", [(f"flux-{i}", b_flux[i][0]) for i in range(6)]),
         ("Transform", [(f"tr-{i}", b_transform[i][0]) for i in range(6)]),
     ], DOCS / "review_base.png")
 
-    make_contact_sheet("Tanjiro Hinokami Kagura — All Key Frames", [
-        ("Idle / Turn", [("idle-0", h_idle[0][0]), ("idle-1", h_idle[1][0]), ("idle-2", h_idle[2][0]), ("turn-0", h_turn[0][0]), ("dash-0", h_dash[0][0]), ("dash-1", h_dash[1][0])]),
-        ("Walk (5 unique)", [(f"walk{i}", h_walk5[i][0]) for i in range(5)]),
+    make_contact_sheet("Tanjiro Hinokami Kagura — All Key Frames (v7.28 Polish)", [
+        ("Idle (10 cels)", [(f"idle-{i}", h_idle10[i][0]) for i in range(10)]),
+        ("Walk (8 unique)", [(f"walk{i}", h_walk8[i][0]) for i in range(8)]),
+        ("Turn / Dash", [("turn-0", h_turn[0][0]), ("dash-0", h_dash[0][0]), ("dash-1", h_dash[1][0])]),
         ("Air / Guard", [("jump-0", h_jump[0][0]), ("jump-1", h_jump[1][0]), ("fall-0", h_fall[0][0]), ("land-0", h_land[0][0]), ("defend", h_defend[1][0]), ("parry", h_parry[1][0])]),
         ("KI / Hit / KD", [("ki", h_charge[1][0]), ("hit", h_hit[0][0]), ("knock", h_knock[1][0]), ("getup", h_getup[1][0])]),
-        ("Combo 1 & 2", [("c1-ant", h_c1[0][0]), ("c1-hit", h_c1[2][0]), ("c1-rec", h_c1[3][0]), ("c2-ant", h_c2[0][0]), ("c2-hit", h_c2[2][0]), ("c2-rec", h_c2[3][0])]),
-        ("Combo 3", [("c3-ant", h_c3[0][0]), ("c3-hit", h_c3[2][0]), ("c3-rec", h_c3[3][0])]),
+        ("Combo 1 (5)", [(f"c1-{i+1}", h_c1[i][0]) for i in range(5)]),
+        ("Combo 2 (5)", [(f"c2-{i+1}", h_c2[i][0]) for i in range(5)]),
+        ("Combo 3 (5)", [(f"c3-{i+1}", h_c3[i][0]) for i in range(5)]),
         ("Dance (50 KI)", [(f"waltz-{i}", h_waltz[i][0]) for i in range(5)]),
         ("Solar Dragon", [(f"sun-{i}", h_sundragon[i][0]) for i in range(6)]),
     ], DOCS / "review_hinokami.png")

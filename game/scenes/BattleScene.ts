@@ -2672,17 +2672,16 @@ export default class BattleScene extends Phaser.Scene {
       this.soundManager.playAttackLaunch(attackType, comboCount);
     }
 
-    const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && usesPlantedCombat(plantedFighter)) {
-      this.playPlantedMelee(isPlayer, transLevel, comboCount);
-      return true;
-    }
-
-
     const attackerBaseKey =
       attackerData.key === "custom_999"
         ? attackerData.baseKey
         : attackerData.key;
+    const isComboFinisher = comboCount % 3 === 0;
+    if (attackType === "melee" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+      this.playPlantedMelee(isPlayer, transLevel, comboCount);
+      return true;
+    }
+
     switch (attackerBaseKey) {
       case "goku": {
         const fighter = getFighter("goku");
@@ -3024,6 +3023,22 @@ export default class BattleScene extends Phaser.Scene {
       }
       case "gojo": {
         const fighter = getFighter("gojo");
+        fighter.performAttack({
+          scene: this,
+          attacker: isPlayer ? this.player : this.enemy,
+          defender: isPlayer ? this.enemy : this.player,
+          isPlayer,
+          attackType,
+          comboCount,
+          isComboFinisher,
+          transformLevel: isPlayer
+            ? this.playerTransformLevel
+            : this.enemyTransformLevel,
+        });
+        return true;
+      }
+      case "tanjiro": {
+        const fighter = getFighter("tanjiro");
         fighter.performAttack({
           scene: this,
           attacker: isPlayer ? this.player : this.enemy,
