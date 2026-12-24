@@ -40,7 +40,7 @@ const profiles: Record<string, Profile> = {
   spiderman:  fighter(["kick","punch","power"], [12,12,24], [27,29,43], 22,29,30,[39,35,40]),
   saitama:    fighter(["punch","power","kick"], [18,18,35], [24,39,55], 25,43,34,[37,40,42]),
   static:     fighter(["punch","kick","power"], [10,10,45], [28,33,47], 24,35,33,[35,39,40]),
-  tanjiro:    fighter(["punch","power","kick"], [12,12,22], [31,34,47], 25,34,32,[50,52,54]),
+  tanjiro:    fighter(["punch","power","kick"], [12,12,22], [38,42,54], 29,39,32,[51,53,56],[5,5,6]),
   custom_999: fighter(["punch","kick","power"], [10,10,20], [30,37,46], 27,34,34,[35,39,37]),
 };
 

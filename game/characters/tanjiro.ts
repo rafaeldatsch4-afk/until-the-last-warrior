@@ -11,6 +11,7 @@ import {
   TANJIRO_WATER_VFX,
   tanjiroBoundedAdvance,
   tanjiroComboVfxFrame,
+  tanjiroKiBlastSpec,
   tanjiroKiProjectileHits,
   tanjiroMoveNames,
   tanjiroSlashHits,
@@ -21,6 +22,7 @@ export class TanjiroFighter extends Fighter {
   readonly specialName = tanjiroMoveNames(0).special;
   readonly superName = tanjiroMoveNames(0).superMove;
   readonly specialColor = 0x1ca3ec;
+  private kiToken: [number, number] = [0, 0];
 
   performTransform() {}
 
@@ -36,7 +38,7 @@ export class TanjiroFighter extends Fighter {
     return getAttackSocket(attacker, [96, 92]);
   }
 
-  /** Show a crisp water/solar slash ribbon strictly while the katana is moving. */
+  /** Multi-phase water/solar slash ribbon strictly synced with combo frames 2 -> 3 -> 4. */
   private attachComboSlashVfx(
     scene: BattleScene,
     attacker: Phaser.GameObjects.Sprite,
@@ -47,6 +49,7 @@ export class TanjiroFighter extends Fighter {
     if (!this.hasVfx(scene, vfx.texture)) return;
     const events = Phaser.Animations.Events;
     let slash: Phaser.GameObjects.Image | undefined;
+    let phase = 0;
     let cleaned = false;
 
     const cleanup = () => {
@@ -60,42 +63,64 @@ export class TanjiroFighter extends Fighter {
         scene.tweens.add({
           targets: slash,
           alpha: 0,
-          duration: 110,
+          duration: 120,
           onComplete: () => slash?.destroy(),
         });
       }
     };
 
-    const spawn = () => {
-      if (slash || !this.isAlive(scene, attacker)) return;
+    const ensureSlash = (offsetX: number, offsetY: number, scale: number, alpha: number) => {
+      if (!this.isAlive(scene, attacker)) return;
       const facing = attacker.flipX ? -1 : 1;
       const center = this.torsoCenter(attacker);
-      slash = scene.add
-        .image(center.x + facing * 66, center.y - 4, vfx.texture, vfx.frame)
-        .setName(transformLevel > 0 ? "tanjiro-solar-slash" : "tanjiro-water-slash")
-        .setDepth(attacker.depth + 2)
-        .setFlipX(facing < 0)
-        .setAngle(facing * vfx.angleDeg)
-        .setScale(1.18)
-        .setAlpha(0.95);
-      scene.tweens.add({
-        targets: slash,
-        x: slash.x + facing * 28,
-        scaleX: 1.38,
-        scaleY: 1.32,
-        alpha: 0.08,
-        duration: 240,
-        ease: "Cubic.Out",
-        onComplete: () => slash?.destroy(),
-      });
+      if (!slash?.active) {
+        slash = scene.add
+          .image(center.x + facing * offsetX, center.y + offsetY, vfx.texture, vfx.frame)
+          .setName(transformLevel > 0 ? "tanjiro-solar-slash" : "tanjiro-water-slash")
+          .setDepth(attacker.depth + 2)
+          .setFlipX(facing < 0)
+          .setAngle(facing * vfx.angleDeg)
+          .setScale(scale)
+          .setAlpha(alpha);
+      } else {
+        scene.tweens.killTweensOf(slash);
+        slash
+          .setPosition(center.x + facing * offsetX, center.y + offsetY)
+          .setFlipX(facing < 0)
+          .setAngle(facing * vfx.angleDeg)
+          .setScale(scale)
+          .setAlpha(alpha);
+      }
     };
 
     const onFrame = (_anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
       if (!this.isAlive(scene, attacker)) return cleanup();
       const name = String(frame.frame.name);
-      // Spawn only on active sword motion frames (never during idle/anticipation)
-      if (/^combo-[1-3]-[34]$/.test(name) || /^(punch|kick)-[34]$/.test(name)) {
-        spawn();
+      // Phase 1: mid-swing acceleration arc near blade
+      if ((/^combo-[1-3]-2$/.test(name) || /^(punch|kick)-2$/.test(name)) && phase < 1) {
+        phase = 1;
+        ensureSlash(64, -2, 0.86, 0.78);
+      // Phase 2: full extended active cut on impact frame
+      } else if ((/^combo-[1-3]-3$/.test(name) || /^(punch|kick)-3$/.test(name)) && phase < 2) {
+        phase = 2;
+        ensureSlash(90, -6, 1.22, 0.96);
+      // Phase 3: follow-through drift and smooth fade-out
+      } else if ((/^combo-[1-3]-4$/.test(name) || /^(punch|kick)-4$/.test(name)) && phase < 3) {
+        phase = 3;
+        if (!slash?.active) ensureSlash(96, -6, 1.18, 0.65);
+        if (slash?.active) {
+          const facing = attacker.flipX ? -1 : 1;
+          scene.tweens.add({
+            targets: slash,
+            x: slash.x + facing * 22,
+            scaleX: 1.38,
+            scaleY: 1.28,
+            alpha: 0,
+            duration: 130,
+            ease: "Cubic.Out",
+            onComplete: () => slash?.destroy(),
+          });
+        }
       }
     };
 
@@ -107,92 +132,180 @@ export class TanjiroFighter extends Fighter {
 
   performAttack(params: AttackParams): AttackResult {
     const scene = params.scene as BattleScene;
-    const { attacker, defender, isPlayer, attackType, isComboFinisher, transformLevel } = params;
+    const { attacker, defender, isPlayer, attackType, transformLevel } = params;
+    const slot = comboSlot(params.comboCount);
 
     if (attackType === "melee") {
-      const slot = comboSlot(params.comboCount);
       scene.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
       this.attachComboSlashVfx(scene, attacker, transformLevel, slot);
       return null as any;
     }
 
-    // Basic KI attack: crescent wave originating from the katana socket (never bare hands)
+    // Complete 3-stage Breathing Blade Wave Ki Blast (0 KI cost, grants KI on hit)
+    const spec = tanjiroKiBlastSpec(transformLevel, slot);
     const isSolar = transformLevel > 0;
-    const vfxKey = isSolar ? TANJIRO_HINOKAMI_VFX : TANJIRO_WATER_VFX;
-    const vfxFrame = isSolar ? TANJIRO_VFX_FRAMES.hinokami.kiWave : TANJIRO_VFX_FRAMES.water.kiWave;
     const facing: -1 | 1 = defender.x < attacker.x ? -1 : 1;
     attacker.setFlipX(facing < 0);
 
-    const cutAnim = scene.getAnimKey(this.key, transformLevel, "combo1");
-    if (scene.anims.exists(cutAnim)) attacker.play(cutAnim);
+    const playerIdx = isPlayer ? 0 : 1;
+    const token = ++this.kiToken[playerIdx];
+    const isCurrent = () => this.kiToken[playerIdx] === token;
+    const acting = () => (isPlayer ? scene.p1ActionActive : scene.p2ActionActive);
+
+    const cutAnim = scene.getAnimKey(this.key, transformLevel, spec.animAction);
+    if (scene.anims.exists(cutAnim)) attacker.play({ key: cutAnim, repeat: 0 });
     else scene.playFighterAnimation(attacker, transformLevel, "punch");
 
-    const baseDamage = isComboFinisher ? TANJIRO_LIMITS.kiFinisherDamage : TANJIRO_LIMITS.kiBlastDamage;
-    const dmg = Math.floor(baseDamage * scene.getDamageMultiplier(transformLevel));
+    const authoritative =
+      !scene.gameState ||
+      (scene.gameState.gameMode !== "online_pvp" && scene.gameState.gameMode !== "ranked_pvp") ||
+      isPlayer === (scene.localPlayerIndex === 1);
 
-    scene.time.delayedCall(95, () => {
-      if (!this.isAlive(scene, attacker)) {
-        if (scene.scene.isActive() && !scene.isBattleOver) scene.setActionState(isPlayer, false);
-        return;
-      }
+    // Spawn each blade wave from the actual katana arc (never bare hands)
+    const spawnWave = (wave: (typeof spec.waves)[number], isLastWave: boolean) => {
+      if (!this.isAlive(scene, attacker)) return;
+      scene.soundManager?.playSwordSlash(isSolar || slot === 2);
 
-      scene.soundManager?.playSwordSlash(isSolar);
       const origin = getAttackSocket(attacker);
+      const torso = this.torsoCenter(attacker);
       const startX = origin.x + facing * 14;
-      const startY = Math.max(origin.y, this.torsoCenter(attacker).y - 6);
+      const startY = Phaser.Math.Clamp(
+        Math.max(origin.y, torso.y - 8) + wave.yOffset,
+        torso.y - 44,
+        torso.y + 34,
+      );
+      const targetCenter = getAttackSocket(defender, [96, 92]);
+      const endY = Phaser.Math.Clamp(
+        targetCenter.y + wave.yOffset * 0.4,
+        startY - TANJIRO_LIMITS.kiBlastMaxHomY,
+        startY + TANJIRO_LIMITS.kiBlastMaxHomY,
+      );
       const endX = Phaser.Math.Clamp(
         startX + facing * TANJIRO_LIMITS.kiBlastRange,
         TANJIRO_LIMITS.arenaMinX,
         TANJIRO_LIMITS.arenaMaxX,
       );
+      const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+
+      // Brief blade flash strictly at the sword arc when releasing the wave
+      if (this.hasVfx(scene, spec.texture)) {
+        const muzzle = scene.add
+          .image(startX - facing * 8, startY, spec.texture, spec.muzzleFrame)
+          .setName(isSolar ? "tanjiro-solar-ki-muzzle" : "tanjiro-water-ki-muzzle")
+          .setFlipX(facing < 0)
+          .setAngle(facing * wave.angleDeg)
+          .setScale(0.76)
+          .setAlpha(0.92)
+          .setDepth(attacker.depth + 2);
+        scene.tweens.add({
+          targets: muzzle,
+          x: muzzle.x + facing * 18,
+          scale: 1.02,
+          alpha: 0,
+          duration: 130,
+          ease: "Quad.Out",
+          onComplete: () => muzzle.destroy(),
+        });
+      }
 
       let projectile: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
-      if (this.hasVfx(scene, vfxKey)) {
+      if (this.hasVfx(scene, spec.texture)) {
         projectile = scene.add
-          .image(startX, startY, vfxKey, vfxFrame)
+          .image(startX, startY, spec.texture, spec.waveFrame)
           .setName(isSolar ? "tanjiro-solar-wave" : "tanjiro-water-wave")
           .setFlipX(facing < 0)
-          .setScale(isComboFinisher ? 0.92 : 0.78)
-          .setAlpha(0.96)
+          .setAngle(facing * wave.angleDeg)
+          .setScale(wave.scale)
+          .setAlpha(0.97)
           .setDepth(attacker.depth + 2);
       } else {
         projectile = scene.add
-          .circle(startX, startY, 12, isSolar ? 0xff7b00 : 0x1ca3ec)
+          .circle(startX, startY, 12, spec.color)
           .setDepth(attacker.depth + 2);
       }
 
       let hit = false;
-      const authoritative =
-        !scene.gameState ||
-        (scene.gameState.gameMode !== "online_pvp" && scene.gameState.gameMode !== "ranked_pvp") ||
-        isPlayer === (scene.localPlayerIndex === 1);
-
+      let trailTick = 0;
       scene.tweens.add({
         targets: projectile,
         x: endX,
-        duration: TANJIRO_LIMITS.kiBlastSpeedMs + 80,
+        y: endY,
+        duration: TANJIRO_LIMITS.kiBlastSpeedMs,
         ease: "Linear",
         onUpdate: () => {
-          if (hit || !this.isAlive(scene, defender) || !projectile.active) return;
-          const targetCenter = getAttackSocket(defender, [96, 92]);
-          if (!tanjiroKiProjectileHits(projectile.x, projectile.y, targetCenter.x, targetCenter.y, 56, 76)) return;
+          if (!projectile.active || !this.isAlive(scene, attacker)) return;
+          trailTick++;
+          if (trailTick % 3 === 0) {
+            const p = scene.add
+              .circle(projectile.x - facing * 18, projectile.y + (Math.random() * 14 - 7), isSolar ? 4 : 3.5, spec.color, 0.55)
+              .setDepth(attacker.depth + 1);
+            scene.tweens.add({
+              targets: p,
+              alpha: 0,
+              scale: 0.25,
+              duration: 130,
+              onComplete: () => p.destroy(),
+            });
+          }
+          if (hit || !this.isAlive(scene, defender)) return;
+          const nowTarget = getAttackSocket(defender, [96, 92]);
+          if (!tanjiroKiProjectileHits(projectile.x, projectile.y, nowTarget.x, nowTarget.y, 60, 78)) return;
           hit = true;
-          const color = isSolar ? 0xff8c1a : 0x38bdf8;
-          scene.createImpactEffect(targetCenter.x, targetCenter.y, color);
-          if (authoritative) scene.takeRangedDamage(!isPlayer, dmg);
+          if (this.hasVfx(scene, spec.texture)) {
+            const burst = scene.add
+              .image(nowTarget.x, nowTarget.y, spec.texture, spec.impactFrame)
+              .setName(isSolar ? "tanjiro-solar-ki-burst" : "tanjiro-water-ki-burst")
+              .setFlipX(facing < 0)
+              .setScale(slot === 2 ? 0.92 : 0.72)
+              .setAlpha(0.95)
+              .setDepth(defender.depth + 2);
+            scene.tweens.add({
+              targets: burst,
+              scale: slot === 2 ? 1.18 : 0.95,
+              alpha: 0,
+              duration: 180,
+              ease: "Quad.Out",
+              onComplete: () => burst.destroy(),
+            });
+          }
+          scene.createImpactEffect(nowTarget.x, nowTarget.y, spec.color);
+          if (authoritative) {
+            scene.takeRangedDamage(!isPlayer, dmg);
+            if (isLastWave) scene.modifyKi(isPlayer, spec.kiGain);
+          }
           projectile.destroy();
         },
         onComplete: () => {
           if (projectile.active) projectile.destroy();
         },
       });
+    };
 
-      scene.time.delayedCall(260, () => {
-        if (!this.isAlive(scene, attacker)) return;
+    spec.waves.forEach((wave, idx) => {
+      const isLast = idx === spec.waves.length - 1;
+      scene.time.delayedCall(spec.releaseMs + wave.delayMs, () => {
+        if (!this.isAlive(scene, attacker)) {
+          if (isCurrent() && scene.scene.isActive() && !scene.isBattleOver && acting()) {
+            scene.setActionState(isPlayer, false);
+          }
+          return;
+        }
+        // Only cancel queued follow-up waves if a completely different action already replaced this cast
+        if (idx > 0 && !isCurrent()) return;
+        spawnWave(wave, isLast);
+      });
+    });
+
+    scene.time.delayedCall(spec.recoverMs, () => {
+      if (!isCurrent() || !this.isAlive(scene, attacker)) return;
+      if (acting()) {
+        scene.setActionState(isPlayer, false);
+      }
+      // Return softly to idle only if no buffered follow-up action immediately took over
+      if (!acting() && attacker.anims.currentAnim?.key === cutAnim) {
         const idle = scene.getAnimKey(this.key, transformLevel, "idle");
         if (scene.anims.exists(idle)) attacker.play(idle);
-        scene.setActionState(isPlayer, false);
-      });
+      }
     });
 
     return null as any;
