@@ -17,6 +17,9 @@ import dioAlarmUrl from "../assets/powers/dio-alarm.png?url";
 import dioCarryUrl from "../assets/powers/dio-world-carry-hd.webp?url";
 import { DIO_CARRY_FRAME_WIDTH, DIO_CARRY_FRAME_HEIGHT } from "../sprites/DioWorldCarryArt";
 import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
+import tanjiroWaterVfxUrl from "../assets/powers/tanjiro-water-vfx.png?url";
+import tanjiroHinokamiVfxUrl from "../assets/powers/tanjiro-hinokami-vfx.png?url";
+import { TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX } from "../utils/TanjiroTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
@@ -78,6 +81,8 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.image("dio-road-roller", dioRollerUrl);
     this.load.image("dio-alarm", dioAlarmUrl);
     this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: DIO_CARRY_FRAME_WIDTH, frameHeight: DIO_CARRY_FRAME_HEIGHT });
+    this.load.spritesheet(TANJIRO_WATER_VFX, tanjiroWaterVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(TANJIRO_HINOKAMI_VFX, tanjiroHinokamiVfxUrl, { frameWidth: 192, frameHeight: 128 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);
@@ -221,7 +226,7 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   finishPreload() {
-    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", ...Object.values(LUFFY_SIGNATURE_POSES)]) {
+    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX, ...Object.values(LUFFY_SIGNATURE_POSES)]) {
       if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
     registerPowerPoses(this);

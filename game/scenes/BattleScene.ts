@@ -3434,6 +3434,10 @@ export default class BattleScene extends Phaser.Scene {
       this.playGroundedLuffyGear2(sprite, isPlayer);
       return;
     }
+    if (data.key === "tanjiro" && currentLevel === 0 && this.anims.exists("tanjiro_transform_full")) {
+      this.playGroundedTanjiroTransform(sprite, isPlayer);
+      return;
+    }
 
     const animKeyTransform = this.getAnimKey(
       data.key,
@@ -3475,6 +3479,102 @@ export default class BattleScene extends Phaser.Scene {
         },
       });
     });
+  }
+
+  private playGroundedTanjiroTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let ring: Phaser.GameObjects.Image | undefined;
+    let flame: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (ring?.active) ring.destroy();
+      if (flame?.active) flame.destroy();
+    };
+
+    const spawnWaterMist = () => {
+      if (!this.textures.exists("tanjiro-water-vfx") || ring) return;
+      const feet = getAttackSocket(sprite, [96, 122]);
+      ring = this.add
+        .image(feet.x, feet.y, "tanjiro-water-vfx", 11)
+        .setName("tanjiro-transform-mist")
+        .setDepth(sprite.depth + 1)
+        .setScale(1.18)
+        .setAlpha(0.92);
+      this.tweens.add({
+        targets: ring,
+        scale: 1.52,
+        alpha: 0.15,
+        duration: 560,
+        ease: "Sine.easeOut",
+        onComplete: () => ring?.destroy(),
+      });
+    };
+
+    const spawnHinokamiBurst = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      if (!this.textures.exists("tanjiro-hinokami-vfx")) return;
+      const torso = getAttackSocket(sprite, [96, 92]);
+      flame = this.add
+        .image(torso.x, torso.y, "tanjiro-hinokami-vfx", 7)
+        .setName("tanjiro-transform-spiral")
+        .setDepth(sprite.depth + 2)
+        .setScale(1.15)
+        .setAlpha(0.96);
+      this.tweens.add({
+        targets: flame,
+        angle: 165,
+        scale: 1.72,
+        alpha: 0,
+        duration: 660,
+        ease: "Cubic.Out",
+        onComplete: () => flame?.destroy(),
+      });
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "tanjiro_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnWaterMist();
+      if (name === "transform-3") spawnHinokamiBurst();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "tanjiro_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const solarIdle = this.getAnimKey("tanjiro", 1, "idle");
+      if (this.anims.exists(solarIdle)) sprite.play(solarIdle);
+      this.time.delayedCall(220, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "tanjiro_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("tanjiro_transform_full");
   }
 
   private playGroundedLuffyGear2(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
@@ -3555,8 +3655,8 @@ export default class BattleScene extends Phaser.Scene {
     onFire: () => void,
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
-    // These two authored mallet moves own their windup and their hand contact.
-    if (fighter === "chapolim") {
+    // These authored weapon moves own their windup and their hand/blade contact.
+    if (fighter === "chapolim" || fighter === "tanjiro") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -4187,7 +4287,8 @@ export default class BattleScene extends Phaser.Scene {
           }
           case "luffy":
           case "dio":
-          case "jotaro": {
+          case "jotaro":
+          case "tanjiro": {
             const fighter = getFighter(specialBaseKey);
             if (isSuper)
               fighter.performSuper({
@@ -4854,6 +4955,11 @@ export default class BattleScene extends Phaser.Scene {
     const x = target.x + direction * 54;
     const y = target.y + 58;
     this.createImpactEffect(x, y, color, "block");
+    if (reaction === "blade-break" && (isP ? this.playerData : this.enemyData).key === "tanjiro") {
+      const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+      const parryAnim = level > 0 ? "tanjiro_ssj_parry" : "tanjiro_parry";
+      if (this.anims.exists(parryAnim)) target.play(parryAnim);
+    }
     const animatedDodge = reaction === "dodge" && this.animateUltraInstinctContact(isP, "power");
     if (reaction === "dodge" && !animatedDodge) {
       const ghost = this.add.sprite(target.x, target.y, target.texture.key, target.frame.name)
@@ -5377,8 +5483,22 @@ export default class BattleScene extends Phaser.Scene {
         // Do not teleport a fighter to its spawn position whenever hit.
         this.tweens.killTweensOf(target);
         if (!def && dmg > 0) {
-          const hitAnim = this.getSpriteAnimKey(target, isP ? this.playerTransformLevel : this.enemyTransformLevel, "hit");
-          if (this.anims.exists(hitAnim)) target.play(hitAnim);
+          const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+          const victimKey = (isP ? this.playerData : this.enemyData).key;
+          const victimHp = isP ? this.playerHp : this.enemyHp;
+          const kdKey = hitLevel > 0 ? "tanjiro_ssj_knockdown" : "tanjiro_knockdown";
+          const guKey = hitLevel > 0 ? "tanjiro_ssj_getup" : "tanjiro_getup";
+          if (isCritical && victimKey === "tanjiro" && victimHp > 0 && this.anims.exists(kdKey) && this.anims.exists(guKey)) {
+            target.play(kdKey);
+            target.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (anim: Phaser.Animations.Animation) => {
+              if (anim.key === kdKey && target.active && !this.isBattleOver && this.scene.isActive()) {
+                target.play(guKey);
+              }
+            });
+          } else {
+            const hitAnim = this.getSpriteAnimKey(target, hitLevel, "hit");
+            if (this.anims.exists(hitAnim)) target.play(hitAnim);
+          }
         }
         // A cancelled airborne tween must also restore the grounded scale.
         const floor = isP ? this.p1StartPos.y : this.p2StartPos.y;

@@ -38,6 +38,7 @@ export const POWER_RECIPES: Readonly<Record<string, readonly [Recipe, Recipe]>> 
   spiderman:  [["web", "comet", 0xb9dcff, 0xf3faff, 24], ["web", "cross", 0xd9edf9, 0xf9ffff, 33]],
   saitama:    [["impact", "gust", 0xe9ad57, 0xfff6da, 27], ["cross", "gust", 0xffb187, 0xffffff, 28]],
   static:     [["spark", "plate", 0x6bcdff, 0xecffff, 25], ["spark", "cross", 0x81caff, 0xffffff, 33]],
+  tanjiro:    [["blade", "gust", 0x1ca3ec, 0xe8fbff, 26], ["ember", "blade", 0xff7b00, 0xffe48a, 32]],
   custom_999: [["diamond", "comet", 0x75deff, 0xe5ffff, 23], ["orbit", "cross", 0x77cfff, 0xffffff, 30]],
 };
 const clamp = (v: number) => Math.max(0, Math.min(1, v));

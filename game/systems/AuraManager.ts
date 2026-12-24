@@ -286,6 +286,9 @@ export class AuraManager {
       } else if (characterKey === "saitama") {
         auraColor = 0xffffff;
         ringColor = 0xff0000;
+      } else if (characterKey === "tanjiro") {
+        auraColor = 0xff7b00;
+        ringColor = 0xffd166;
       }
     }
 

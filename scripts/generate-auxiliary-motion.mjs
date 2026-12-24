@@ -199,7 +199,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
-      if (/^(minipekka|dio)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
+      if (/^(minipekka|dio|tanjiro)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
@@ -221,7 +221,7 @@ for (const file of files) {
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
-  if (!/^dio(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  if (!/^(?:dio|tanjiro)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
   addJotaro(comboContext);
   const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
   atlas.contactGait = locomotion.cycle;

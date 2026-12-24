@@ -171,6 +171,30 @@ export function registerFighterAnimations(
     createTimedAnimation(LUFFY_GEAR2_ANIMATION, scene.textures.get(LUFFY_GEAR2_POSES),
       LUFFY_GEAR2_POSE_MS.map((ms, i) => [i, ms] as const));
   }
+  if (key === "tanjiro") {
+    const baseMotion = scene.textures.exists("fighter-motion:tanjiro") ? scene.textures.get("fighter-motion:tanjiro") : undefined;
+    const hinoMotion = scene.textures.exists("fighter-motion:tanjiro_ssj") ? scene.textures.get("fighter-motion:tanjiro_ssj") : undefined;
+    if (baseMotion) {
+      createTimedAnimation("tanjiro_turn", baseMotion, [["turn-0", 65], ["turn-1", 45]]);
+      createTimedAnimation("tanjiro_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("tanjiro_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("tanjiro_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("tanjiro_wheel", baseMotion, [["wheel-0", 85], ["wheel-1", 110], ["wheel-2", 125], ["wheel-3", 125], ["wheel-4", 115], ["wheel-5", 100]]);
+      createTimedAnimation("tanjiro_flux", baseMotion, [["flux-0", 120], ["flux-1", 180], ["flux-2", 180], ["flux-3", 180], ["flux-4", 220], ["flux-5", 180]]);
+      createTimedAnimation("tanjiro_transform_full", baseMotion, [
+        ["transform-0", 160], ["transform-1", 180], ["transform-2", 210],
+        ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
+      ]);
+    }
+    if (hinoMotion) {
+      createTimedAnimation("tanjiro_ssj_turn", hinoMotion, [["turn-0", 65], ["turn-1", 45]]);
+      createTimedAnimation("tanjiro_ssj_parry", hinoMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("tanjiro_ssj_knockdown", hinoMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("tanjiro_ssj_getup", hinoMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("tanjiro_ssj_waltz", hinoMotion, [["waltz-0", 130], ["waltz-1", 115], ["waltz-2", 140], ["waltz-3", 115], ["waltz-4", 110]]);
+      createTimedAnimation("tanjiro_ssj_sundragon", hinoMotion, [["sundragon-0", 105], ["sundragon-1", 155], ["sundragon-2", 155], ["sundragon-3", 155], ["sundragon-4", 210], ["sundragon-5", 160]]);
+    }
+  }
 
   if (
     key === "goku" ||

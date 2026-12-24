@@ -33,6 +33,7 @@ export const POWER_LAUNCH_PROFILES = {
   spiderman: {gesture:"cock the web shooter under the wrist and snap it straight",spacing:[18,26,58,38,28]},
   saitama: {gesture:"pull the red glove back and drive the punch past the cape",spacing:[27,41,76,38,25]},
   static: {gesture:"collect current between both gloves then cast a disc",spacing:[20,30,77,41,25]},
+  tanjiro: {gesture:"plant both feet, draw the black katana back, and sweep through the breathing arc",spacing:[22,36,64,38,28]},
   custom_999: {gesture:"brace the chosen body, extend the hand or fitted weapon",spacing:[22,35,65,38,31]},
   custom_preview: {gesture:"brace the chosen body, extend the hand or fitted weapon",spacing:[22,35,65,38,31]},
 } as const satisfies Record<string,CastProfile>;
@@ -86,6 +87,8 @@ export const POWER_HAND_TRACKS: Readonly<Record<string, PairTrack>> = {
   saitama: [[108,89],[113,90],[126,88]],
   static: [[104,88],[111,87],[119,90]],
   static_ssj: [[104,90],[113,88],[125,87]],
+  tanjiro: [[100,82],[126,88],[134,88]],
+  tanjiro_ssj: [[108,90],[128,86],[136,86]],
   thukuna: [[108,83],[110,80],[116,86]],
   thukuna_ssj: [[108,85],[113,84],[122,83]],
   vegeta: [[101,87],[104,85],[116,90]],
