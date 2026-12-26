@@ -25,6 +25,7 @@ import { FrierenFighter } from "./frieren";
 import { ChapolimFighter } from "./chapolim";
 import { GojoFighter } from "./gojo";
 import { TanjiroFighter } from "./tanjiro";
+import { KashimoFighter } from "./kashimo";
 
 export class FighterRegistry {
   private static instance: FighterRegistry;
@@ -56,6 +57,7 @@ export class FighterRegistry {
     this.registerFighter(new ChapolimFighter());
     this.registerFighter(new GojoFighter());
     this.registerFighter(new TanjiroFighter());
+    this.registerFighter(new KashimoFighter());
   }
 
   public static getInstance(): FighterRegistry {

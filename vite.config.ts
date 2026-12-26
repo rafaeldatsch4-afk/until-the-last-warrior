@@ -19,7 +19,7 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,png,webp,jpg,jpeg,svg,mp3,ogg,wav}"],
         // Store/install screenshots are only read by the browser's install UI
         globIgnores: ["screenshots/**", "assets/fighter-illustration/**"],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 7 * 1024 * 1024,
       },
     }),
   ],

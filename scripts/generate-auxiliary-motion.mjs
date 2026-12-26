@@ -199,7 +199,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
-      if (/^(minipekka|dio|tanjiro)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
+      if (/^(minipekka|dio|tanjiro|kashimo)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
@@ -221,14 +221,17 @@ for (const file of files) {
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
-  if (!/^(?:dio|tanjiro)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  if (!/^(?:dio|tanjiro|kashimo)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
   addJotaro(comboContext);
-  const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
-  atlas.contactGait = locomotion.cycle;
   const stockReplacements = new Map();
-  const replaceStockPixels = (key, pixels) => stockReplacements.set(key, pixels);
-  if (!addStockFollowThrough({ ...comboContext, locomotion, replaceStockPixels }))
-    for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
+  const hasAuthoredStride = !!(atlas.contactGait && atlas.frames['stride-0'] && atlas.frames['stride-47']);
+  if (!hasAuthoredStride) {
+    const locomotion = rebuildAlternatingGait(fighter, Array.from({length:18}, (_,i)=>cell("walk-"+i)), W, H);
+    atlas.contactGait = locomotion.cycle;
+    const replaceStockPixels = (key, pixels) => stockReplacements.set(key, pixels);
+    if (!addStockFollowThrough({ ...comboContext, locomotion, replaceStockPixels }))
+      for (const [i,pixels] of locomotion.cels.entries()) packCell("stride-"+i, Buffer.from(pixels));
+  }
   const restoredAliases = await restoreGokuArt(comboContext);
   const correctionAliases = await addGokuCorrections(comboContext);
   // Shelf pack new trimmed drawings below the existing PNG.

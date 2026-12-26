@@ -13,6 +13,7 @@ export function guardStyle(key: string, level: number, equipment?: string): Guar
   }
   switch (key) {
     case "frieren": case "chapolim": return "staff";
+    case "kashimo": return level === 0 ? "staff" : "standard";
     case "leonardo": return "cross";
     case "cyberninja": case "minipekka": case "tanjiro": return "blade";
     case "madara": case "itachi": return level > 0 ? "blade" : "standard";

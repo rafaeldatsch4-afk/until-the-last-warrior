@@ -20,6 +20,9 @@ import dioRollerUrl from "../assets/powers/dio-road-roller.png?url";
 import tanjiroWaterVfxUrl from "../assets/powers/tanjiro-water-vfx.png?url";
 import tanjiroHinokamiVfxUrl from "../assets/powers/tanjiro-hinokami-vfx.png?url";
 import { TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX } from "../utils/TanjiroTechniques";
+import kashimoLightningVfxUrl from "../assets/powers/kashimo-lightning-vfx.png?url";
+import kashimoAmberVfxUrl from "../assets/powers/kashimo-amber-vfx.png?url";
+import { KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX } from "../utils/KashimoTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
@@ -83,6 +86,8 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet("dio-world-carry", dioCarryUrl, { frameWidth: DIO_CARRY_FRAME_WIDTH, frameHeight: DIO_CARRY_FRAME_HEIGHT });
     this.load.spritesheet(TANJIRO_WATER_VFX, tanjiroWaterVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(TANJIRO_HINOKAMI_VFX, tanjiroHinokamiVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(KASHIMO_LIGHTNING_VFX, kashimoLightningVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(KASHIMO_AMBER_VFX, kashimoAmberVfxUrl, { frameWidth: 192, frameHeight: 128 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);
@@ -226,7 +231,7 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   finishPreload() {
-    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX, ...Object.values(LUFFY_SIGNATURE_POSES)]) {
+    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX, ...Object.values(LUFFY_SIGNATURE_POSES)]) {
       if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
     registerPowerPoses(this);
