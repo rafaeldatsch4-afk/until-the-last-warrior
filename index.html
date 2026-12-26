@@ -17,10 +17,18 @@
       // again later with update prompts). Install checkers such as PWABuilder only wait a
       // few seconds and missed the late registration. Skipped in local dev, where there is
       // no sw.js.
-      if ("serviceWorker" in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-        window.addEventListener("load", function () {
-          navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(function () {});
-        });
+      if ("serviceWorker" in navigator) {
+        var isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        var isPreview = /(-git-.*\.vercel\.app|^deploy-preview-.*--.*\.netlify\.app)$/i.test(location.hostname);
+        if (isPreview) {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            regs.forEach(function (r) { r.unregister().catch(function () {}); });
+          }).catch(function () {});
+        } else if (!isLocal) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(function () {});
+          });
+        }
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">

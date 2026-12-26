@@ -5,6 +5,7 @@ import Phaser from "phaser";
 import { GameState, isOnlineMode } from "../types";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import { generateItachiSprite } from "../sprites/ItachiSprite";
+import { loadActiveFighterMotionAtlases } from "../sprites/FighterMotionAtlases";
 
 export default class CharacterSelectScene extends Phaser.Scene {
   declare registry: Phaser.Data.DataManager;
@@ -669,6 +670,21 @@ export default class CharacterSelectScene extends Phaser.Scene {
         txt.setText("CONFIRMAR P2");
         this.fightBtn.setVisible(true);
       }
+    }
+    this.warmSelectedFighters();
+  }
+
+  private warmSelectedFighters() {
+    const chars = this.state?.characters ?? [];
+    const keys: string[] = [];
+    for (const id of [this.state?.p1CharacterId, this.state?.p2CharacterId]) {
+      const ch = chars.find((c) => c.id === id);
+      if (!ch) continue;
+      if (ch.key && ch.key !== "custom_999") keys.push(ch.key);
+      if (ch.baseKey) keys.push(ch.baseKey);
+    }
+    if (keys.length) {
+      loadActiveFighterMotionAtlases(this, keys, undefined, { allowEvict: false });
     }
   }
 

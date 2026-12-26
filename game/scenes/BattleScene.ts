@@ -1,5 +1,6 @@
 import { drawGokuUltraInstinctHD, playGokuUltraInstinctEntry } from "../sprites/GokuUltraInstinctHD";
 import { drawFighterIllustration, loadActiveFighterIllustrations } from "../sprites/FighterIllustration";
+import { loadActiveFighterMotionAtlases } from "../sprites/FighterMotionAtlases";
 import { easePlantedRelease, reflectPlantedPhase } from "../sprites/GroundedStride";
 import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
@@ -481,6 +482,26 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     loadActiveFighterIllustrations(this, [this.playerData.key, this.enemyData.key]);
+    const activeMotionKeys = [
+      this.playerData.key,
+      this.enemyData.key,
+      this.playerData.baseKey,
+      this.enemyData.baseKey,
+    ].filter((k): k is string => Boolean(k) && k !== "custom_999");
+    loadActiveFighterMotionAtlases(this, activeMotionKeys, () => {
+      if (this.playerData.key === "custom_999") ensureCustomAppearance(this, this.playerData);
+      if (this.enemyData.key === "custom_999" && this.enemyData.key !== this.playerData.key) {
+        ensureCustomAppearance(this, this.enemyData);
+      }
+      for (const sprite of [this.player, this.enemy]) {
+        if (!sprite?.active) continue;
+        const cur = sprite.anims.currentAnim?.key;
+        if (cur && /_(idle|walk)$/.test(cur) && this.anims.exists(cur)) {
+          sprite.play(cur, false);
+          this.syncStanceGround(sprite);
+        }
+      }
+    });
 
     // Rebuild local/cloud custom saves before creating either fighter sprite.
     ensureCustomAppearance(this,this.playerData);

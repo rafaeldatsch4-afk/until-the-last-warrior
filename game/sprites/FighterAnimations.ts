@@ -3,7 +3,7 @@ import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_POSES, LUFFY_GEAR2_POSE_MS } from ".
 import type Phaser from "phaser";
 import { GAIT_CELS } from "./AlternatingGait";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, hasFighterMotionAtlas, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
 import { plantedClips } from "./PlantedCombat";
 import { kiChargeProfile } from "./KiChargeProfiles";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
@@ -84,9 +84,10 @@ export function registerFighterAnimations(
     const rasterKey = motionTextureKey(texKey);
     const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
       : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
-        : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
-          (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
-        ) : 1);
+        : hasFighterMotionAtlas(sharedArt) ? undefined
+          : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
+            (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
+          ) : 1);
     if (!atlas) return;
 
     // These cels exist only for the four dedicated guardian sheets. The

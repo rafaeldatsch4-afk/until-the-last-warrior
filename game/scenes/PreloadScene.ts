@@ -24,7 +24,6 @@ import kashimoLightningVfxUrl from "../assets/powers/kashimo-lightning-vfx.png?u
 import kashimoAmberVfxUrl from "../assets/powers/kashimo-amber-vfx.png?url";
 import { KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX } from "../utils/KashimoTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
-import { preloadFighterMotionAtlases, registerFighterMotionSockets } from "../sprites/FighterMotionAtlases";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
 import { preloadArenaArt } from "../battle/ArenaAtlases";
@@ -68,7 +67,29 @@ export default class PreloadScene extends Phaser.Scene {
     super("PreloadScene");
   }
 
+  private createStarted = false;
+  private stallTimer?: number;
+
+  private emitProgress(percent: number) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("preload-progress", { detail: Math.max(0, Math.min(100, Math.round(percent))) }));
+    }
+  }
+
+  private clearStallWatchdog() {
+    if (this.stallTimer !== undefined) {
+      window.clearTimeout(this.stallTimer);
+      this.stallTimer = undefined;
+    }
+  }
+
   preload() {
+    this.createStarted = false;
+    this.clearStallWatchdog();
+    // Prevent a single stalled mobile socket from hanging Phaser's loader indefinitely.
+    this.load.xhr.timeout = 10000;
+    this.emitProgress(2);
+
     this.load.image("goku-spirit-bomb", new URL("../assets/vfx/goku-spirit-bomb.png", import.meta.url).href);
     this.load.spritesheet(GEAR5_LIMBS, luffyGear5LimbsUrl, {frameWidth:128,frameHeight:80});
     this.load.image(BAJRANG_LIMB_PALETTE, luffyBajrangPaletteUrl);
@@ -92,7 +113,7 @@ export default class PreloadScene extends Phaser.Scene {
     preloadArenaArt(this);
     preloadItachiAtlases(this);
     preloadRosterAtlases(this);
-    preloadFighterMotionAtlases(this);
+    // HD fighter-motion atlases (~215 MB RGBA GPU VRAM) load on demand in CharacterSelectScene / BattleScene.
     preloadGokuUltraInstinctHD(this);
     if (AVAILABLE_MODES.workshop) preloadCustomArt(this);
     const width = this.cameras.main.width;
@@ -132,10 +153,11 @@ export default class PreloadScene extends Phaser.Scene {
     });
 
     this.load.on("progress", (value: number) => {
+      this.emitProgress(value * 82);
       this.progressBar.clear();
       this.progressBar.fillStyle(0xf59e0b, 1);
-      // Carregamento de imagens ocupa os primeiros 10% da barra
-      const ratio = value * 0.1;
+      // Carregamento de imagens ocupa os primeiros 82% da barra
+      const ratio = value * 0.82;
       this.progressBar.fillRect(
         width / 2 - 150,
         height / 2 - 15,
@@ -145,12 +167,22 @@ export default class PreloadScene extends Phaser.Scene {
     });
 
     this.load.on("complete", () => {
+      this.clearStallWatchdog();
       // Deixamos a limpeza da UI para ser feita no final do processo em finishPreload()
     });
 
     this.load.on("loaderror", (fileObj: Phaser.Loader.File) => {
       console.warn("Preload non-fatal asset notice, fallback enabled:", fileObj?.key);
     });
+
+    // Hard safety net: never hang forever on CARREGANDO... if a mobile request stalls.
+    this.stallTimer = window.setTimeout(() => {
+      if (!this.createStarted && this.scene.isActive()) {
+        console.warn("Preload network stall detected, continuing with fallbacks.");
+        try { this.load.reset(); } catch { /* ignore */ }
+        this.create();
+      }
+    }, 22000);
 
     // Proactively load high-resolution textures based on devicePixelRatio (if available)
     this.loadHighResTexturesIfAvailable();
@@ -174,6 +206,10 @@ export default class PreloadScene extends Phaser.Scene {
   }
 
   create() {
+    if (this.createStarted) return;
+    this.createStarted = true;
+    this.clearStallWatchdog();
+
     ArenaTextureBuilder.buildAllArenaTextures(this);
     this.cameras.main.fadeIn(300, 0, 0, 0);
     this.createAudioAssets();
@@ -201,9 +237,26 @@ export default class PreloadScene extends Phaser.Scene {
         );
       }
 
-      // Progresso: 10% fixo para imagens + 90% proporcional dos guerreiros renderizados
-      const ratio =
-        0.1 + (currentGeneratorIndex / SPRITE_GENERATORS.length) * 0.9;
+      // Fast-path already-loaded roster textures in small batches instead of waiting 20ms each.
+      let processed = 0;
+      let fastBatch = true;
+      while (currentGeneratorIndex < SPRITE_GENERATORS.length && processed < 6 && fastBatch) {
+        const currentItem = SPRITE_GENERATORS[currentGeneratorIndex];
+        const t0 = performance.now();
+        try {
+          currentItem.fn(this);
+        } catch (e) {
+          console.error(`Erro ao gerar ${currentItem.name}:`, e);
+        }
+        const elapsed = performance.now() - t0;
+        currentGeneratorIndex++;
+        processed++;
+        fastBatch = elapsed < 1;
+      }
+
+      const pct = 82 + (currentGeneratorIndex / SPRITE_GENERATORS.length) * 16;
+      this.emitProgress(pct);
+      const ratio = pct / 100;
       if (this.progressBar && this.progressBar.active) {
         this.progressBar.clear();
         this.progressBar.fillStyle(0xf59e0b, 1);
@@ -215,61 +268,57 @@ export default class PreloadScene extends Phaser.Scene {
         );
       }
 
-      // Yield de 20ms para permitir que o navegador atualize a UI de progresso
-      this.time.delayedCall(20, () => {
-        try {
-          item.fn(this);
-        } catch (e) {
-          console.error(`Erro ao gerar ${item.name}:`, e);
-        }
-        currentGeneratorIndex++;
-        generateNext();
-      });
+      // Yield briefly so the browser paints progress updates cleanly.
+      this.time.delayedCall(fastBatch ? 0 : 12, generateNext);
     };
 
     generateNext();
   }
 
   finishPreload() {
-    for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX, ...Object.values(LUFFY_SIGNATURE_POSES)]) {
-      if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
-    }
-    registerPowerPoses(this);
-    registerFighterMotionSockets(this);
-    registerGokuUltraInstinctHD(this);
-    const currentState = window.UTLW?.state;
-    const chars = currentState?.characters ?? INITIAL_CHARACTERS;
-
-    const customChar = chars.find((c: any) => c.key === "custom_999");
-    if (AVAILABLE_MODES.workshop && customChar) {
-      generateCustomSprite(this, customChar as any);
-    }
-    generateItachiSprite(this);
-
-    const charsToGenerate = [...chars];
-    const hasGohan = chars.some((c) => c.key === "gohan");
-    const hasGoku = chars.some((c) => c.key === "goku");
-    if (hasGohan && !hasGoku) {
-      const gokuData = INITIAL_CHARACTERS.find((c) => c.key === "goku");
-      if (gokuData) charsToGenerate.push(gokuData);
-    }
-
-    charsToGenerate.forEach((c) => {
-      if (c && typeof c.key === "string" && c.key !== "undefined") {
-        this.createAnimsFor(c.key);
+    try {
+      for (const key of [LUFFY_PALMS, GEAR5_LIMBS, GEAR5_SHOULDERS, "luffy-bajrang-free-arm", TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX, ...Object.values(LUFFY_SIGNATURE_POSES)]) {
+        if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }
-    });
+      registerPowerPoses(this);
+      registerGokuUltraInstinctHD(this);
+      const currentState = window.UTLW?.state;
+      const chars = currentState?.characters ?? INITIAL_CHARACTERS;
 
-    if (!this.textures.exists("dummy")) {
-      const g = this.make.graphics({ x: 0, y: 0, add: false } as any);
-      g.fillStyle(0x555555);
-      g.fillRect(0, 0, 32, 32);
-      g.generateTexture("dummy", 32, 32);
-      g.destroy();
+      const customChar = chars.find((c: any) => c.key === "custom_999");
+      if (AVAILABLE_MODES.workshop && customChar) {
+        generateCustomSprite(this, customChar as any);
+      }
+      generateItachiSprite(this);
+
+      const charsToGenerate = [...chars];
+      const hasGohan = chars.some((c) => c.key === "gohan");
+      const hasGoku = chars.some((c) => c.key === "goku");
+      if (hasGohan && !hasGoku) {
+        const gokuData = INITIAL_CHARACTERS.find((c) => c.key === "goku");
+        if (gokuData) charsToGenerate.push(gokuData);
+      }
+
+      charsToGenerate.forEach((c) => {
+        if (c && typeof c.key === "string" && c.key !== "undefined") {
+          this.createAnimsFor(c.key);
+        }
+      });
+
+      if (!this.textures.exists("dummy")) {
+        const g = this.make.graphics({ x: 0, y: 0, add: false } as any);
+        g.fillStyle(0x555555);
+        g.fillRect(0, 0, 32, 32);
+        g.generateTexture("dummy", 32, 32);
+        g.destroy();
+      }
+    } catch (err) {
+      console.error("Preload finish fallback:", err);
     }
 
-    // Wait 150ms to allow WebGL rendering pipeline to completely compile textures
-    this.time.delayedCall(150, () => {
+    // Brief yield to allow WebGL rendering pipeline to finish compiling textures before switching.
+    this.time.delayedCall(60, () => {
+      this.emitProgress(100);
       if (this.progressBar) this.progressBar.destroy();
       if (this.progressBox) this.progressBox.destroy();
       if (this.loadingText) this.loadingText.destroy();
