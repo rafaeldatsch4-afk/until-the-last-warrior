@@ -17,8 +17,8 @@ export default defineConfig({
       manifest: false, // já temos public/manifest.json próprio, não deixe o plugin gerar outro
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,png,webp,jpg,jpeg,svg,mp3,ogg,wav}"],
-        // Store/install screenshots are only read by the browser's install UI
-        globIgnores: ["screenshots/**", "assets/fighter-illustration/**"],
+        // Store/install screenshots and on-demand HD atlases stay out of the install precache
+        globIgnores: ["screenshots/**", "assets/fighter-illustration/**", "assets/fighter-motion/**"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
@@ -33,11 +33,16 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        // Keep optional character art out of the app shell and its precache.
+        // Keep optional character art and on-demand motion sheets out of the install precache.
         assetFileNames: asset => {
-          const optional = asset.originalFileNames.some(name =>
-            name.replace(/\\/g, "/").includes("game/assets/fighter-illustration/"));
-          return (optional ? "assets/fighter-illustration/" : "assets/") + "[name]-[hash][extname]";
+          const names = asset.originalFileNames.map(name => name.replace(/\\/g, "/"));
+          if (names.some(n => n.includes("game/assets/fighter-illustration/"))) {
+            return "assets/fighter-illustration/[name]-[hash][extname]";
+          }
+          if (names.some(n => n.includes("game/assets/fighter-motion/") || n.includes("game/assets/fighter-motion-generated/"))) {
+            return "assets/fighter-motion/[name]-[hash][extname]";
+          }
+          return "assets/[name]-[hash][extname]";
         },
       },
     },

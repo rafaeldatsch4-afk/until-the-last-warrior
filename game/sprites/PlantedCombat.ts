@@ -41,6 +41,7 @@ const profiles: Record<string, Profile> = {
   saitama:    fighter(["punch","power","kick"], [18,18,35], [24,39,55], 25,43,34,[37,40,42]),
   static:     fighter(["punch","kick","power"], [10,10,45], [28,33,47], 24,35,33,[35,39,40]),
   tanjiro:    fighter(["punch","power","kick"], [12,12,22], [38,42,54], 29,39,32,[51,53,56],[5,5,6]),
+  kashimo:    fighter(["punch","kick","power"], [12,13,22], [32,36,48], 25,35,31,[52,54,57],[5,5,6]),
   custom_999: fighter(["punch","kick","power"], [10,10,20], [30,37,46], 27,34,34,[35,39,37]),
 };
 
@@ -92,7 +93,7 @@ export function guardReleaseFrame(frame: string): number {
 export function comboImplement(fighter: string, slot: 0 | 1 | 2, equippedSword = false): Implement | undefined {
   const key = base(fighter);
   if (equippedSword || ["leonardo", "minipekka", "tanjiro"].includes(key) || (key === "cyberninja" && slot > 0)) return "blade";
-  if (key === "frieren" || (key === "obito" && fighter !== key)) return "staff";
+  if (key === "frieren" || (key === "obito" && fighter !== key) || (key === "kashimo" && fighter === key)) return "staff";
   if (key === "chapolim" && slot > 0) return "hammer";
   if (key === "cell" && slot === 2) return "tail";
   if (["madara","itachi"].includes(key) && fighter !== key && slot === 2) return "blade";
@@ -107,6 +108,7 @@ const authoredReach: Record<string, Trio<number>> = {
   cyberninja: [35,55,57], cyberninja_ssj: [35,63,65],
   chapolim: [36,52,53], madara_ssj: [47,51,73], itachi_ssj: [49,52,75],
   tanjiro: [50,52,54], tanjiro_ssj: [53,55,58],
+  kashimo: [52,54,57], kashimo_ssj: [48,51,56],
 };
 
 export function strikeProperties(fighter: string, slot: 0 | 1 | 2, scale = 3, equippedSword = false) {

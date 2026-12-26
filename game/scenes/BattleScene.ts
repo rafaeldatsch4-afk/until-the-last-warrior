@@ -1,5 +1,6 @@
 import { drawGokuUltraInstinctHD, playGokuUltraInstinctEntry } from "../sprites/GokuUltraInstinctHD";
 import { drawFighterIllustration, loadActiveFighterIllustrations } from "../sprites/FighterIllustration";
+import { loadActiveFighterMotionAtlases } from "../sprites/FighterMotionAtlases";
 import { easePlantedRelease, reflectPlantedPhase } from "../sprites/GroundedStride";
 import { enforceAvailableModes } from "../utils/AvailableModes";
 import { luffySignature, signatureCastKey } from "../utils/LuffySignature";
@@ -48,6 +49,14 @@ import { MultiplayerManager } from "../systems/MultiplayerManager";
 import { stateChangeKey } from "../systems/NetProtocol";
 import { animKeyToId, animIdToSuffix } from "../systems/AnimKeyMap";
 import { AuraManager } from "../systems/AuraManager";
+import { KASHIMO_AMBER_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES } from "../utils/KashimoTechniques";
+import {
+  createMobileStepState,
+  detectFootfallTransfer,
+  sampleDistanceRushFrame,
+  updateLocomotionIntent,
+  type MobileStepState,
+} from "../utils/MobileStepLocomotion";
 
 export default class BattleScene extends Phaser.Scene {
   enemyMaxHp!: number;
@@ -77,6 +86,7 @@ export default class BattleScene extends Phaser.Scene {
   private lastSentTime: number = 0;
   private kiChargeEffects!: KiChargeEffects;
   private chargeBurst: [boolean, boolean] = [false, false];
+  private stepStates = new WeakMap<Phaser.GameObjects.Sprite, MobileStepState>();
   private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
     animation: Phaser.Animations.Animation;
     flipX: boolean;
@@ -472,6 +482,26 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     loadActiveFighterIllustrations(this, [this.playerData.key, this.enemyData.key]);
+    const activeMotionKeys = [
+      this.playerData.key,
+      this.enemyData.key,
+      this.playerData.baseKey,
+      this.enemyData.baseKey,
+    ].filter((k): k is string => Boolean(k) && k !== "custom_999");
+    loadActiveFighterMotionAtlases(this, activeMotionKeys, () => {
+      if (this.playerData.key === "custom_999") ensureCustomAppearance(this, this.playerData);
+      if (this.enemyData.key === "custom_999" && this.enemyData.key !== this.playerData.key) {
+        ensureCustomAppearance(this, this.enemyData);
+      }
+      for (const sprite of [this.player, this.enemy]) {
+        if (!sprite?.active) continue;
+        const cur = sprite.anims.currentAnim?.key;
+        if (cur && /_(idle|walk)$/.test(cur) && this.anims.exists(cur)) {
+          sprite.play(cur, false);
+          this.syncStanceGround(sprite);
+        }
+      }
+    });
 
     // Rebuild local/cloud custom saves before creating either fighter sprite.
     ensureCustomAppearance(this,this.playerData);
@@ -1004,37 +1034,59 @@ export default class BattleScene extends Phaser.Scene {
           const speedBonus = StoryStatsMath.getSpeedBonus(speedStat);
           moveSpeed += speedBonus * frameScale;
         }
+        const p1BusyMove = this.playerDefending || !!(this.battleInput && this.battleInput.checkActionDown("charge", true));
         let isMoving = false;
+        let p1Dir: -1 | 0 | 1 = 0;
 
-        if (this.playerDefending || (this.battleInput && this.battleInput.checkActionDown("charge", true))) {
+        if (!p1BusyMove && this.battleInput) {
+          if (this.battleInput.checkActionDown("left", true)) p1Dir = -1;
+          else if (this.battleInput.checkActionDown("right", true)) p1Dir = 1;
+        }
+        const p1Joy = this.battleInput?.mobileJoystickVector;
+        const p1StickMag = p1Joy && Math.abs(p1Joy.x) > 0.22 ? Math.min(1, Math.hypot(p1Joy.x, p1Joy.y)) : 0;
+        const p1PrevStep = this.stepStates.get(this.player) ?? createMobileStepState();
+        const p1Step = updateLocomotionIntent({
+          prev: p1PrevStep,
+          dir: p1Dir,
+          stickMagnitude: p1StickMag,
+          deltaMs: delta,
+          nowMs: this.time.now,
+          canAccelerate: !isOnlineMode(this.gameState.gameMode),
+          wheeled: this.playerData.key === "optimus" && this.playerTransformLevel > 0,
+        });
+        this.stepStates.set(this.player, p1Step);
+
+        if (p1BusyMove) {
           // Cannot move while defending/charging
           this.player.setFlipX(this.player.x > this.enemy.x);
-        } else if (this.battleInput && this.battleInput.checkActionDown("left", true)) {
-          this.player.x -= moveSpeed;
-          this.player.setFlipX(true);
+        } else if (p1Dir !== 0) {
+          this.player.x += p1Dir * moveSpeed * p1Step.speedMultiplier;
+          this.player.setFlipX(p1Dir < 0);
           isMoving = true;
-        } else if (this.battleInput && this.battleInput.checkActionDown("right", true)) {
-          this.player.x += moveSpeed;
-          this.player.setFlipX(false);
-          isMoving = true;
+          if (p1Step.justStartedOrPivoted) {
+            this.battleEnvironment?.groundContact(this.player.x, this.arenaGroundY(), p1Dir, false, 0.6);
+          }
+        } else if (p1Step.phase === "brake" && p1Step.brakeDir !== 0 && p1Step.speedMultiplier > 0) {
+          this.player.x += p1Step.brakeDir * moveSpeed * p1Step.speedMultiplier;
+          this.player.setFlipX(p1Step.brakeDir < 0);
         } else {
           this.player.setFlipX(this.player.x > this.enemy.x);
         }
 
-        if (isMoving && !this.playerDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", true))) {
+        if (isMoving && !p1BusyMove) {
           const walkAnim = this.getAnimKey(
             this.playerData.key,
             this.playerTransformLevel,
             "walk",
           );
           playerWalk = walkAnim;
-        } else if (!this.p1ActionActive && !this.playerDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", true))) {
+        } else if (!this.p1ActionActive && !p1BusyMove) {
           const idleAnim = this.getAnimKey(
             this.playerData.key,
             this.playerTransformLevel,
             "idle",
           );
-          if (this.player.anims.currentAnim?.key !== idleAnim && !this.player.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.player)) {
+          if (this.player.anims.currentAnim?.key !== idleAnim && !this.isLocomotionAnim(this.player.anims.currentAnim?.key) && !this.preserveIdleTransition(this.player)) {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
@@ -1096,44 +1148,59 @@ export default class BattleScene extends Phaser.Scene {
         }
 
         const moveSpeed = 6 * frameScale * luffyWalkMultiplier(this.enemyData.key, this.enemyTransformLevel);
+        const useP1CtrlMove = isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2;
+        const p2BusyMove = this.enemyDefending || !!(this.battleInput && this.battleInput.checkActionDown("charge", useP1CtrlMove));
         let isMoving = false;
-        let moveL = false;
-        let moveR = false;
+        let p2Dir: -1 | 0 | 1 = 0;
 
-        if (this.battleInput) {
-          const useP1Controls = isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2;
-          moveL = this.battleInput.checkActionDown("left", useP1Controls);
-          moveR = this.battleInput.checkActionDown("right", useP1Controls);
+        if (!p2BusyMove && this.battleInput) {
+          if (this.battleInput.checkActionDown("left", useP1CtrlMove)) p2Dir = -1;
+          else if (this.battleInput.checkActionDown("right", useP1CtrlMove)) p2Dir = 1;
         }
+        const p2Joy = useP1CtrlMove ? this.battleInput?.mobileJoystickVector : undefined;
+        const p2StickMag = p2Joy && Math.abs(p2Joy.x) > 0.22 ? Math.min(1, Math.hypot(p2Joy.x, p2Joy.y)) : 0;
+        const p2PrevStep = this.stepStates.get(this.enemy) ?? createMobileStepState();
+        const p2Step = updateLocomotionIntent({
+          prev: p2PrevStep,
+          dir: p2Dir,
+          stickMagnitude: p2StickMag,
+          deltaMs: delta,
+          nowMs: this.time.now,
+          canAccelerate: !isOnlineMode(this.gameState.gameMode),
+          wheeled: this.enemyData.key === "optimus" && this.enemyTransformLevel > 0,
+        });
+        this.stepStates.set(this.enemy, p2Step);
 
-        if (this.enemyDefending || (this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (p2BusyMove) {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
-        } else if (moveL) {
-          this.enemy.x -= moveSpeed;
-          this.enemy.setFlipX(true);
+        } else if (p2Dir !== 0) {
+          this.enemy.x += p2Dir * moveSpeed * p2Step.speedMultiplier;
+          this.enemy.setFlipX(p2Dir < 0);
           isMoving = true;
-        } else if (moveR) {
-          this.enemy.x += moveSpeed;
-          this.enemy.setFlipX(false);
-          isMoving = true;
+          if (p2Step.justStartedOrPivoted) {
+            this.battleEnvironment?.groundContact(this.enemy.x, this.arenaGroundY(), p2Dir, false, 0.6);
+          }
+        } else if (p2Step.phase === "brake" && p2Step.brakeDir !== 0 && p2Step.speedMultiplier > 0) {
+          this.enemy.x += p2Step.brakeDir * moveSpeed * p2Step.speedMultiplier;
+          this.enemy.setFlipX(p2Step.brakeDir < 0);
         } else {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         }
 
-        if (isMoving && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        if (isMoving && !p2BusyMove) {
           const walkAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
             "walk",
           );
           enemyWalk = walkAnim;
-        } else if (!this.p2ActionActive && !this.enemyDefending && !(this.battleInput && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2))) {
+        } else if (!this.p2ActionActive && !p2BusyMove) {
           const idleAnim = this.getAnimKey(
             this.enemyData.key,
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.enemy.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isLocomotionAnim(this.enemy.anims.currentAnim?.key) && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -1146,8 +1213,7 @@ export default class BattleScene extends Phaser.Scene {
 
         let isJumpPressed = false;
         if (this.battleInput) {
-            const useP1Controls = isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2;
-            isJumpPressed = this.battleInput.checkActionDown("up", useP1Controls);
+            isJumpPressed = this.battleInput.checkActionDown("up", useP1CtrlMove);
         }
 
         if (!this.enemyDefending && isJumpPressed && !this.isP2Jumping) {
@@ -1178,17 +1244,31 @@ export default class BattleScene extends Phaser.Scene {
 
         const moveSpeed = 6 * frameScale * luffyWalkMultiplier(this.enemyData.key, this.enemyTransformLevel);
         let isMoving = false;
+        const aiDir: -1 | 0 | 1 = this.enemyDefending ? 0 : moveL ? -1 : moveR ? 1 : 0;
+        const aiPrevStep = this.stepStates.get(this.enemy) ?? createMobileStepState();
+        const aiStep = updateLocomotionIntent({
+          prev: aiPrevStep,
+          dir: aiDir,
+          stickMagnitude: 0,
+          deltaMs: delta,
+          nowMs: this.time.now,
+          canAccelerate: true,
+          wheeled: this.enemyData.key === "optimus" && this.enemyTransformLevel > 0,
+        });
+        this.stepStates.set(this.enemy, aiStep);
 
         if (this.enemyDefending) {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
-        } else if (moveL) {
-          this.enemy.x -= moveSpeed;
-          this.enemy.setFlipX(true);
+        } else if (aiDir !== 0) {
+          this.enemy.x += aiDir * moveSpeed * aiStep.speedMultiplier;
+          this.enemy.setFlipX(aiDir < 0);
           isMoving = true;
-        } else if (moveR) {
-          this.enemy.x += moveSpeed;
-          this.enemy.setFlipX(false);
-          isMoving = true;
+          if (aiStep.justStartedOrPivoted) {
+            this.battleEnvironment?.groundContact(this.enemy.x, this.arenaGroundY(), aiDir, false, 0.55);
+          }
+        } else if (aiStep.phase === "brake" && aiStep.brakeDir !== 0 && aiStep.speedMultiplier > 0) {
+          this.enemy.x += aiStep.brakeDir * moveSpeed * aiStep.speedMultiplier;
+          this.enemy.setFlipX(aiStep.brakeDir < 0);
         } else {
           this.enemy.setFlipX(this.enemy.x > this.player.x);
         }
@@ -1206,7 +1286,7 @@ export default class BattleScene extends Phaser.Scene {
             this.enemyTransformLevel,
             "idle",
           );
-          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.enemy.anims.currentAnim?.key.endsWith("_walk") && !this.preserveIdleTransition(this.enemy)) {
+          if (this.enemy.anims.currentAnim?.key !== idleAnim && !this.isLocomotionAnim(this.enemy.anims.currentAnim?.key) && !this.preserveIdleTransition(this.enemy)) {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
@@ -2299,6 +2379,10 @@ export default class BattleScene extends Phaser.Scene {
     if (t >= 1) this.walkExit.delete(sprite);
   }
 
+  private isLocomotionAnim(key?: string): boolean {
+    return !!key && /_(walk|rush|stepin|brake|turn)$/.test(key);
+  }
+
   private renderWalk(
     sprite: Phaser.GameObjects.Sprite, displacement: number, floor: number,
     local: boolean, desiredWalk: string | undefined, busy: boolean, level: number,
@@ -2313,6 +2397,92 @@ export default class BattleScene extends Phaser.Scene {
     const playback = sprite.anims;
     const direction = sprite.flipX ? -1 : 1;
     const moved = Math.max(0, displacement * direction);
+    const stepState = this.stepStates.get(sprite);
+    const basePrefix = (desiredWalk ?? this.getSpriteAnimKey(sprite, level, "walk")).replace(/_walk$/, "");
+    const rushKey = `${basePrefix}_rush`;
+    const stepinKey = `${basePrefix}_stepin`;
+    const turnKey = `${basePrefix}_turn`;
+    const brakeKey = `${basePrefix}_brake`;
+
+    // Handle active brake pose when releasing direction after moving
+    if (local && !desiredWalk && stepState?.phase === "brake" && this.anims.exists(brakeKey)) {
+      this.clearWalk(sprite);
+      this.settleWalkOrigin(sprite);
+      this.groundStances.delete(sprite);
+      sprite.setRotation(0);
+      sprite.y = floor;
+      if (playback.currentAnim?.key !== brakeKey) {
+        sprite.play(brakeKey, true);
+      }
+      return;
+    }
+
+    // Handle distance-driven combat sprint / glide (_rush) with zero moonwalking
+    if (local && desiredWalk && moved >= .001 && stepState?.phase === "rush" && this.anims.exists(rushKey)) {
+      this.clearWalk(sprite);
+      this.settleWalkOrigin(sprite);
+      this.groundStances.delete(sprite);
+      sprite.setRotation(0);
+      sprite.y = floor;
+      const rushAnim = this.anims.get(rushKey);
+      if (rushAnim && rushAnim.frames.length > 0) {
+        if (playback.currentAnim?.key !== rushKey) {
+          sprite.play(rushKey, true);
+        }
+        const sampled = sampleDistanceRushFrame(
+          stepState.rushArtPos,
+          moved / Math.abs(sprite.scaleX || 1),
+          rushAnim.frames.length,
+        );
+        stepState.rushArtPos = sampled.artPos;
+        const rushFrame = rushAnim.frames[sampled.frameIndex];
+        if (playback.isPlaying || playback.currentFrame !== rushFrame) playback.pause(rushFrame);
+        const foot = detectFootfallTransfer(
+          stepState.lastFootSide,
+          sampled.frameIndex,
+          Math.max(1, Math.floor(rushAnim.frames.length / 2)),
+          this.time.now,
+          stepState.lastDustAt,
+        );
+        stepState.lastFootSide = foot.side;
+        stepState.lastDustAt = foot.nextDustAt;
+        if (foot.emitDust) {
+          this.battleEnvironment?.groundContact(sprite.x, this.arenaGroundY(), direction, false, 0.52);
+        }
+        return;
+      }
+    }
+
+    // Handle brief push-off / pivot pose during the impulse window (0..55ms)
+    if (local && desiredWalk && moved >= .001 && stepState?.impulseWindow) {
+      const prevWalk = this.walkPlayback.get(sprite);
+      const reversed = (stepState.justStartedOrPivoted && !!prevWalk && prevWalk.flipX !== sprite.flipX)
+        || playback.currentAnim?.key === turnKey;
+      const impulseKey = reversed && this.anims.exists(turnKey)
+        ? turnKey
+        : this.anims.exists(stepinKey)
+          ? stepinKey
+          : undefined;
+      if (impulseKey) {
+        this.clearWalk(sprite);
+        this.settleWalkOrigin(sprite);
+        this.groundStances.delete(sprite);
+        sprite.setRotation(0);
+        sprite.y = floor;
+        if (playback.currentAnim?.key !== impulseKey) {
+          sprite.play(impulseKey, true);
+        }
+        return;
+      }
+    }
+
+    // Exit non-walk locomotion clips cleanly back to idle once movement ends
+    if (local && !desiredWalk && playback.currentAnim?.key && /_(rush|stepin|brake|turn)$/.test(playback.currentAnim.key)) {
+      this.clearWalk(sprite);
+      sprite.play(this.getSpriteAnimKey(sprite, level, "idle"), true);
+      return;
+    }
+
     if (local && desiredWalk && moved >= .001 && playback.currentAnim?.key !== desiredWalk) {
       sprite.play(desiredWalk, true);
     }
@@ -2376,6 +2546,21 @@ export default class BattleScene extends Phaser.Scene {
     const sample = sampleStride(position, moved / Math.abs(sprite.scaleX || 1));
     const frame = animation.frames[sample.frameIndex];
     if (playback.isPlaying || playback.currentFrame !== frame) playback.pause(frame);
+
+    if (stepState && gait && !gait.wheeled) {
+      const foot = detectFootfallTransfer(
+        stepState.lastFootSide,
+        sample.frameIndex,
+        Math.max(1, Math.floor(animation.frames.length / 2)),
+        this.time.now,
+        stepState.lastDustAt,
+      );
+      stepState.lastFootSide = foot.side;
+      stepState.lastDustAt = foot.nextDustAt;
+      if (foot.emitDust) {
+        this.battleEnvironment?.groundContact(sprite.x, this.arenaGroundY(), direction, false, 0.38);
+      }
+    }
 
     this.walkExit.delete(sprite);
     const originOffsetX = -direction * sample.correction;
@@ -2677,7 +2862,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -3039,6 +3224,22 @@ export default class BattleScene extends Phaser.Scene {
       }
       case "tanjiro": {
         const fighter = getFighter("tanjiro");
+        fighter.performAttack({
+          scene: this,
+          attacker: isPlayer ? this.player : this.enemy,
+          defender: isPlayer ? this.enemy : this.player,
+          isPlayer,
+          attackType,
+          comboCount,
+          isComboFinisher,
+          transformLevel: isPlayer
+            ? this.playerTransformLevel
+            : this.enemyTransformLevel,
+        });
+        return true;
+      }
+      case "kashimo": {
+        const fighter = getFighter("kashimo");
         fighter.performAttack({
           scene: this,
           attacker: isPlayer ? this.player : this.enemy,
@@ -3453,6 +3654,10 @@ export default class BattleScene extends Phaser.Scene {
       this.playGroundedTanjiroTransform(sprite, isPlayer);
       return;
     }
+    if (data.key === "kashimo" && currentLevel === 0 && this.anims.exists("kashimo_transform_full")) {
+      this.playGroundedKashimoTransform(sprite, isPlayer);
+      return;
+    }
 
     const animKeyTransform = this.getAnimKey(
       data.key,
@@ -3592,6 +3797,101 @@ export default class BattleScene extends Phaser.Scene {
     sprite.play("tanjiro_transform_full");
   }
 
+  private playGroundedKashimoTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let staticRing: Phaser.GameObjects.Image | undefined;
+    let amberBurst: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (staticRing?.active) staticRing.destroy();
+      if (amberBurst?.active) amberBurst.destroy();
+    };
+
+    const spawnStaticRing = () => {
+      if (!this.textures.exists(KASHIMO_LIGHTNING_VFX) || staticRing) return;
+      const feet = getAttackSocket(sprite, [96, 122]);
+      staticRing = this.add
+        .image(feet.x, feet.y, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES.lightning.staticRing)
+        .setName("kashimo-transform-static")
+        .setDepth(sprite.depth + 1)
+        .setScale(1.18)
+        .setAlpha(0.94);
+      this.tweens.add({
+        targets: staticRing,
+        scale: 1.56,
+        alpha: 0.12,
+        duration: 540,
+        ease: "Sine.easeOut",
+        onComplete: () => staticRing?.destroy(),
+      });
+    };
+
+    const spawnAmberBurst = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      if (!this.textures.exists(KASHIMO_AMBER_VFX)) return;
+      const torso = getAttackSocket(sprite, [96, 90]);
+      amberBurst = this.add
+        .image(torso.x, torso.y, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.amberBurst1)
+        .setName("kashimo-transform-amber")
+        .setDepth(sprite.depth + 2)
+        .setScale(1.12)
+        .setAlpha(0.96);
+      this.tweens.add({
+        targets: amberBurst,
+        scale: 1.78,
+        alpha: 0,
+        duration: 640,
+        ease: "Cubic.Out",
+        onComplete: () => amberBurst?.destroy(),
+      });
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "kashimo_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnStaticRing();
+      if (name === "transform-3") spawnAmberBurst();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "kashimo_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const amberIdle = this.getAnimKey("kashimo", 1, "idle");
+      if (this.anims.exists(amberIdle)) sprite.play(amberIdle);
+      this.time.delayedCall(220, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "kashimo_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("kashimo_transform_full");
+  }
+
   private playGroundedLuffyGear2(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
     const events = Phaser.Animations.Events;
     const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
@@ -3671,7 +3971,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     // These authored weapon moves own their windup and their hand/blade contact.
-    if (fighter === "chapolim" || fighter === "tanjiro") {
+    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -4303,7 +4603,8 @@ export default class BattleScene extends Phaser.Scene {
           case "luffy":
           case "dio":
           case "jotaro":
-          case "tanjiro": {
+          case "tanjiro":
+          case "kashimo": {
             const fighter = getFighter(specialBaseKey);
             if (isSuper)
               fighter.performSuper({
@@ -4974,6 +5275,10 @@ export default class BattleScene extends Phaser.Scene {
       const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
       const parryAnim = level > 0 ? "tanjiro_ssj_parry" : "tanjiro_parry";
       if (this.anims.exists(parryAnim)) target.play(parryAnim);
+    } else if (reaction === "staff-break" && (isP ? this.playerData : this.enemyData).key === "kashimo") {
+      const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+      const parryAnim = level > 0 ? "kashimo_ssj_parry" : "kashimo_parry";
+      if (this.anims.exists(parryAnim)) target.play(parryAnim);
     }
     const animatedDodge = reaction === "dodge" && this.animateUltraInstinctContact(isP, "power");
     if (reaction === "dodge" && !animatedDodge) {
@@ -5501,15 +5806,20 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          const kdKey = hitLevel > 0 ? "tanjiro_ssj_knockdown" : "tanjiro_knockdown";
-          const guKey = hitLevel > 0 ? "tanjiro_ssj_getup" : "tanjiro_getup";
-          if (isCritical && victimKey === "tanjiro" && victimHp > 0 && this.anims.exists(kdKey) && this.anims.exists(guKey)) {
-            target.play(kdKey);
-            target.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (anim: Phaser.Animations.Animation) => {
-              if (anim.key === kdKey && target.active && !this.isBattleOver && this.scene.isActive()) {
-                target.play(guKey);
-              }
-            });
+          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo") && victimHp > 0) {
+            const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
+            const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
+            if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
+              target.play(critKdKey);
+              target.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (anim: Phaser.Animations.Animation) => {
+                if (anim.key === critKdKey && target.active && !this.isBattleOver && this.scene.isActive()) {
+                  target.play(critGuKey);
+                }
+              });
+            } else {
+              const hitAnim = this.getSpriteAnimKey(target, hitLevel, "hit");
+              if (this.anims.exists(hitAnim)) target.play(hitAnim);
+            }
           } else {
             const hitAnim = this.getSpriteAnimKey(target, hitLevel, "hit");
             if (this.anims.exists(hitAnim)) target.play(hitAnim);

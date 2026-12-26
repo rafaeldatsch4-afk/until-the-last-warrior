@@ -8,6 +8,7 @@ const GameCanvas: React.FC = () => {
   const gameRef = useRef<Phaser.Game | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
 
   
   // Middleware de sincronização de moedas
@@ -70,12 +71,19 @@ const GameCanvas: React.FC = () => {
 
   useEffect(() => {
     const handleSceneChange = (e: any) => {
-      if (e.detail === 'MenuScene') {
+      if (e.detail) {
         setIsLoaded(true);
       }
     };
+    const handleProgress = (e: any) => {
+      setLoadProgress(Math.max(0, Math.min(100, Number(e.detail) || 0)));
+    };
     window.addEventListener('scene-changed', handleSceneChange);
-    return () => window.removeEventListener('scene-changed', handleSceneChange);
+    window.addEventListener('preload-progress', handleProgress);
+    return () => {
+      window.removeEventListener('scene-changed', handleSceneChange);
+      window.removeEventListener('preload-progress', handleProgress);
+    };
   }, []);
 
 
@@ -128,6 +136,15 @@ const GameCanvas: React.FC = () => {
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#071026]">
           <div className="w-12 h-12 border-4 border-yellow-500 border-t-transparent rounded-full animate-spin mb-4"></div>
           <p className="text-yellow-500 font-retro tracking-widest animate-pulse">CARREGANDO...</p>
+          <div className="w-56 h-2 bg-slate-800 rounded-full overflow-hidden border border-yellow-500/40 mt-4">
+            <div
+              className="h-full bg-yellow-400 transition-all duration-150 ease-out"
+              style={{ width: `${loadProgress}%` }}
+            />
+          </div>
+          {loadProgress > 0 && (
+            <p className="text-yellow-300/90 font-mono text-xs mt-2">{loadProgress}%</p>
+          )}
         </div>
       )}
       <div

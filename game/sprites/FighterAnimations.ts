@@ -3,7 +3,7 @@ import { LUFFY_GEAR2_ANIMATION, LUFFY_GEAR2_POSES, LUFFY_GEAR2_POSE_MS } from ".
 import type Phaser from "phaser";
 import { GAIT_CELS } from "./AlternatingGait";
 import { getCombatPose } from "./CombatPoses";
-import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
+import { FIGHTER_AUXILIARY_CLIPS, FIGHTER_GENKI_CLIPS, FIGHTER_MOTION_CLIPS, fighterMotionClip, hasFighterMotionAtlas, motionTextureKey, powerLaunchClips } from "./FighterMotionClips";
 import { plantedClips } from "./PlantedCombat";
 import { kiChargeProfile } from "./KiChargeProfiles";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
@@ -84,9 +84,10 @@ export function registerFighterAnimations(
     const rasterKey = motionTextureKey(texKey);
     const atlas = scene.textures.exists(motionKey) ? scene.textures.get(motionKey)
       : scene.textures.exists(rasterKey) ? scene.textures.get(rasterKey)
-        : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
-          (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
-        ) : 1);
+        : hasFighterMotionAtlas(sharedArt) ? undefined
+          : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
+            (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
+          ) : 1);
     if (!atlas) return;
 
     // These cels exist only for the four dedicated guardian sheets. The
@@ -192,6 +193,8 @@ export function registerFighterAnimations(
       createTimedAnimation("tanjiro_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
       createTimedAnimation("tanjiro_wheel", baseMotion, [["wheel-0", 85], ["wheel-1", 110], ["wheel-2", 125], ["wheel-3", 125], ["wheel-4", 115], ["wheel-5", 100]]);
       createTimedAnimation("tanjiro_flux", baseMotion, [["flux-0", 120], ["flux-1", 180], ["flux-2", 180], ["flux-3", 180], ["flux-4", 220], ["flux-5", 180]]);
+      createTimedAnimation("tanjiro_rush", baseMotion, [["dash-0", 90], ["dash-1", 90], ["flux-1", 95], ["dash-0", 90], ["dash-1", 90], ["flux-1", 95]], -1);
+      createTimedAnimation("tanjiro_brake", baseMotion, [["land-0", 55], ["idle-0", 40]]);
       createTimedAnimation("tanjiro_transform_full", baseMotion, [
         ["transform-0", 160], ["transform-1", 180], ["transform-2", 210],
         ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
@@ -205,8 +208,54 @@ export function registerFighterAnimations(
       createTimedAnimation("tanjiro_ssj_parry", hinoMotion, [["parry-0", 55], ["parry-1", 110]]);
       createTimedAnimation("tanjiro_ssj_knockdown", hinoMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("tanjiro_ssj_getup", hinoMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("tanjiro_ssj_rush", hinoMotion, [["dash-0", 85], ["dash-1", 85], ["dash-0", 85], ["dash-1", 85]], -1);
+      createTimedAnimation("tanjiro_ssj_brake", hinoMotion, [["land-0", 50], ["idle-0", 35]]);
       createTimedAnimation("tanjiro_ssj_waltz", hinoMotion, [["waltz-0", 130], ["waltz-1", 115], ["waltz-2", 140], ["waltz-3", 115], ["waltz-4", 110]]);
       createTimedAnimation("tanjiro_ssj_sundragon", hinoMotion, [["sundragon-0", 105], ["sundragon-1", 155], ["sundragon-2", 155], ["sundragon-3", 155], ["sundragon-4", 210], ["sundragon-5", 160]]);
+    }
+  }
+  if (key === "kashimo") {
+    const baseMotion = scene.textures.exists("fighter-motion:kashimo") ? scene.textures.get("fighter-motion:kashimo") : undefined;
+    const amberMotion = scene.textures.exists("fighter-motion:kashimo_ssj") ? scene.textures.get("fighter-motion:kashimo_ssj") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      // Ciclo 1 (~1.30s): guarda calma com Bastão Nyoi / garras
+      ["idle-0", 230], ["idle-1", 210], ["idle-2", 220], ["idle-3", 230], ["idle-2", 200], ["idle-1", 210],
+      // Ciclo 2 (~1.42s): respiração firme + pulso elétrico
+      ["idle-0", 240], ["idle-1", 210], ["idle-4", 230], ["idle-5", 260], ["idle-4", 230], ["idle-1", 220],
+      // Ciclo 3 (~2.02s): variação de postura (bastão nos ombros / terceiro olho)
+      ["idle-0", 210], ["idle-6", 260], ["idle-7", 300], ["idle-8", 290], ["idle-9", 240], ["idle-7", 230], ["idle-6", 210], ["idle-1", 210],
+    ];
+    if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("kashimo_idle", baseMotion, organicIdle, -1);
+      }
+      createTimedAnimation("kashimo_stepin", baseMotion, [["stepin-0", 50], ["stepin-1", 45]]);
+      createTimedAnimation("kashimo_rush", baseMotion, [["rush-0", 85], ["rush-1", 80], ["rush-2", 85], ["rush-3", 85], ["rush-4", 80], ["rush-5", 85]], -1);
+      createTimedAnimation("kashimo_brake", baseMotion, [["brake-0", 55], ["brake-1", 35]]);
+      createTimedAnimation("kashimo_turn", baseMotion, [["turn-0", 60], ["turn-1", 40]]);
+      createTimedAnimation("kashimo_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("kashimo_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("kashimo_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("kashimo_discharge", baseMotion, [["discharge-0", 110], ["discharge-1", 120], ["discharge-2", 145], ["discharge-3", 150], ["discharge-4", 100]]);
+      createTimedAnimation("kashimo_nyoistorm", baseMotion, [["nyoistorm-0", 110], ["nyoistorm-1", 160], ["nyoistorm-2", 170], ["nyoistorm-3", 190], ["nyoistorm-4", 170], ["nyoistorm-5", 130]]);
+      createTimedAnimation("kashimo_transform_full", baseMotion, [
+        ["transform-0", 160], ["transform-1", 190], ["transform-2", 210],
+        ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
+      ]);
+    }
+    if (amberMotion) {
+      if (organicIdle.every(([frame]) => amberMotion.has(frame))) {
+        createTimedAnimation("kashimo_ssj_idle", amberMotion, organicIdle, -1);
+      }
+      createTimedAnimation("kashimo_ssj_stepin", amberMotion, [["stepin-0", 45], ["stepin-1", 40]]);
+      createTimedAnimation("kashimo_ssj_rush", amberMotion, [["rush-0", 75], ["rush-1", 72], ["rush-2", 75], ["rush-3", 75], ["rush-4", 72], ["rush-5", 75]], -1);
+      createTimedAnimation("kashimo_ssj_brake", amberMotion, [["brake-0", 50], ["brake-1", 35]]);
+      createTimedAnimation("kashimo_ssj_turn", amberMotion, [["turn-0", 55], ["turn-1", 40]]);
+      createTimedAnimation("kashimo_ssj_parry", amberMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("kashimo_ssj_knockdown", amberMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("kashimo_ssj_getup", amberMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("kashimo_ssj_emwave", amberMotion, [["emwave-0", 120], ["emwave-1", 130], ["emwave-2", 150], ["emwave-3", 130], ["emwave-4", 110]]);
+      createTimedAnimation("kashimo_ssj_narukami", amberMotion, [["narukami-0", 120], ["narukami-1", 170], ["narukami-2", 155], ["narukami-3", 175], ["narukami-4", 190], ["narukami-5", 135]]);
     }
   }
 
