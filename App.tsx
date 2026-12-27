@@ -268,6 +268,7 @@ const App: React.FC = () => {
     window.addEventListener('request-pwa-install', handleRequestInstall);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"][aria-labelledby="modal-title"]')) return;
       if (isMenuScene && !textInputPrompt) {
         if (['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
           window.dispatchEvent(new CustomEvent('menu-nav', { detail: e.key }));

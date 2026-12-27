@@ -3,6 +3,8 @@ import Phaser from 'phaser';
 import { gameConfig } from '../game/gameConfig';
 import { auth, db } from '../firebase/init';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { initializeAccount } from '../game/systems/AccountBootstrap';
+import { accountSession } from '../game/systems/AccountSession';
 
 const GameCanvas: React.FC = () => {
   const gameRef = useRef<Phaser.Game | null>(null);
@@ -11,62 +13,23 @@ const GameCanvas: React.FC = () => {
   const [loadProgress, setLoadProgress] = useState(0);
 
   
-  // Middleware de sincronização de moedas
+  // The authenticated profile is the canonical live balance. Ignore old
+  // listeners (including callbacks arriving during a sign-in/out transition).
   useEffect(() => {
-    let unsubscribeProgress: () => void;
-    let unsubscribeProfile: () => void;
-
-    const setupSync = () => {
-      const unsubAuth = auth.onAuthStateChanged((user) => {
-        if (unsubscribeProgress) unsubscribeProgress();
-        if (unsubscribeProfile) unsubscribeProfile();
-
-        if (user) {
-          // Listen to the cloud save progress doc
-          const progressRef = doc(db, 'users', user.uid, 'save', 'progress');
-          unsubscribeProgress = onSnapshot(progressRef, (snap) => {
-            if (snap.exists()) {
-              const data = snap.data();
-              if (data.coins !== undefined && window.UTLW && window.UTLW.state) {
-                if (window.UTLW.state.coins !== data.coins) {
-                  window.UTLW.state.coins = data.coins;
-                  window.dispatchEvent(new CustomEvent('sync-coins', { detail: { coins: data.coins } }));
-                }
-              }
-            }
-          });
-
-          // Listen to the user profile doc just in case coins are updated there directly
-          const userRef = doc(db, 'users', user.uid);
-          unsubscribeProfile = onSnapshot(userRef, (snap) => {
-            if (snap.exists()) {
-              const data = snap.data();
-              if (data.coins !== undefined && window.UTLW && window.UTLW.state) {
-                // If profile has more coins, sync to game (e.g. bought in store)
-                // We'll trust the game state primarily, but if they differ significantly, we can sync.
-                // Actually, just syncing from progressRef is usually enough, but we can do it here too
-                // if we want to ensure both are in sync.
-                if (window.UTLW.state.coins !== data.coins) {
-                  window.UTLW.state.coins = data.coins;
-                  // Also we should save to progress to keep both in sync
-                  if (window.UTLW.save) window.UTLW.save();
-                  window.dispatchEvent(new CustomEvent('sync-coins', { detail: { coins: data.coins } }));
-                }
-              }
-            }
-          });
+    let unsubscribeProfile: (() => void) | undefined;
+    const unsubscribeAuth = auth.onAuthStateChanged(user => {
+      unsubscribeProfile?.();
+      if (!user) return;
+      unsubscribeProfile = onSnapshot(doc(db, 'users', user.uid), snap => {
+        if (!accountSession.canSync(user.uid) || auth.currentUser?.uid !== user.uid) return;
+        const coins = snap.data()?.coins;
+        if (typeof coins === 'number' && window.UTLW?.state && window.UTLW.state.coins !== coins) {
+          window.UTLW.state.coins = coins;
+          window.UTLW.save();
         }
-      });
-      return unsubAuth;
-    };
-
-    const unsubAuth = setupSync();
-
-    return () => {
-      if (unsubAuth) unsubAuth();
-      if (unsubscribeProgress) unsubscribeProgress();
-      if (unsubscribeProfile) unsubscribeProfile();
-    };
+      }, error => console.warn("Não foi possível acompanhar o saldo:", error.code));
+    });
+    return () => { unsubscribeAuth(); unsubscribeProfile?.(); };
   }, []);
 
   useEffect(() => {
@@ -88,46 +51,47 @@ const GameCanvas: React.FC = () => {
 
 
   useEffect(() => {
-    if (gameRef.current) return;
+    let disposed = false;
+    let resizeTimeout: ReturnType<typeof setTimeout>;
+    let unsubscribeAuth: (() => void) | undefined;
+    const handleResize = () => {
+      if (resizeTimeout) clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => gameRef.current?.scale.refresh(), 100);
+    };
 
-    if (containerRef.current) {
-      // Clean up any stray canvases that might cause flickering and overlaps
-      containerRef.current.innerHTML = '';
-
-      const config = {
-        ...gameConfig,
-        parent: containerRef.current
-      };
-
-      gameRef.current = new Phaser.Game(config);
-      (window as any).gameInstance = gameRef.current;
-
-      let resizeTimeout: ReturnType<typeof setTimeout>;
-      const handleResize = () => {
-        if (resizeTimeout) clearTimeout(resizeTimeout);
-        resizeTimeout = setTimeout(() => {
-          if (gameRef.current && containerRef.current) {
-            gameRef.current.scale.refresh();
-          }
-        }, 100);
-      };
-
-      window.addEventListener('resize', handleResize);
-      setTimeout(handleResize, 100); // Initial resize
-      
-      return () => {
-        window.removeEventListener('resize', handleResize);
-        if (gameRef.current) {
-          if (gameRef.current.sound) {
-            gameRef.current.sound.pauseOnBlur = false;
-          }
-          gameRef.current.events.off('hidden');
-          gameRef.current.events.off('visible');
-          gameRef.current.destroy(true);
-          gameRef.current = null;
+    void initializeAccount().then(initial => {
+      if (disposed || !containerRef.current || gameRef.current) return;
+      // A different UID always starts a fresh Phaser state; no scene may
+      // continue using another account's in-memory save.
+      if ((auth.currentUser?.uid ?? null) !== initial.uid) {
+        if (!accountSession.transitioning) window.location.reload();
+        return;
+      }
+      unsubscribeAuth = auth.onAuthStateChanged(user => {
+        if ((user?.uid ?? null) !== initial.uid && !accountSession.transitioning) {
+          accountSession.beginTransition();
+          window.location.reload();
         }
-      };
-    }
+      });
+      containerRef.current.innerHTML = '';
+      gameRef.current = new Phaser.Game({ ...gameConfig, parent: containerRef.current });
+      (window as any).gameInstance = gameRef.current;
+      window.addEventListener('resize', handleResize);
+      handleResize();
+    }).catch(error => {
+      console.error("Falha ao inicializar a sessão:", error);
+      setIsLoaded(true);
+    });
+    return () => {
+      disposed = true;
+      unsubscribeAuth?.();
+      clearTimeout(resizeTimeout);
+      window.removeEventListener('resize', handleResize);
+      if (gameRef.current) {
+        gameRef.current.destroy(true);
+        gameRef.current = null;
+      }
+    };
   }, []);
 
   return (
