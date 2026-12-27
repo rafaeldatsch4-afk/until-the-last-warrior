@@ -1,0 +1,155 @@
+{
+  "cellSize": [
+    192,
+    128
+  ],
+  "baselineY": 126,
+  "centerX": 96,
+  "targetBodyHeight": 68,
+  "forms": {
+    "batman": {
+      "atlas": "game/assets/fighter-motion/batman.png",
+      "size": [
+        1280,
+        664
+      ],
+      "frameCount": 182,
+      "launchTrack": [
+        [
+          124,
+          98
+        ],
+        [
+          130,
+          82
+        ],
+        [
+          142,
+          74
+        ]
+      ],
+      "punchSocket": [
+        134,
+        76
+      ],
+      "castSocket": [
+        142,
+        74
+      ],
+      "roster": "game/assets/roster/batman-v1.png",
+      "rosterFrames": [
+        "idle-0",
+        "idle-1",
+        "idle-3",
+        "idle-6",
+        "walk-0",
+        "walk-4",
+        "walk-9",
+        "walk-13",
+        "punch-3",
+        "kick-3",
+        "defend-1",
+        "charge-2"
+      ],
+      "strideCount": 48
+    },
+    "batman_ssj": {
+      "atlas": "game/assets/fighter-motion/batman_ssj.png",
+      "size": [
+        1280,
+        746
+      ],
+      "frameCount": 181,
+      "launchTrack": [
+        [
+          116,
+          110
+        ],
+        [
+          140,
+          80
+        ],
+        [
+          144,
+          76
+        ]
+      ],
+      "punchSocket": [
+        139,
+        78
+      ],
+      "castSocket": [
+        144,
+        76
+      ],
+      "roster": "game/assets/roster/batman_ssj-v1.png",
+      "rosterFrames": [
+        "idle-0",
+        "idle-1",
+        "idle-3",
+        "idle-6",
+        "walk-0",
+        "walk-4",
+        "walk-9",
+        "walk-13",
+        "punch-3",
+        "kick-3",
+        "defend-1",
+        "charge-2"
+      ],
+      "strideCount": 48
+    }
+  },
+  "vfx": {
+    "gadget": {
+      "file": "game/assets/powers/batman-gadget-vfx.png",
+      "grid": [
+        4,
+        3
+      ],
+      "cellSize": [
+        192,
+        128
+      ],
+      "frames": [
+        "gauntlet-arc-1",
+        "gauntlet-arc-2",
+        "cape-strike-3",
+        "batarang-spin",
+        "throw-flash",
+        "smoke-cloud",
+        "bat-explode",
+        "shock-ring",
+        "shadow-slash-1",
+        "shadow-slash-2",
+        "bat-emblem-burst",
+        "smoke-ring"
+      ]
+    },
+    "knight": {
+      "file": "game/assets/powers/batman-knight-vfx.png",
+      "grid": [
+        4,
+        3
+      ],
+      "cellSize": [
+        192,
+        128
+      ],
+      "frames": [
+        "armor-arc-1",
+        "armor-arc-2",
+        "shock-slam-3",
+        "plasma-batarang",
+        "armor-burst-0",
+        "armor-burst-1",
+        "emp-ring",
+        "muzzle-flash",
+        "knight-beam-head",
+        "knight-slash-x",
+        "gold-bat-nova",
+        "spark-trail"
+      ]
+    }
+  }
+}

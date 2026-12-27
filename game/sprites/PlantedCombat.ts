@@ -110,6 +110,7 @@ const authoredReach: Record<string, Trio<number>> = {
   tanjiro: [50,52,54], tanjiro_ssj: [53,55,58],
   kashimo: [52,54,57], kashimo_ssj: [48,51,56],
   spiderman: [44,46,50], spiderman_ssj: [48,50,56],
+  batman: [46,48,52], batman_ssj: [48,50,56],
 };
 
 export function strikeProperties(fighter: string, slot: 0 | 1 | 2, scale = 3, equippedSword = false) {

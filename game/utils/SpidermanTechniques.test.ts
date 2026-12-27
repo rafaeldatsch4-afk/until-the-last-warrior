@@ -12,8 +12,15 @@ import {
   spidermanKiBlastSpec,
   spidermanMoveNames,
   spidermanProjectileHits,
+  spidermanProjectileHitsSweep,
   spidermanStrikeHits,
 } from "./SpidermanTechniques";
+import {
+  canShowSpiderSenseDodge,
+  isLocalSpiderSenseGuard,
+  SPIDER_SENSE_DODGE_FRAMES,
+  spiderSenseContactFrame,
+} from "../battle/SpiderSenseGuard";
 
 test("Spider-Man Classic and Iron Spider expose distinct move names and VFX maps", () => {
   const base = spidermanMoveNames(0);
@@ -41,12 +48,32 @@ test("Spider-Man 3-stage Ki Blast escalates from single shot to double to triple
     assert.equal(s2.waves.length, 3);
     assert.ok(s2.kiGain > s1.kiGain && s1.kiGain > s0.kiGain);
     for (const spec of [s0, s1, s2]) {
+      assert.equal(spec.animAction, "thwip");
       assert.equal(spec.texture, level > 0 ? SPIDERMAN_IRON_VFX : SPIDERMAN_WEB_VFX);
       for (const w of spec.waves) {
         assert.ok(w.damage > 0 && w.durationMs >= 200 && w.kiGain > 0);
       }
     }
   }
+});
+
+test("Spider-Sense guard activates locally and exposes timed evasion cel frames", () => {
+  assert.equal(isLocalSpiderSenseGuard("spiderman", false), true);
+  assert.equal(isLocalSpiderSenseGuard("spiderman", true), false);
+  assert.equal(isLocalSpiderSenseGuard("batman", false), false);
+
+  assert.equal(canShowSpiderSenseDodge("spiderman_defend"), true);
+  assert.equal(canShowSpiderSenseDodge("spiderman_ssj_idle"), true);
+  assert.equal(canShowSpiderSenseDodge("spiderman_guardrecovery"), true);
+  assert.equal(canShowSpiderSenseDodge("spiderman_punch"), false);
+
+  assert.equal(spiderSenseContactFrame(10, "power"), SPIDER_SENSE_DODGE_FRAMES[0]);
+  assert.equal(spiderSenseContactFrame(80, "power"), SPIDER_SENSE_DODGE_FRAMES[1]);
+  assert.equal(spiderSenseContactFrame(150, "power"), SPIDER_SENSE_DODGE_FRAMES[2]);
+  assert.equal(spiderSenseContactFrame(210, "power"), undefined);
+  assert.equal(spiderSenseContactFrame(20, "punch"), SPIDER_SENSE_DODGE_FRAMES[0]);
+  assert.equal(spiderSenseContactFrame(110, "punch"), SPIDER_SENSE_DODGE_FRAMES[2]);
+  assert.equal(spiderSenseContactFrame(40, "kick"), SPIDER_SENSE_DODGE_FRAMES[1]);
 });
 
 test("Spider-Man bounded advance and hit checks clamp safely to the arena", () => {
@@ -56,6 +83,10 @@ test("Spider-Man bounded advance and hit checks clamp safely to the arena", () =
   assert.equal(spidermanStrikeHits(500, 300, 300, 300, 1, 150), false);
   assert.equal(spidermanProjectileHits(400, 300, 420, 310), true);
   assert.equal(spidermanProjectileHits(400, 300, 560, 310), false);
+  assert.equal(spidermanProjectileHitsSweep(500, 300, 900, 300, 700, 300), true);
+  assert.equal(spidermanProjectileHitsSweep(500, 150, 900, 150, 700, 300), false);
+  assert.equal(spidermanProjectileHitsSweep(400, 300, 400, 300, 420, 310), true);
+  assert.equal(spidermanProjectileHitsSweep(400, 300, 400, 300, 560, 310), false);
 });
 
 test("spiderman.ts avoids FighterIllustration and never calls killTweensOf inside onUpdate", () => {
@@ -82,5 +113,7 @@ test("Spider-Man VFX spritesheets and native motion atlases exist with valid dim
     assert.ok((meta.width ?? 0) <= 2048 && (meta.height ?? 0) <= 2048, form);
     assert.equal(atlas.contactGait?.contacts?.length, 48, form);
     for (let i = 0; i < 6; i++) assert.ok(`rush-${i}` in atlas.frames, `${form} rush-${i}`);
+    for (let i = 0; i < 5; i++) assert.ok(`thwip-${i}` in atlas.frames, `${form} thwip-${i}`);
+    for (let i = 0; i < 3; i++) assert.ok(`sense-dodge-${i}` in atlas.frames, `${form} sense-dodge-${i}`);
   }
 });

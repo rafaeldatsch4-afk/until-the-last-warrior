@@ -228,7 +228,7 @@ test('generated auxiliary atlases include every new phase without changing sourc
 });
 
 test('guardian hand annotations land on opaque artwork in all 28 source cels', async () => {
-  for (const [fighter, points] of Object.entries(guardianHands)) {
+  for (const [fighter, points] of Object.entries(guardianHands as Record<string, Array<[number, number]>>)) {
     assert.equal(points.length, 28);
     const { data, info } = await sharp(readFileSync(new URL('../assets/roster/' + fighter + '-v1.png', import.meta.url)))
       .ensureAlpha().raw().toBuffer({ resolveWithObject: true });

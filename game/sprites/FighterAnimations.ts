@@ -281,6 +281,7 @@ export function registerFighterAnimations(
       createTimedAnimation("spiderman_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("spiderman_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
       createTimedAnimation("spiderman_webpull", baseMotion, [["webpull-0", 95], ["webpull-1", 145], ["webpull-2", 185], ["webpull-3", 140], ["webpull-4", 110]]);
+      createTimedAnimation("spiderman_thwip", baseMotion, [["thwip-0", 42], ["thwip-1", 55], ["thwip-2", 115], ["thwip-3", 75], ["thwip-4", 55]]);
       createTimedAnimation("spiderman_maxspider", baseMotion, [["maxspider-0", 95], ["maxspider-1", 105], ["maxspider-2", 110], ["maxspider-3", 110], ["maxspider-4", 105], ["maxspider-5", 100]]);
       createTimedAnimation("spiderman_transform_full", baseMotion, [
         ["transform-0", 160], ["transform-1", 180], ["transform-2", 210],
@@ -299,7 +300,52 @@ export function registerFighterAnimations(
       createTimedAnimation("spiderman_ssj_knockdown", ironMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("spiderman_ssj_getup", ironMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
       createTimedAnimation("spiderman_ssj_ironweb", ironMotion, [["ironweb-0", 95], ["ironweb-1", 145], ["ironweb-2", 185], ["ironweb-3", 140], ["ironweb-4", 110]]);
+      createTimedAnimation("spiderman_ssj_thwip", ironMotion, [["thwip-0", 40], ["thwip-1", 52], ["thwip-2", 110], ["thwip-3", 70], ["thwip-4", 50]]);
       createTimedAnimation("spiderman_ssj_ironmax", ironMotion, [["ironmax-0", 90], ["ironmax-1", 100], ["ironmax-2", 105], ["ironmax-3", 105], ["ironmax-4", 100], ["ironmax-5", 95]]);
+    }
+  }
+  if (key === "batman") {
+    const baseMotion = scene.textures.exists("fighter-motion:batman") ? scene.textures.get("fighter-motion:batman") : undefined;
+    const armoredMotion = scene.textures.exists("fighter-motion:batman_ssj") ? scene.textures.get("fighter-motion:batman_ssj") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      // Ciclo 1 (~1.34s): guarda tática pesada com capa
+      ["idle-0", 240], ["idle-1", 220], ["idle-2", 220], ["idle-3", 230], ["idle-2", 210], ["idle-1", 220],
+      // Ciclo 2 (~1.42s): respiração firme pronta para batarangue
+      ["idle-0", 240], ["idle-1", 220], ["idle-4", 240], ["idle-5", 260], ["idle-4", 230], ["idle-1", 230],
+      // Ciclo 3 (~2.02s): variação de capa + punhos de choque (forma armada)
+      ["idle-0", 220], ["idle-6", 260], ["idle-7", 300], ["idle-8", 290], ["idle-9", 250], ["idle-7", 240], ["idle-6", 220], ["idle-1", 220],
+    ];
+    if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("batman_idle", baseMotion, organicIdle, -1);
+      }
+      createTimedAnimation("batman_stepin", baseMotion, [["stepin-0", 52], ["stepin-1", 46]]);
+      createTimedAnimation("batman_rush", baseMotion, [["rush-0", 85], ["rush-1", 80], ["rush-2", 85], ["rush-3", 85], ["rush-4", 80], ["rush-5", 85]], -1);
+      createTimedAnimation("batman_brake", baseMotion, [["brake-0", 58], ["brake-1", 38]]);
+      createTimedAnimation("batman_turn", baseMotion, [["turn-0", 60], ["turn-1", 42]]);
+      createTimedAnimation("batman_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("batman_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("batman_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("batman_batarang", baseMotion, [["batarang-0", 55], ["batarang-1", 65], ["batarang-2", 120], ["batarang-3", 80], ["batarang-4", 60]]);
+      createTimedAnimation("batman_darkknight", baseMotion, [["darkknight-0", 95], ["darkknight-1", 110], ["darkknight-2", 110], ["darkknight-3", 115], ["darkknight-4", 115], ["darkknight-5", 105]]);
+      createTimedAnimation("batman_transform_full", baseMotion, [
+        ["transform-0", 160], ["transform-1", 180], ["transform-2", 210],
+        ["transform-3", 230], ["transform-4", 260], ["transform-5", 200],
+      ]);
+    }
+    if (armoredMotion) {
+      if (organicIdle.every(([frame]) => armoredMotion.has(frame))) {
+        createTimedAnimation("batman_ssj_idle", armoredMotion, organicIdle, -1);
+      }
+      createTimedAnimation("batman_ssj_stepin", armoredMotion, [["stepin-0", 48], ["stepin-1", 44]]);
+      createTimedAnimation("batman_ssj_rush", armoredMotion, [["rush-0", 78], ["rush-1", 74], ["rush-2", 78], ["rush-3", 78], ["rush-4", 74], ["rush-5", 78]], -1);
+      createTimedAnimation("batman_ssj_brake", armoredMotion, [["brake-0", 54], ["brake-1", 36]]);
+      createTimedAnimation("batman_ssj_turn", armoredMotion, [["turn-0", 56], ["turn-1", 40]]);
+      createTimedAnimation("batman_ssj_parry", armoredMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("batman_ssj_knockdown", armoredMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("batman_ssj_getup", armoredMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("batman_ssj_batemp", armoredMotion, [["batemp-0", 52], ["batemp-1", 75], ["batemp-2", 120], ["batemp-3", 80], ["batemp-4", 58]]);
+      createTimedAnimation("batman_ssj_batknight", armoredMotion, [["batknight-0", 95], ["batknight-1", 105], ["batknight-2", 110], ["batknight-3", 110], ["batknight-4", 120], ["batknight-5", 100]]);
     }
   }
 

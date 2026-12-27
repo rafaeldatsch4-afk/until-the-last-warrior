@@ -12,7 +12,7 @@ import {
   spidermanComboVfxFrame,
   spidermanKiBlastSpec,
   spidermanMoveNames,
-  spidermanProjectileHits,
+  spidermanProjectileHitsSweep,
 } from "../utils/SpidermanTechniques";
 
 interface SpidermanState {
@@ -168,8 +168,8 @@ export class SpidermanFighter extends Fighter {
     const isCurrent = () => state.kiToken === token;
     const acting = () => (isPlayer ? scene.p1ActionActive : scene.p2ActionActive);
 
-    const cutAnim = scene.getAnimKey(this.key, transformLevel, spec.animAction);
-    if (scene.anims.exists(cutAnim)) attacker.play({ key: cutAnim, repeat: 0 });
+    const thwipAnim = isIron ? "spiderman_ssj_thwip" : "spiderman_thwip";
+    if (scene.anims.exists(thwipAnim)) attacker.play({ key: thwipAnim, repeat: 0 });
     else scene.playFighterAnimation(attacker, transformLevel, "punch");
 
     const authoritative = this.isAuthoritative(scene, isPlayer);
@@ -180,11 +180,12 @@ export class SpidermanFighter extends Fighter {
 
       const origin = getAttackSocket(attacker);
       const torso = this.torsoCenter(attacker);
-      const startX = origin.x + facing * 14;
+      // Shoot web directly from the under-wrist launcher slightly behind the extended 🤟 fingers
+      const startX = origin.x - facing * 4;
       const startY = Phaser.Math.Clamp(
-        Math.max(origin.y, torso.y - 10) + wave.yOffset,
-        torso.y - 44,
-        torso.y + 34,
+        origin.y + 4 + wave.yOffset,
+        torso.y - 38,
+        torso.y + 28,
       );
       const targetCenter = getAttackSocket(defender, [96, 90]);
       const endY = Phaser.Math.Clamp(
@@ -201,20 +202,42 @@ export class SpidermanFighter extends Fighter {
 
       if (this.hasVfx(scene, spec.texture)) {
         const muzzle = scene.add
-          .image(startX - facing * 6, startY, spec.texture, spec.muzzleFrame)
+          .image(startX, startY, spec.texture, spec.muzzleFrame)
           .setName(isIron ? "spiderman-iron-muzzle" : "spiderman-web-muzzle")
           .setFlipX(facing < 0)
           .setAngle(facing * wave.angleDeg)
-          .setScale(0.6)
-          .setAlpha(0.92)
+          .setScale(0.56)
+          .setAlpha(0.95)
           .setDepth(attacker.depth + 2);
         scene.tweens.add({
           targets: muzzle,
-          scale: 0.92,
+          scale: 0.9,
           alpha: 0,
-          duration: 120,
+          duration: 135,
           ease: "Quad.Out",
           onComplete: () => muzzle.destroy(),
+        });
+
+        // Brief taut silk strand shooting straight out of the wrist launcher behind the bolt
+        const strandFrame = isIron
+          ? SPIDERMAN_VFX_FRAMES.iron.sparkTrail
+          : SPIDERMAN_VFX_FRAMES.web.webLineSegment;
+        const strand = scene.add
+          .image(startX, startY, spec.texture, strandFrame)
+          .setName(isIron ? "spiderman-iron-wrist-strand" : "spiderman-web-wrist-strand")
+          .setOrigin(facing < 0 ? 1 : 0, 0.5)
+          .setFlipX(facing < 0)
+          .setAngle(facing * wave.angleDeg)
+          .setDisplaySize(54, isIron ? 18 : 14)
+          .setAlpha(0.94)
+          .setDepth(attacker.depth + 1);
+        scene.tweens.add({
+          targets: strand,
+          displayWidth: 145,
+          alpha: 0,
+          duration: 130,
+          ease: "Quad.Out",
+          onComplete: () => strand.destroy(),
         });
       }
 
@@ -235,6 +258,8 @@ export class SpidermanFighter extends Fighter {
       }
 
       let hit = false;
+      let prevX = startX;
+      let prevY = startY;
       scene.tweens.add({
         targets: projectile,
         x: endX,
@@ -244,7 +269,10 @@ export class SpidermanFighter extends Fighter {
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !projectile.active || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
-          if (spidermanProjectileHits(projectile.x, projectile.y, dc.x, dc.y)) {
+          const sweptHit = spidermanProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
+          prevX = projectile.x;
+          prevY = projectile.y;
+          if (sweptHit) {
             hit = true;
             // Phaser 3.90 safety: tween.stop() defers removal until both coords finish updating.
             tween.stop();

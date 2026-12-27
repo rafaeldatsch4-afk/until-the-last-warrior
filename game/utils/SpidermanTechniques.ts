@@ -63,7 +63,7 @@ export interface SpidermanKiBlastSpec {
   waveFrame: number;
   muzzleFrame: number;
   hitFrame: number;
-  animAction: "punch" | "kick";
+  animAction: "thwip";
   recoveryMs: number;
   kiGain: number;
   waves: readonly SpidermanKiWave[];
@@ -104,7 +104,7 @@ export function spidermanComboVfxFrame(
   return { texture: SPIDERMAN_WEB_VFX, frame: f.webSlam3, angleDeg: 4 };
 }
 
-/** 3-stage Web Ball / Nano-Lance Ki Blast combo (0 KI cost, grants KI on hit). */
+/** 3-stage Web Ball / Nano-Lance Ki Blast combo (0 KI cost, grants KI on hit, 🤟 wrist-launcher thwip). */
 export function spidermanKiBlastSpec(transformLevel: number, slot: 0 | 1 | 2): SpidermanKiBlastSpec {
   const isIron = transformLevel > 0;
   const texture = isIron ? SPIDERMAN_IRON_VFX : SPIDERMAN_WEB_VFX;
@@ -119,13 +119,13 @@ export function spidermanKiBlastSpec(transformLevel: number, slot: 0 | 1 | 2): S
       waveFrame,
       muzzleFrame,
       hitFrame,
-      animAction: "punch",
-      recoveryMs: 350,
+      animAction: "thwip",
+      recoveryMs: 360,
       kiGain: 4,
       waves: [
         {
-          delayMs: 55,
-          yOffset: -6,
+          delayMs: 70,
+          yOffset: -2,
           angleDeg: 0,
           scale: isIron ? 0.68 : 0.64,
           damage: SPIDERMAN_LIMITS.kiWaveDamage,
@@ -141,13 +141,13 @@ export function spidermanKiBlastSpec(transformLevel: number, slot: 0 | 1 | 2): S
       waveFrame,
       muzzleFrame,
       hitFrame,
-      animAction: "kick",
-      recoveryMs: 385,
+      animAction: "thwip",
+      recoveryMs: 395,
       kiGain: 6,
       waves: [
         {
-          delayMs: 55,
-          yOffset: -14,
+          delayMs: 65,
+          yOffset: -10,
           angleDeg: -6,
           scale: isIron ? 0.66 : 0.62,
           damage: Math.floor(SPIDERMAN_LIMITS.kiWaveDamage * 0.8),
@@ -155,7 +155,7 @@ export function spidermanKiBlastSpec(transformLevel: number, slot: 0 | 1 | 2): S
           kiGain: 3,
         },
         {
-          delayMs: 130,
+          delayMs: 140,
           yOffset: 8,
           angleDeg: 6,
           scale: isIron ? 0.72 : 0.68,
@@ -172,13 +172,13 @@ export function spidermanKiBlastSpec(transformLevel: number, slot: 0 | 1 | 2): S
     waveFrame,
     muzzleFrame,
     hitFrame,
-    animAction: "punch",
-    recoveryMs: 465,
+    animAction: "thwip",
+    recoveryMs: 475,
     kiGain: 9,
     waves: [
-      { delayMs: 50, yOffset: -20, angleDeg: 8, scale: isIron ? 0.68 : 0.64, damage: 5, durationMs: baseDur - 20, kiGain: 3 },
-      { delayMs: 120, yOffset: 0, angleDeg: 0, scale: isIron ? 0.78 : 0.74, damage: 5, durationMs: baseDur - 15, kiGain: 3 },
-      { delayMs: 190, yOffset: 16, angleDeg: -8, scale: isIron ? 0.72 : 0.68, damage: 4, durationMs: baseDur - 5, kiGain: 3 },
+      { delayMs: 60, yOffset: -18, angleDeg: 8, scale: isIron ? 0.68 : 0.64, damage: 5, durationMs: baseDur - 20, kiGain: 3 },
+      { delayMs: 130, yOffset: 0, angleDeg: 0, scale: isIron ? 0.78 : 0.74, damage: 5, durationMs: baseDur - 15, kiGain: 3 },
+      { delayMs: 200, yOffset: 16, angleDeg: -8, scale: isIron ? 0.72 : 0.68, damage: 4, durationMs: baseDur - 5, kiGain: 3 },
     ],
   };
 }
@@ -221,4 +221,49 @@ export function spidermanProjectileHits(
   halfH = 74,
 ): boolean {
   return Math.abs(projX - targetX) <= halfW && Math.abs(projY - targetY) <= halfH;
+}
+
+/** Exact 2D slab intersection between segment (prevX,prevY)->(projX,projY) and target AABB to prevent tunneling. */
+export function spidermanProjectileHitsSweep(
+  prevX: number,
+  prevY: number,
+  projX: number,
+  projY: number,
+  targetX: number,
+  targetY: number,
+  halfW = 54,
+  halfH = 74,
+): boolean {
+  const minX = targetX - halfW;
+  const maxX = targetX + halfW;
+  const minY = targetY - halfH;
+  const maxY = targetY + halfH;
+  const dx = projX - prevX;
+  const dy = projY - prevY;
+  let tMin = 0;
+  let tMax = 1;
+
+  if (dx === 0) {
+    if (prevX < minX || prevX > maxX) return false;
+  } else {
+    let t1 = (minX - prevX) / dx;
+    let t2 = (maxX - prevX) / dx;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  if (dy === 0) {
+    if (prevY < minY || prevY > maxY) return false;
+  } else {
+    let t1 = (minY - prevY) / dy;
+    let t2 = (maxY - prevY) / dy;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  return true;
 }
