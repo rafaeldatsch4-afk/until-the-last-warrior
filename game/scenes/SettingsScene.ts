@@ -1,3 +1,4 @@
+import { accountSession } from "../systems/AccountSession";
 import { HUD_COLORS, HUD_KEYS, TOUCH_HUD_CHANGED, normalizeHudPoint, resolveTouchHud, touchHudBounds, loadLegacyTouchHud } from "../utils/TouchHudLayout";
 import type { TouchHudConfig } from "../utils/TouchHudLayout";
 import { buttonsOverlap, clampButton } from "../utils/MobileButtonInput";
@@ -744,7 +745,7 @@ export default class SettingsScene extends Phaser.Scene {
   downloadSaveData() {
     // 1. Get data from local storage or current state
     window.UTLW.save(); // Ensure latest state is saved
-    const saveData = localStorage.getItem("utlw_save_v1");
+    const saveData = localStorage.getItem(accountSession.storageKey);
 
     if (!saveData) {
       console.error("No save data found");
@@ -806,7 +807,7 @@ export default class SettingsScene extends Phaser.Scene {
 
           // Simple validation
           if (parsed.coins !== undefined && Array.isArray(parsed.characters)) {
-            localStorage.setItem("utlw_save_v1", json);
+            localStorage.setItem(accountSession.storageKey, json);
 
             this.showSaveFeedback("SAVE IMPORTADO", "#6ee7b7");
 

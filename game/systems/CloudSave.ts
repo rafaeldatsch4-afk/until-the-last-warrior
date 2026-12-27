@@ -1,3 +1,4 @@
+import { accountSession } from "./AccountSession";
 import { AVAILABLE_MODES, activeStory, enforceAvailableModes, isWorkshopCharacter, preserveWorkshopRecords } from "../utils/AvailableModes";
 import { doc, setDoc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db, auth } from "../../firebase/init";
@@ -90,7 +91,7 @@ function sanitizePayload(obj: any): any {
  * Salva o progresso completo do usuário (Estatísticas de vitórias, status da campanha, personagens, moedas) no Firestore
  */
 export async function saveToCloud(userId: string, saveData: Partial<GameStateSave>): Promise<boolean> {
-  if (!userId) return false;
+  if (!userId || !accountSession.canSync(userId) || auth.currentUser?.uid !== userId) return false;
   try {
     const payload = sanitizePayload({
       ...saveData,
@@ -115,7 +116,7 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
     }
 
     // Also update core user document for leaderboard / profile stats
-    if (saveData.stats || saveData.coins !== undefined) {
+    if ((saveData.stats || saveData.coins !== undefined) && accountSession.canSync(userId) && auth.currentUser?.uid === userId) {
       const userRef = doc(db, "users", userId);
       const userUpdate: any = {
         lastLogin: serverTimestamp(),
@@ -125,7 +126,7 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
       await setDoc(userRef, sanitizePayload(userUpdate), { merge: true });
     }
 
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && accountSession.canSync(userId)) {
       window.dispatchEvent(
         new CustomEvent("cloud-save-synced", {
           detail: { success: true, timestamp: Date.now() },
@@ -135,7 +136,7 @@ export async function saveToCloud(userId: string, saveData: Partial<GameStateSav
     return true;
   } catch (e) {
     handleFirestoreError(e, OperationType.WRITE, `users/${userId}/save/progress`);
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && accountSession.canSync(userId)) {
       window.dispatchEvent(
         new CustomEvent("cloud-save-synced", {
           detail: { success: false, error: e },
@@ -289,7 +290,7 @@ export function mergeCloudSaveIntoLocal(cloudSave: GameStateSave | null): boolea
 export function syncCloudSaveImmediate(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
   const user = auth?.currentUser;
-  if (user && window.UTLW && window.UTLW.state) {
+  if (user && accountSession.canSync(user.uid) && window.UTLW && window.UTLW.state) {
     const s = window.UTLW.state;
     return saveToCloud(user.uid, {
       coins: s.coins,

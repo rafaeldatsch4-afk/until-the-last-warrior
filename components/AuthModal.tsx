@@ -1,18 +1,21 @@
 import { AVAILABLE_MODES } from "../game/utils/AvailableModes";
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { auth, db } from '../firebase/init';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut,
   onAuthStateChanged,
-  deleteUser,
-  updatePassword,
+  updatePassword, EmailAuthProvider, reauthenticateWithCredential,
 } from 'firebase/auth';
-import { loadFromCloud, mergeCloudSaveIntoLocal, syncCloudSaveImmediate } from '../game/systems/CloudSave';
+import { syncCloudSaveImmediate } from '../game/systems/CloudSave';
 import { BACK_EVENT } from '../game/systems/BackButton';
 import { ACHIEVEMENTS, Achievement, AchievementSystem, normalizeAchievements } from '../game/systems/Achievements';
-import { doc, setDoc, serverTimestamp, getDoc, deleteDoc, increment, arrayUnion, runTransaction } from 'firebase/firestore';
+import { doc, setDoc, serverTimestamp, getDoc, increment, runTransaction, writeBatch } from 'firebase/firestore';
+
+import { accountSession } from '../game/systems/AccountSession';
+import { prepareAccount } from '../game/systems/AccountBootstrap';
+import { scrollFieldIntoView, readVisibleViewport } from '../game/utils/AuthViewport';
 
 enum OperationType {
   CREATE = 'create',
@@ -70,14 +73,53 @@ export const AuthButton: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
+  const [viewport, setViewport] = useState(readVisibleViewport);
+  const [verifiedCloud, setVerifiedCloud] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  // The virtual keyboard changes visualViewport, not always innerHeight.
+  // Keep the modal and its close/submit controls inside the remaining space.
+  useEffect(() => {
+    if (!showModal) return;
+    const keyboard = (window as any).gameInstance?.input?.keyboard;
+    const enabled = keyboard?.enabled;
+    const previousTouchAction = document.body.style.touchAction;
+    document.body.style.touchAction = "pan-y";
+
+    if (keyboard) {
+      keyboard.enabled = false;
+      keyboard.stopListeners?.();
+    }
+    const update = () => {
+      setViewport(readVisibleViewport());
+      requestAnimationFrame(scrollFieldIntoView);
+    };
+    update();
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      document.body.style.touchAction = previousTouchAction;
+      if (keyboard && enabled !== false) { keyboard.enabled = true; keyboard.startListeners?.(); }
+    };
+  }, [showModal]);
 
   // Android back button / gesture closes the open modal instead of leaving the game
   useEffect(() => {
     if (!showModal) return;
-    const onBack = (e: Event) => { e.preventDefault(); setShowModal(false); };
+    const onBack = (e: Event) => {
+      e.preventDefault();
+      if (loading) return;
+      if (document.activeElement instanceof HTMLInputElement) {
+        document.activeElement.blur();
+      } else setShowModal(false);
+    };
     window.addEventListener(BACK_EVENT, onBack);
     return () => window.removeEventListener(BACK_EVENT, onBack);
-  }, [showModal]);
+  }, [showModal, loading]);
   const [dbUsername, setDbUsername] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState('🥷');
   const [stats, setStats] = useState({ 
@@ -105,8 +147,6 @@ export const AuthButton: React.FC = () => {
   const [showPasswordChange, setShowPasswordChange] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
 
   const refreshLocalStateView = useCallback(() => {
@@ -165,7 +205,7 @@ export const AuthButton: React.FC = () => {
     window.addEventListener('cloud-save-loaded', handleCloudSaveLoaded);
 
     const handleBattleEnded = async (e: any) => {
-      if (!auth.currentUser) return;
+      if (!auth.currentUser || !accountSession.canSync(auth.currentUser.uid)) return;
       const { win, gameMode } = e.detail;
       const u = auth.currentUser;
       const userRef = doc(db, 'users', u.uid);
@@ -233,6 +273,7 @@ export const AuthButton: React.FC = () => {
           console.warn("Falha ao atualizar ranking público:", leaderboardError);
         }
 
+        if (!accountSession.canSync(u.uid) || auth.currentUser?.uid !== u.uid) return;
         setStats(prev => ({
            matches: prev.matches + 1,
            wins: prev.wins + (win ? 1 : 0),
@@ -255,7 +296,7 @@ export const AuthButton: React.FC = () => {
     window.addEventListener('battle-ended', handleBattleEnded);
     
     const handleSyncCoins = async (e: any) => {
-        if (!auth.currentUser) return;
+        if (!auth.currentUser || !accountSession.canSync(auth.currentUser.uid)) return;
         const userRef = doc(db, 'users', auth.currentUser.uid);
         setStats(prev => ({ ...prev, coins: e.detail.coins }));
         await setDoc(userRef, { coins: e.detail.coins }, { merge: true });
@@ -263,97 +304,41 @@ export const AuthButton: React.FC = () => {
     window.addEventListener('sync-coins', handleSyncCoins);
 
     const unsub = onAuthStateChanged(auth, async (u) => {
+      const initial = await prepareAccount();
+      if (!accountSession.matches(u?.uid ?? null) || initial.uid !== (u?.uid ?? null) ||
+          (auth.currentUser?.uid ?? null) !== initial.uid) return;
       setUser(u);
-      if (u) {
-        const userRef = doc(db, 'users', u.uid);
-        try {
-          await u.getIdToken(true);
-          const docSnap = await getDoc(userRef);
-          if (docSnap.exists()) {
-             const data = docSnap.data();
-             const wins = data?.wins || 0;
-             const losses = data?.losses || 0;
-             let matches = data?.matches || 0;
-             const dbUname = data?.username || u.email?.split('@')[0] || 'Jogador';
-             const dbAvatar = data?.avatar || '🥷';
-
-             if (matches !== wins + losses) {
-                 matches = wins + losses;
-                 await setDoc(userRef, { matches }, { merge: true });
-             }
-
-             try {
-               const leaderboardRef = doc(db, 'leaderboard_public', u.uid);
-               const leaderboardSnap = await getDoc(leaderboardRef);
-               if (leaderboardSnap.exists()) {
-                 await setDoc(leaderboardRef, {
-                   username: dbUname,
-                   avatar: dbAvatar,
-                 }, { merge: true });
-               } else {
-                 await setDoc(leaderboardRef, {
-                   username: dbUname,
-                   avatar: dbAvatar,
-                   wins: 0,
-                   elo: 1000,
-                   matches: 0,
-                   updatedAt: serverTimestamp(),
-                 });
-               }
-             } catch (leaderboardError) {
-               console.warn("Falha ao sincronizar perfil no ranking:", leaderboardError);
-             }
-             
-             const rawCloudAchs = data?.achievements || [];
-             const normalizedCloudAchs = normalizeAchievements(rawCloudAchs);
-             if (window.UTLW && window.UTLW.state) {
-               if (!window.UTLW.state.unlockedTitles) window.UTLW.state.unlockedTitles = [];
-               normalizedCloudAchs.forEach(a => {
-                 if (!window.UTLW.state.unlockedTitles.includes(a)) {
-                   window.UTLW.state.unlockedTitles.push(a);
-                 }
-               });
-               AchievementSystem.checkAchievements();
-             }
-             const allAchs = window.UTLW?.state?.unlockedTitles || normalizedCloudAchs;
-
-             setDbUsername(dbUname);
-             setStats({
-               matches: matches,
-               wins: wins,
-               losses: losses,
-               achievements: allAchs,
-               elo: data?.elo || 1000,
-               coins: data?.coins || 0,
-               avatar: dbAvatar
-             });
-
-             if (window.UTLW && window.UTLW.state) {
-                 window.UTLW.state.coins = data?.coins || 0;
-                 window.UTLW.state.elo = data?.elo || 1000;
-             }
-
-             // Load complete cloud save from Firestore
-             loadFromCloud(u.uid).then((cloudSave) => {
-               if (cloudSave) {
-                 mergeCloudSaveIntoLocal(cloudSave);
-                 refreshLocalStateView();
-               }
-             });
-             
-             await setDoc(userRef, { lastLogin: serverTimestamp() }, { merge: true });
-          } else {
-             setDbUsername(u.email?.split('@')[0] || '');
-             setStats({ matches: 0, wins: 0, losses: 0, achievements: [], elo: 1000, coins: 0, avatar: '🥷' });
-          }
-        } catch (err: any) {
-          console.error("Auth init error:", err);
-          handleFirestoreError(err, OperationType.GET, `users/${u.uid}`);
-        }
-      } else {
+      setVerifiedCloud(initial.verified);
+      if (!u) {
         setDbUsername('');
         setStats({ matches: 0, wins: 0, losses: 0, achievements: [], elo: 1000, coins: 0, avatar: '' });
+        return;
       }
+      const data = initial.profile;
+      if (!initial.verified || !data) {
+        setDbUsername(u.email?.split('@')[0] || 'Jogador');
+        setSyncStatusText('Não foi possível carregar a nuvem. Progresso local protegido; reabra o jogo quando estiver conectado.');
+        return;
+      }
+      const wins = Number(data.wins) || 0;
+      const losses = Number(data.losses) || 0;
+      const dbUname = data.username || u.email?.split('@')[0] || 'Jogador';
+      const dbAvatar = data.avatar || '🥷';
+      setDbUsername(dbUname);
+      setStats({ matches: wins + losses, wins, losses, achievements: normalizeAchievements(data.achievements || []),
+        elo: data.elo ?? 1000, coins: data.coins ?? 0, avatar: dbAvatar });
+      refreshLocalStateView();
+      // Authentication/profile metadata only; gameplay synchronization is
+      // blocked until BootScene finishes verified account hydration.
+      try {
+        if (!accountSession.matches(u.uid) || auth.currentUser?.uid !== u.uid) return;
+        await setDoc(doc(db, 'users', u.uid), { lastLogin: serverTimestamp() }, { merge: true });
+        const rankingRef = doc(db, 'leaderboard_public', u.uid);
+        const ranking = await getDoc(rankingRef);
+        if (!accountSession.matches(u.uid) || auth.currentUser?.uid !== u.uid) return;
+        if (ranking.exists()) await setDoc(rankingRef, { username: dbUname, avatar: dbAvatar }, { merge: true });
+        else await setDoc(rankingRef, { username: dbUname, avatar: dbAvatar, wins: 0, matches: 0, elo: 1000, updatedAt: serverTimestamp() });
+      } catch (err) { console.warn("Falha ao atualizar último acesso", err); }
     });
 
     return () => {
@@ -367,7 +352,7 @@ export const AuthButton: React.FC = () => {
   }, [refreshLocalStateView]);
 
   const handleManualSync = async () => {
-    if (!user) return;
+    if (!user || !accountSession.canSync(user.uid)) { setSyncStatusText('Nuvem não carregada. Reabra o jogo com internet.'); return; }
     setIsSyncingCloud(true);
     setSyncStatusText('Sincronizando com a nuvem...');
     try {
@@ -392,95 +377,67 @@ export const AuthButton: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || username.length < 3 || password.length < 6) return;
     setError('');
     setLoading(true);
-
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.UTLW?.save();
+    accountSession.beginTransition();
     const email = getEmailFromUsername(username);
-
     try {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
       } else {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
-        try {
-          await cred.user.getIdToken(true);
-          await setDoc(doc(db, 'users', cred.user.uid), {
-            username: username,
-            avatar: selectedAvatar,
-            createdAt: serverTimestamp(),
-            lastLogin: serverTimestamp(),
-            wins: 0,
-            matches: 0,
-            losses: 0,
-            elo: 1000,
-            coins: 1000,
-          });
-          try {
-            await setDoc(doc(db, 'leaderboard_public', cred.user.uid), {
-              username: username,
-              avatar: selectedAvatar,
-              wins: 0,
-              elo: 1000,
-              matches: 0,
-              updatedAt: serverTimestamp(),
-            });
-          } catch (leaderboardError) {
-            console.warn("Falha ao criar entrada inicial do ranking:", leaderboardError);
-          }
-          // Upload current local progress as initial cloud save
-          if (window.UTLW && window.UTLW.state) {
-            syncCloudSaveImmediate();
-          }
-        } catch (dbErr: any) {
-          handleFirestoreError(dbErr, OperationType.CREATE, `users/${cred.user.uid}`);
-        }
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', cred.user.uid), {
+          username, avatar: selectedAvatar, createdAt: serverTimestamp(), lastLogin: serverTimestamp(),
+          wins: 0, matches: 0, losses: 0, elo: 1000, coins: 1000,
+        });
+        batch.set(doc(db, 'leaderboard_public', cred.user.uid), {
+          username, avatar: selectedAvatar, wins: 0, elo: 1000, matches: 0, updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        // Never upload guest state into a freshly created account implicitly.
       }
-      setShowModal(false);
-      setUsername('');
       setPassword('');
+      window.location.reload();
     } catch (err: any) {
+      if ((auth.currentUser?.uid ?? null) !== accountSession.uid) {
+        // Auth may have succeeded while profile creation failed. Do not let
+        // gameplay continue with the old scope; sign out and show the error.
+        try { await signOut(auth); } catch { window.location.reload(); return; }
+      }
+      accountSession.cancelTransition();
       let msg = err.message;
-      if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
-        msg = 'Usuário ou senha incorretos.';
-      } else if (err.code === 'auth/email-already-in-use') {
-        msg = 'Este nome já está sendo usado.';
-      } else if (err.code === 'auth/operation-not-allowed') {
-        msg = 'Login por Email/Senha está desativado!';
-      }
+      if (['auth/invalid-credential','auth/user-not-found','auth/wrong-password'].includes(err.code)) msg = 'Usuário ou senha incorretos.';
+      else if (err.code === 'auth/email-already-in-use') msg = 'Este nome já está sendo usado.';
+      else if (err.code === 'auth/operation-not-allowed') msg = 'Login por Email/Senha está desativado!';
+      else if (err.code === 'auth/network-request-failed') msg = 'Sem conexão. Confira sua internet e tente novamente.';
       setError(msg);
-    } finally {
       setLoading(false);
     }
   };
 
-  const handleLogout = () => {
-    signOut(auth);
-    setShowModal(false);
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!user) return;
-    const confirm = window.confirm("Tem certeza que deseja excluir sua conta para sempre? Essa ação não pode ser desfeita.");
-    if (!confirm) return;
-
+  const handleLogout = async () => {
+    if (loading) return;
     setLoading(true);
+    setError('');
+    window.UTLW?.save();
+    accountSession.beginTransition();
     try {
-      try {
-        await deleteDoc(doc(db, 'users', user.uid));
-        await deleteDoc(doc(db, 'leaderboard_public', user.uid));
-        await deleteDoc(doc(db, 'users', user.uid, 'save', 'progress'));
-      } catch (dbErr: any) {
-        handleFirestoreError(dbErr, OperationType.DELETE, `users/${user.uid}`);
-      }
-      await deleteUser(user);
-      setShowModal(false);
+      await signOut(auth);
+      window.location.reload();
     } catch (err: any) {
-      alert("Erro ao excluir conta: " + err.message);
-    } finally {
+      accountSession.cancelTransition();
+      setError(err.message || 'Não foi possível desconectar');
       setLoading(false);
     }
   };
 
+  // The old, unused client-side deletion handler deleted Firestore docs
+  // before Firebase could reject an expired authentication. It is removed.
+  // Permanent deletion requires a dedicated reauthenticated backend workflow.
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -489,6 +446,8 @@ export const AuthButton: React.FC = () => {
     setLoading(true);
 
     try {
+      if (!user.email || !currentPassword) throw new Error('Informe a senha atual.');
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
       await updatePassword(user, newPassword);
       setPasswordChangeSuccess(true);
       setCurrentPassword('');
@@ -515,6 +474,7 @@ export const AuthButton: React.FC = () => {
       >
         <button
           onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
             refreshLocalStateView();
             setShowModal(true);
           }}
@@ -541,7 +501,10 @@ export const AuthButton: React.FC = () => {
 
       {showModal && (
         <div 
-          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6"
+          className="fixed z-[60] flex items-center justify-center p-2 sm:p-4"
+          style={{ top: viewport.top, left: viewport.left, height: viewport.height, width: viewport.width, touchAction: "pan-y" }}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur(); else if (!loading) setShowModal(false); } }}
+          onKeyUp={(e) => e.stopPropagation()}
           onPointerDown={(e) => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
           onMouseDown={(e) => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
           onClick={(e) => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
@@ -553,14 +516,14 @@ export const AuthButton: React.FC = () => {
           {/* Backdrop */}
           <div 
             className="absolute inset-0 bg-black/85 backdrop-blur-md transition-opacity"
-            onClick={() => setShowModal(false)}
+            onClick={() => { if (!loading) { (document.activeElement as HTMLElement | null)?.blur(); setShowModal(false); } }}
           />
 
-          <div className="relative bg-gradient-to-b from-gray-900 to-black border-2 border-yellow-500/80 rounded-2xl w-full max-w-3xl overflow-hidden shadow-[0_0_50px_rgba(234,179,8,0.25)] flex flex-col max-h-[92vh] text-white">
+          <div className="relative bg-gradient-to-b from-gray-900 to-black border-2 border-yellow-500/80 rounded-2xl w-full max-w-3xl overflow-hidden shadow-[0_0_50px_rgba(234,179,8,0.25)] flex flex-col max-h-full text-white">
             {/* Header / Close button */}
             <button
-              onClick={() => setShowModal(false)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-white z-20 bg-gray-800/80 hover:bg-gray-700 p-2 rounded-full transition-colors"
+              onClick={() => { if (!loading) { (document.activeElement as HTMLElement | null)?.blur(); setShowModal(false); } }}
+              className="absolute top-2 right-2 text-gray-400 hover:text-white z-20 bg-gray-800/80 hover:bg-gray-700 p-2 rounded-full transition-colors min-w-[44px] min-h-[44px]"
               aria-label="Fechar"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
@@ -568,7 +531,7 @@ export const AuthButton: React.FC = () => {
               </svg>
             </button>
 
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 custom-scrollbar">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden flex-1 min-h-0 custom-scrollbar" style={{ touchAction: "pan-y", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", scrollPaddingTop: 48, scrollPaddingBottom: 64 }}>
             {user ? (
               <div className="flex flex-col h-full gap-4">
                 <div className="text-center shrink-0">
@@ -590,8 +553,8 @@ export const AuthButton: React.FC = () => {
                         </div>
                         <div className="text-left min-w-0 z-10 flex-1">
                           <div className="flex items-center gap-1.5 mb-1">
-                            <span className="inline-block w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
-                            <span className="text-[10px] font-black text-green-400 uppercase tracking-wider">Nuvem Conectada</span>
+                            <span className={`inline-block w-2 h-2 rounded-full ${verifiedCloud ? "bg-green-400" : "bg-yellow-400"}`}></span>
+                            <span className={`text-[10px] font-black uppercase tracking-wider ${verifiedCloud ? "text-green-400" : "text-yellow-400"}`}>{verifiedCloud ? 'Nuvem conectada' : 'Nuvem indisponível / dados protegidos'}</span>
                           </div>
                           <p className="font-black text-xl sm:text-2xl text-white tracking-wider truncate drop-shadow-md" title={dbUsername}>{dbUsername}</p>
                           <p className="text-[10px] text-gray-400 font-mono truncate">{user.email}</p>
@@ -679,6 +642,21 @@ export const AuthButton: React.FC = () => {
 
                           <input
                             type="password"
+                            placeholder="Senha atual"
+                            aria-label="Senha atual"
+                            autoComplete="current-password"
+                            enterKeyHint="next"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            onFocus={() => requestAnimationFrame(scrollFieldIntoView)}
+                            required
+                            className="w-full bg-black/60 border border-gray-600 rounded-lg p-3 text-white text-base"
+                          />
+                          <input
+                            type="password"
+                            autoComplete="new-password"
+                            enterKeyHint="done"
+                            onFocus={() => requestAnimationFrame(scrollFieldIntoView)}
                             className="w-full bg-black/60 border border-gray-600 rounded-lg p-2 text-white text-xs font-bold placeholder-gray-500 focus:border-yellow-500 focus:outline-none"
                             placeholder="Nova Senha (Mínimo 6)"
                             value={newPassword}
@@ -900,7 +878,7 @@ export const AuthButton: React.FC = () => {
                   </button>
                 </div>
                 
-                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                <form id="utlw-auth-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-400 mb-1 uppercase tracking-wide">Codinome (Min. 3)</label>
                     <div className="relative">
@@ -911,14 +889,28 @@ export const AuthButton: React.FC = () => {
                         </svg>
                       </div>
                       <input
+                        id="account-username"
+                        aria-label="Codinome"
                         type="text"
-                        className="w-full bg-black/40 border border-gray-700 rounded-lg py-2.5 pl-10 pr-4 text-white focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none transition-all placeholder-gray-600 font-bold text-sm"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        enterKeyHint="next"
+                        onFocus={() => requestAnimationFrame(scrollFieldIntoView)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); passwordRef.current?.focus(); } }}
+                        className="w-full bg-black/40 border border-gray-700 rounded-lg py-2.5 pl-10 pr-24 text-white focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none transition-all placeholder-gray-600 font-bold text-base"
                         placeholder="Nome de guerreiro"
                         value={username}
                         onChange={(e) => setUsername(e.target.value.replace(/[^A-Za-z0-9]/g, ''))}
                         required
                         minLength={3}
                       />
+                      <button type="button" aria-label="Ir para a senha"
+                        onClick={() => passwordRef.current?.focus()}
+                        className="absolute right-1 top-0 h-full min-w-[72px] px-2 text-xs font-bold text-yellow-400 hover:text-white">
+                        Senha ↓
+                      </button>
                     </div>
                   </div>
 
@@ -950,8 +942,17 @@ export const AuthButton: React.FC = () => {
                         </svg>
                       </div>
                       <input
+                        ref={passwordRef}
+                        id="account-password"
+                        aria-label="Código secreto"
                         type={showPassword ? "text" : "password"}
-                        className="w-full bg-black/40 border border-gray-700 rounded-lg py-2.5 pl-10 pr-12 text-white focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none transition-all placeholder-gray-600 font-bold text-sm"
+                        autoComplete={isLogin ? "current-password" : "new-password"}
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        enterKeyHint="go"
+                        onFocus={() => requestAnimationFrame(scrollFieldIntoView)}
+                        className="w-full bg-black/40 border border-gray-700 rounded-lg py-2.5 pl-10 pr-12 text-white focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none transition-all placeholder-gray-600 font-bold text-base"
                         placeholder="*************"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -985,17 +986,18 @@ export const AuthButton: React.FC = () => {
                     </div>
                   )}
                   
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="mt-2 w-full bg-gradient-to-r from-yellow-600 via-yellow-500 to-yellow-600 hover:from-yellow-500 hover:via-yellow-400 hover:to-yellow-500 text-black font-black py-3 rounded-lg text-sm uppercase tracking-widest shadow-[0_4px_15px_rgba(234,179,8,0.3)] transition-all disabled:opacity-50"
-                  >
-                    {loading ? 'Aguarde...' : (isLogin ? 'Adentrar Arena' : 'Confirmar Alistamento')}
-                  </button>
                 </form>
               </div>
             )}
             </div>
+            {!user && (
+              <div className="shrink-0 z-10 bg-gray-900/95 border-t border-gray-700 px-3 py-2">
+                <button form="utlw-auth-form" type="submit" disabled={loading}
+                  className="w-full min-h-[44px] bg-gradient-to-r from-yellow-600 via-yellow-500 to-yellow-600 hover:from-yellow-500 hover:via-yellow-400 hover:to-yellow-500 text-black font-black py-2 rounded-lg text-sm uppercase tracking-widest shadow-[0_4px_15px_rgba(234,179,8,0.3)] transition-all disabled:opacity-50">
+                  {loading ? 'Aguarde...' : (isLogin ? 'Adentrar Arena' : 'Confirmar Alistamento')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

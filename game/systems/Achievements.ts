@@ -1,3 +1,4 @@
+import { accountSession } from "./AccountSession";
 import { auth, db } from "../../firebase/init";
 import { doc, updateDoc, setDoc } from "firebase/firestore";
 import { GameState } from "../types";
@@ -152,7 +153,7 @@ export class AchievementSystem {
     if (!window.UTLW || !window.UTLW.state) return;
     try {
       const user = auth.currentUser;
-      if (user) {
+      if (user && accountSession.canSync(user.uid)) {
         const stats = window.UTLW.state.stats;
         const achievements = window.UTLW.state.unlockedTitles || [];
         await setDoc(doc(db, 'users', user.uid), {

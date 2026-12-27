@@ -2,7 +2,9 @@ import { AVAILABLE_MODES, activeStory, enforceAvailableModes, preserveLocalArchi
 import { readAudioPreferences, audioOutput, routeSoundEffects } from "../utils/SettingsPreferences";
 import { detectLowEndDevice } from "../systems/DeviceCapability";
 import { transitionTo } from "../utils/sceneTransition";
-import { saveToCloud } from "../systems/CloudSave";
+import { saveToCloud, mergeCloudSaveIntoLocal } from "../systems/CloudSave";
+import { accountSession } from "../systems/AccountSession";
+import { initialAccountData } from "../systems/AccountBootstrap";
 import { auth } from "../../firebase/init";
 import Phaser from "phaser";
 import { INITIAL_CHARACTERS } from "../data";
@@ -59,9 +61,10 @@ export default class BootScene extends Phaser.Scene {
         }
       };
 
-      // Attempt to load from LocalStorage
+      const saveKey = accountSession.storageKey;
+      // Attempt to load only from the current account (or guest) storage.
       try {
-        const savedData = localStorage.getItem("utlw_save_v1");
+        const savedData = localStorage.getItem(saveKey);
         if (savedData) {
           const parsed = JSON.parse(savedData);
 
@@ -170,17 +173,35 @@ export default class BootScene extends Phaser.Scene {
           try {
             const current = currentSave();
             const serialized = JSON.stringify(current);
-            if (serialized === lastState) return;
-            const stored = localStorage.getItem("utlw_save_v1");
+            if (serialized === lastState && localStorage.getItem(saveKey) !== null) return;
+            const stored = localStorage.getItem(saveKey);
             let previous = {};
             try { previous = stored ? JSON.parse(stored) ?? {} : {}; } catch { /* Existing corrupt-save fallback. */ }
-            localStorage.setItem("utlw_save_v1", JSON.stringify(preserveLocalArchive(current, previous, initial)));
+            localStorage.setItem(saveKey, JSON.stringify(preserveLocalArchive(current, previous, initial)));
             lastState = serialized;
           } catch (e) {
             console.error("Failed to save game:", e);
           }
         },
       };
+
+      const account = initialAccountData();
+      if (account?.uid && account.verified && accountSession.matches(account.uid)) {
+        // Start from the account data, never guest defaults for cloud coins.
+        if (typeof account.profile?.coins === "number") defaultState.coins = account.profile.coins;
+        else if (typeof account.progress?.coins === "number") defaultState.coins = account.progress.coins;
+        if (typeof account.profile?.elo === "number") defaultState.elo = account.profile.elo;
+        if (Array.isArray(account.profile?.achievements)) {
+          defaultState.unlockedTitles = Array.from(new Set([...(defaultState.unlockedTitles ?? []), ...account.profile.achievements]));
+        }
+        if (defaultState.stats && typeof account.profile?.wins === "number") {
+          defaultState.stats.totalWins = Math.max(defaultState.stats.totalWins, account.profile.wins);
+        }
+        if (account.progress) mergeCloudSaveIntoLocal({ ...account.progress, coins: defaultState.coins });
+        // Only after validated hydration may any cloud write execute.
+        accountSession.finish(account.uid, true);
+      }
+      window.UTLW.save();
 
       // --- AUTO SAVE SYSTEM ---
       // Automatically save every 5 seconds to prevent data loss on reload/crash
@@ -193,7 +214,7 @@ export default class BootScene extends Phaser.Scene {
       // --- CLOUD AUTO SAVE SYSTEM ---
       setInterval(() => {
         const user = auth.currentUser;
-        if (user && window.UTLW) {
+        if (user && accountSession.canSync(user.uid) && window.UTLW) {
           saveToCloud(user.uid, {
             coins: window.UTLW.state.coins,
             stats: window.UTLW.state.stats,
@@ -207,7 +228,7 @@ export default class BootScene extends Phaser.Scene {
 
       window.addEventListener("beforeunload", () => {
         const user = auth.currentUser;
-        if (user && window.UTLW) {
+        if (user && accountSession.canSync(user.uid) && window.UTLW) {
           saveToCloud(user.uid, {
             coins: window.UTLW.state.coins,
             stats: window.UTLW.state.stats,
