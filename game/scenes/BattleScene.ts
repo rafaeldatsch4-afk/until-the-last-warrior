@@ -51,6 +51,9 @@ import { animKeyToId, animIdToSuffix } from "../systems/AnimKeyMap";
 import { AuraManager } from "../systems/AuraManager";
 import { KASHIMO_AMBER_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES } from "../utils/KashimoTechniques";
 import { SPIDERMAN_IRON_VFX, SPIDERMAN_VFX_FRAMES, SPIDERMAN_WEB_VFX } from "../utils/SpidermanTechniques";
+import { BATMAN_GADGET_VFX, BATMAN_KNIGHT_VFX, BATMAN_VFX_FRAMES } from "../utils/BatmanTechniques";
+import { isLocalSpiderSenseGuard } from "../battle/SpiderSenseGuard";
+import { drawSpiderSenseTingle, playSpiderSenseDodge } from "../battle/vfx/SpiderSenseDodge";
 import {
   createMobileStepState,
   detectFootfallTransfer,
@@ -87,6 +90,7 @@ export default class BattleScene extends Phaser.Scene {
   private lastSentTime: number = 0;
   private kiChargeEffects!: KiChargeEffects;
   private chargeBurst: [boolean, boolean] = [false, false];
+  private shockGauntletInk: [Phaser.GameObjects.Graphics | undefined, Phaser.GameObjects.Graphics | undefined] = [undefined, undefined];
   private stepStates = new WeakMap<Phaser.GameObjects.Sprite, MobileStepState>();
   private walkPlayback = new WeakMap<Phaser.GameObjects.Sprite, {
     animation: Phaser.Animations.Animation;
@@ -1418,6 +1422,7 @@ export default class BattleScene extends Phaser.Scene {
           this.p1Shield.setVisible(false);
         }
       }
+      this.updateBatmanShockGauntlets(true, time);
     }
     if (this.p2Shadow && this.enemy) {
       // Ensure enemy alpha and depth are restored after i-frames, actions or animations
@@ -1468,6 +1473,7 @@ export default class BattleScene extends Phaser.Scene {
           this.p2Shield.setVisible(false);
         }
       }
+      this.updateBatmanShockGauntlets(false, time);
     }
 
     // Keep training mode infinite HP but let them charge Ki normally
@@ -2864,7 +2870,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -3664,6 +3670,10 @@ export default class BattleScene extends Phaser.Scene {
       this.playGroundedSpidermanTransform(sprite, isPlayer);
       return;
     }
+    if (data.key === "batman" && currentLevel === 0 && this.anims.exists("batman_transform_full")) {
+      this.playGroundedBatmanTransform(sprite, isPlayer);
+      return;
+    }
 
     const animKeyTransform = this.getAnimKey(
       data.key,
@@ -4009,6 +4019,174 @@ export default class BattleScene extends Phaser.Scene {
     sprite.play("spiderman_transform_full");
   }
 
+  /** Renders subtle flickering electric-cyan/white mini-lightning arcs around transformed Batman's fists. */
+  private updateBatmanShockGauntlets(isP: boolean, time: number) {
+    const idx = isP ? 0 : 1;
+    let g = this.shockGauntletInk[idx];
+    const sprite = isP ? this.player : this.enemy;
+    const data = isP ? this.playerData : this.enemyData;
+    const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+    const hp = isP ? this.playerHp : this.enemyHp;
+    const active =
+      data?.key === "batman" &&
+      level > 0 &&
+      hp > 0 &&
+      sprite?.active &&
+      sprite.visible &&
+      !this.isBattleOver;
+
+    if (!active) {
+      if (g?.active) g.clear();
+      return;
+    }
+    if (!g?.active) {
+      g = this.shockGauntletInk[idx] = this.add
+        .graphics()
+        .setName(isP ? "p1-shock-gauntlets" : "p2-shock-gauntlets")
+        .setDepth(sprite.depth + 3);
+    }
+    g.clear();
+    const fist = getAttackSocket(sprite);
+    const facing = sprite.flipX ? -1 : 1;
+    const fx = fist.x - facing * 4;
+    const fy = fist.y;
+    // Step flicker at ~14Hz so mini-lightning bolts read as crisp crackling electricity
+    const tick = Math.floor(time / 70) + idx * 17;
+    const rand = (n: number) => {
+      const s = Math.sin(tick * 12.9898 + n * 78.233) * 43758.5453;
+      return s - Math.floor(s);
+    };
+
+    for (let b = 0; b < 3; b++) {
+      const angle = rand(b * 3) * Math.PI * 2;
+      const r1 = 5 + rand(b * 3 + 1) * 7;
+      const r2 = r1 + 6 + rand(b * 3 + 2) * 8;
+      const perpX = -Math.sin(angle);
+      const perpY = Math.cos(angle);
+      const jig = (rand(b * 5 + 9) - 0.5) * 9;
+      const pts = [
+        { x: fx + Math.cos(angle) * 2, y: fy + Math.sin(angle) * 2 },
+        { x: fx + Math.cos(angle) * r1 + perpX * jig, y: fy + Math.sin(angle) * r1 + perpY * jig },
+        { x: fx + Math.cos(angle) * r2 - perpX * jig * 0.6, y: fy + Math.sin(angle) * r2 - perpY * jig * 0.6 },
+      ];
+      g.lineStyle(3, 0x22d3ee, 0.72).strokePoints(pts);
+      g.lineStyle(1.4, 0xf0fdff, 0.98).strokePoints(pts);
+    }
+  }
+
+  private playGroundedBatmanTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let smokeRing: Phaser.GameObjects.Image | undefined;
+    let empRing: Phaser.GameObjects.Image | undefined;
+    let armorBurst: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (smokeRing?.active) smokeRing.destroy();
+      if (empRing?.active) empRing.destroy();
+      if (armorBurst?.active) armorBurst.destroy();
+    };
+
+    const spawnSmokeRing = () => {
+      if (!this.textures.exists(BATMAN_GADGET_VFX) || smokeRing) return;
+      const feet = getAttackSocket(sprite, [96, 122]);
+      smokeRing = this.add
+        .image(feet.x, feet.y, BATMAN_GADGET_VFX, BATMAN_VFX_FRAMES.gadget.smokeRing)
+        .setName("batman-transform-smoke")
+        .setDepth(sprite.depth + 1)
+        .setScale(1.14)
+        .setAlpha(0.92);
+      this.tweens.add({
+        targets: smokeRing,
+        scale: 1.56,
+        alpha: 0.12,
+        duration: 540,
+        ease: "Sine.easeOut",
+        onComplete: () => smokeRing?.destroy(),
+      });
+    };
+
+    const spawnShockGauntletSurge = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      this.battleUI?.showLog("PUNHOS DE CHOQUE!");
+      if (!this.textures.exists(BATMAN_KNIGHT_VFX)) return;
+      const fist = getAttackSocket(sprite, [132, 82]);
+      empRing = this.add
+        .image(fist.x, fist.y, BATMAN_KNIGHT_VFX, BATMAN_VFX_FRAMES.knight.empRing)
+        .setName("batman-transform-emp")
+        .setDepth(sprite.depth + 2)
+        .setScale(0.62)
+        .setAlpha(0.96);
+      this.tweens.add({
+        targets: empRing,
+        scale: 1.48,
+        alpha: 0,
+        duration: 580,
+        ease: "Cubic.Out",
+        onComplete: () => empRing?.destroy(),
+      });
+      const torso = getAttackSocket(sprite, [96, 90]);
+      armorBurst = this.add
+        .image(torso.x, torso.y, BATMAN_KNIGHT_VFX, BATMAN_VFX_FRAMES.knight.armorBurst0)
+        .setName("batman-transform-armor-burst")
+        .setDepth(sprite.depth + 1)
+        .setScale(1.06)
+        .setAlpha(0.92);
+      this.tweens.add({
+        targets: armorBurst,
+        scale: 1.68,
+        alpha: 0,
+        duration: 600,
+        ease: "Cubic.Out",
+        onComplete: () => armorBurst?.destroy(),
+      });
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "batman_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnSmokeRing();
+      if (name === "transform-3" || name === "transform-4") spawnShockGauntletSurge();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "batman_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const armoredIdle = this.getAnimKey("batman", 1, "idle");
+      if (this.anims.exists(armoredIdle)) sprite.play(armoredIdle);
+      this.time.delayedCall(220, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "batman_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("batman_transform_full");
+  }
+
   private playGroundedLuffyGear2(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
     const events = Phaser.Animations.Events;
     const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
@@ -4088,7 +4266,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     // These authored weapon moves own their windup and their hand/blade contact.
-    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman") {
+    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman" || fighter === "batman") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -5350,7 +5528,17 @@ export default class BattleScene extends Phaser.Scene {
       stroke(sx - 19 * side, sy - 19, sx + 19 * side, sy - 19, 2, 0x9bf5ff);
       stroke(sx - 19 * side, sy + 14, sx + 19 * side, sy + 14, 2, 0x9bf5ff);
     } else if (style === "absorb" || style === "dodge") {
-      if (impact && !(style === "dodge" && target.texture.has("ui-dodge-0"))) {
+      const senseGuard = style === "dodge" && isLocalSpiderSenseGuard(
+        (isP ? this.playerData : this.enemyData).key,
+        isOnlineMode(this.gameState.gameMode),
+      );
+      if (senseGuard) {
+        if (!target.texture.has("sense-dodge-0") || !impact) {
+          const isIron = (isP ? this.playerTransformLevel : this.enemyTransformLevel) > 0;
+          const pulse = impact ? 1 : 0.45 + 0.25 * Math.sin(this.time.now * 0.015);
+          drawSpiderSenseTingle(ink, target.x, target.y + 18, 22, pulse, this.time.now * 0.04, isIron);
+        }
+      } else if (impact && !(style === "dodge" && target.texture.has("ui-dodge-0"))) {
         const color = style === "absorb" ? 0xf57aff : 0xe6fbff;
         ink.lineStyle(3, color, .8).strokeEllipse(target.x, target.y + 63, 108, 145);
       }
@@ -5387,17 +5575,25 @@ export default class BattleScene extends Phaser.Scene {
     const color = reaction === "absorb" ? 0xf57aff : reaction === "staff-break" ? 0xffc382 : 0xbaefff;
     const x = target.x + direction * 54;
     const y = target.y + 58;
-    this.createImpactEffect(x, y, color, "block");
-    if (reaction === "blade-break" && (isP ? this.playerData : this.enemyData).key === "tanjiro") {
+    const defenderKey = (isP ? this.playerData : this.enemyData).key;
+    const senseGuard = reaction === "dodge" && isLocalSpiderSenseGuard(defenderKey, isOnlineMode(this.gameState.gameMode));
+    if (!senseGuard) this.createImpactEffect(x, y, color, "block");
+    if (reaction === "blade-break" && defenderKey === "tanjiro") {
       const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
       const parryAnim = level > 0 ? "tanjiro_ssj_parry" : "tanjiro_parry";
       if (this.anims.exists(parryAnim)) target.play(parryAnim);
-    } else if (reaction === "staff-break" && (isP ? this.playerData : this.enemyData).key === "kashimo") {
+    } else if (reaction === "blade-break" && defenderKey === "batman") {
+      const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+      const parryAnim = level > 0 ? "batman_ssj_parry" : "batman_parry";
+      if (this.anims.exists(parryAnim)) target.play(parryAnim);
+    } else if (reaction === "staff-break" && defenderKey === "kashimo") {
       const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
       const parryAnim = level > 0 ? "kashimo_ssj_parry" : "kashimo_parry";
       if (this.anims.exists(parryAnim)) target.play(parryAnim);
     }
-    const animatedDodge = reaction === "dodge" && this.animateUltraInstinctContact(isP, "power");
+    const animatedDodge = reaction === "dodge" && (senseGuard
+      ? this.animateSpiderSenseContact(isP, "power")
+      : this.animateUltraInstinctContact(isP, "power"));
     if (reaction === "dodge" && !animatedDodge) {
       const ghost = this.add.sprite(target.x, target.y, target.texture.key, target.frame.name)
         .setOrigin(target.originX, target.originY).setScale(target.scaleX, target.scaleY)
@@ -5409,7 +5605,7 @@ export default class BattleScene extends Phaser.Scene {
       "staff-break": "PODER REBATIDO", "blade-break": "PODER CORTADO",
       dodge: "ESQUIVA", absorb: "KI ABSORVIDO", shield: "ESCUDO",
     };
-    this.battleUI?.showLog(label[reaction] ?? "");
+    this.battleUI?.showLog(senseGuard ? "SENTIDO ARANHA!" : (label[reaction] ?? ""));
     this.soundManager?.playBlock();
   }
 
@@ -5424,6 +5620,20 @@ export default class BattleScene extends Phaser.Scene {
       !this.isBattleOver && !this.isDioActionLocked(isP) && !this.isDioTimeFrozen(isP) &&
       (isP ? this.playerHp : this.enemyHp) > 0 &&
       (isP ? this.playerTransformLevel : this.enemyTransformLevel) === 2 &&
+      !(isP ? this.p1ActionActive || this.isP1Jumping : this.p2ActionActive || this.isP2Jumping) &&
+      this.time.now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil), contact);
+  }
+
+  private animateSpiderSenseContact(isP: boolean, contact: UltraInstinctContact) {
+    const target = isP ? this.player : this.enemy;
+    const rival = isP ? this.enemy : this.player;
+    const direction = rival.x >= target.x ? 1 : -1;
+    const data = isP ? this.playerData : this.enemyData;
+    const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
+    if (!isLocalSpiderSenseGuard(data.key, isOnlineMode(this.gameState.gameMode))) return false;
+    return playSpiderSenseDodge(this, target, direction, level > 0, () =>
+      !this.isBattleOver && !this.isDioActionLocked(isP) && !this.isDioTimeFrozen(isP) &&
+      (isP ? this.playerHp : this.enemyHp) > 0 &&
       !(isP ? this.p1ActionActive || this.isP1Jumping : this.p2ActionActive || this.isP2Jumping) &&
       this.time.now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil), contact);
   }
@@ -5473,6 +5683,9 @@ export default class BattleScene extends Phaser.Scene {
       now >= (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
     const uiGuard = isLocalUltraInstinctGuard((isP ? this.playerData : this.enemyData).key,
       isP ? this.playerTransformLevel : this.enemyTransformLevel, isOnlineMode(this.gameState.gameMode));
+    const senseGuard = isLocalSpiderSenseGuard((isP ? this.playerData : this.enemyData).key,
+      isOnlineMode(this.gameState.gameMode));
+    const dodgeGuard = uiGuard || senseGuard;
     const signature = guarding && !isOnlineMode(this.gameState.gameMode)
       ? guardReaction({ style: this.getSignatureGuardStyle(isP),
           distance: Math.abs(guardTarget.x - guardRival.x), ranged,
@@ -5481,7 +5694,7 @@ export default class BattleScene extends Phaser.Scene {
           sinceUse: now - this.signatureGuardUse[signatureIndex],
           alreadyUsed: this.signatureGuardPress[signatureIndex] === guardStart })
       : "standard";
-    if (signature === "staff-break" || signature === "blade-break" || (signature === "dodge" && !uiGuard)) {
+    if (signature === "staff-break" || signature === "blade-break" || (signature === "dodge" && !dodgeGuard)) {
       this.signatureGuardUse[signatureIndex] = now;
       this.signatureGuardPress[signatureIndex] = guardStart;
       this.playSignatureGuardImpact(isP, signature);
@@ -5593,7 +5806,7 @@ export default class BattleScene extends Phaser.Scene {
       const rangedSignature = ranged && !isOnlineMode(this.gameState.gameMode) &&
         ["staff", "cross", "blade", "dodge", "absorb"].includes(this.getSignatureGuardStyle(isP));
       const guardAge = now - defendStartTime;
-      const isParry = uiGuard
+      const isParry = dodgeGuard
         ? ultraInstinctParry({ ranged, signatureDodge: signature === "dodge", age: guardAge,
             window: parryWindow, used: this.signatureGuardPress[signatureIndex] === defendStartTime })
         : !rangedSignature && guardAge < parryWindow;
@@ -5612,17 +5825,22 @@ export default class BattleScene extends Phaser.Scene {
           this.signatureGuardPress[signatureIndex] = defendStartTime;
           if (ranged) this.signatureGuardUse[signatureIndex] = now;
           this.animateUltraInstinctContact(isP, contact);
+        } else if (senseGuard) {
+          this.signatureGuardPress[signatureIndex] = defendStartTime;
+          if (ranged) this.signatureGuardUse[signatureIndex] = now;
+          this.animateSpiderSenseContact(isP, contact);
+          this.battleUI?.showLog("SENTIDO ARANHA!");
         }
         // The HUD is the only parry callout. Keep actual chip damage visible.
         if (dmg > 0) this.createFloatingDamage(target.x, target.y + 20, dmg, false, false);
 
-        this.createImpactEffect(target.x, target.y + 40, 0xffd700, "super");
+        if (!senseGuard) this.createImpactEffect(target.x, target.y + 40, 0xffd700, "super");
 
         if (this.soundManager) this.soundManager.playParry();
         triggerVibration("heavy");
 
-        // Quick color flash on the parrying character's sprite (White -> Electric Cyan -> Radiant Gold -> Normal)
-        if (target && target.active) {
+        // Quick color flash on the parrying character's sprite (skip for Spider-Sense so the dodge cel & tingle stay readable)
+        if (!senseGuard && target && target.active) {
           target.setTintFill(0xffffff); // Instant bright white flash
           this.time.delayedCall(45, () => {
             if (target && target.active) {
@@ -5765,9 +5983,10 @@ export default class BattleScene extends Phaser.Scene {
           this.modifyKi(isP, split.ki);
           this.playSignatureGuardImpact(isP, signature);
         } else {
-          dmg = uiGuard ? ultraInstinctGuardDamage(baseDmg, false)
+          dmg = dodgeGuard ? ultraInstinctGuardDamage(baseDmg, false)
             : Math.floor(baseDmg * (signature === "shield" ? 0.15 : 0.3));
           if (uiGuard) this.animateUltraInstinctContact(isP, contact);
+          else if (senseGuard) this.animateSpiderSenseContact(isP, contact);
           if (signature === "shield") this.playSignatureGuardImpact(isP, signature);
         }
       }
@@ -5776,7 +5995,7 @@ export default class BattleScene extends Phaser.Scene {
       const isGuardStrained = currentGuard >= 60;
 
       // Special reactions already drew their impact: avoid doubling the sparks.
-      if (signature !== "absorb" && signature !== "shield") {
+      if (signature !== "absorb" && signature !== "shield" && !senseGuard) {
         const goku = (isP ? this.playerData : this.enemyData).key === "goku" &&
           !isOnlineMode(this.gameState.gameMode);
         const close = Math.abs(target.x - attacker.x) <= CLOSE_GUARD_RANGE;
@@ -5790,7 +6009,7 @@ export default class BattleScene extends Phaser.Scene {
           "block",
         );
       }
-      if (this.soundManager && signature !== "absorb" && signature !== "shield") {
+      if (this.soundManager && signature !== "absorb" && signature !== "shield" && !senseGuard) {
         if (isGuardStrained) {
           this.soundManager.playMetalSparks();
         } else {
@@ -5798,12 +6017,16 @@ export default class BattleScene extends Phaser.Scene {
         }
       }
       
-      // Floating text for block
-      this.createFloatingDamage(target.x, target.y + 20, 0, false, true); // We'll hijack this to show "BLOCKED"
+      // Floating text for block (Spider-Sense dodge skips "BLOCKED" and generic shield flash)
+      if (!senseGuard) {
+        this.createFloatingDamage(target.x, target.y + 20, 0, false, true); // We'll hijack this to show "BLOCKED"
+      } else {
+        this.battleUI?.showLog("SENTIDO ARANHA!");
+      }
       
       // Shield Hit Flash
       const shield = isP ? this.p1Shield : this.p2Shield;
-      if (shield) {
+      if (shield && !senseGuard) {
         if (isGuardStrained) {
           (shield as Phaser.GameObjects.Arc).setStrokeStyle(5, 0xff3300, 1);
         }
@@ -5925,7 +6148,7 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman") && victimHp > 0) {
+          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
@@ -6242,6 +6465,9 @@ export default class BattleScene extends Phaser.Scene {
     this.p2Aura = null!;
     this.p1Shield = null!;
     this.p2Shield = null!;
+    this.shockGauntletInk[0]?.destroy();
+    this.shockGauntletInk[1]?.destroy();
+    this.shockGauntletInk = [undefined, undefined];
     this.p1ChargeIndicator = null!;
     this.p2ChargeIndicator = null!;
     this.trnBtnGroup = undefined;

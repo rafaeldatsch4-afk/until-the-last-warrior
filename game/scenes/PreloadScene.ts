@@ -26,6 +26,9 @@ import { KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX } from "../utils/KashimoTechni
 import spidermanWebVfxUrl from "../assets/powers/spiderman-web-vfx.png?url";
 import spidermanIronVfxUrl from "../assets/powers/spiderman-iron-vfx.png?url";
 import { SPIDERMAN_WEB_VFX, SPIDERMAN_IRON_VFX } from "../utils/SpidermanTechniques";
+import batmanGadgetVfxUrl from "../assets/powers/batman-gadget-vfx.png?url";
+import batmanKnightVfxUrl from "../assets/powers/batman-knight-vfx.png?url";
+import { BATMAN_GADGET_VFX, BATMAN_KNIGHT_VFX } from "../utils/BatmanTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -114,6 +117,8 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet(KASHIMO_AMBER_VFX, kashimoAmberVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(SPIDERMAN_WEB_VFX, spidermanWebVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(SPIDERMAN_IRON_VFX, spidermanIronVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(BATMAN_GADGET_VFX, batmanGadgetVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(BATMAN_KNIGHT_VFX, batmanKnightVfxUrl, { frameWidth: 192, frameHeight: 128 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);

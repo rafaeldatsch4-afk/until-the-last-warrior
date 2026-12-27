@@ -17,5 +17,9 @@
 - Specials: `WEB PULL PUNCH` / `IRON WEB GRAPPLE` (50 KI), `MAXIMUM SPIDER` / `MAXIMUM IRON` (100 KI).
 - Grounded Iron Spider transformation (`spiderman_transform_full`).
 
-## Note on Batman
-Batman's native redesign will be completed in a follow-up PR once the temporary image-generation quota resets. Existing Batman assets and tests remain untouched in this PR.
+## V7.32 Polish — `thwip` 🤟 & Sentido Aranha
+- **Wrist-launcher Ki Blast (`thwip-0..4`)**: Dedicated 🤟 hand-pose animation (`spiderman_thwip` / `spiderman_ssj_thwip`) emitting web strands directly from the under-wrist launcher socket (`origin.x - facing * 4`) with a taut stretching trail behind each projectile.
+- **Spider-Sense Dodge Defense (`sense-dodge-0..2`)**: Local Ultra Instinct-style dodge guard (`SpiderSenseGuard.ts` / `SpiderSenseDodge.ts`). Hides the generic shield ring, pulses comic zig-zag Spider-Sense head-tingle waves while guarding, triggers duck-weave / Matrix lean / side-slip evasion frames on contact (`0` dmg on timed dodge, `15%` chip on sustained slip), logs `SENTIDO ARANHA!`, and suppresses the generic `BLOCKED` floating text.
+
+## Batman
+Completed in V7.32 — see `docs/art/batman/README.md`.

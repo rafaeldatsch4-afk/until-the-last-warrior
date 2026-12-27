@@ -731,6 +731,8 @@ def main() -> None:
     b_spc = normalize_character_sheet(RAW / "spiderman_base_specials_transform.jpg", ref_indices=[0, 1, 2, 6])
     # Match Iron Spider crouched head-to-foot height tightly to Classic Spider-Man (ignoring tall pincers)
     i_loc = normalize_character_sheet(RAW / "spiderman_iron_locomotion_idle.jpg", ref_indices=[0, 1, 2, 3], extra_scale=0.95)
+    # 🤟 Wrist Web Shoot + Spider-Sense Dodge sheet (Rows 1-2 Classic, Row 3 Iron Spider)
+    s_ts = normalize_character_sheet(RAW / "spiderman_thwip_sense_sheet.jpg", ref_indices=[0, 1, 2, 3])
 
     # Extract bold, complete 4-pincer golden mechanical back rig from transform-3 (flared wide in open green space)
     pincer_rig = extract_pincer_rig_from_tr3(b_spc[11])
@@ -767,10 +769,24 @@ def main() -> None:
     b_jump = [place_in_frame(b_aux[0]), place_in_frame(b_aux[10], airborne=12), place_in_frame(b_aux[10], airborne=16), place_in_frame(b_aux[10], airborne=10)]
     b_fall = [place_in_frame(b_aux[10], airborne=11), place_in_frame(b_aux[10], airborne=5), place_in_frame(b_aux[10], airborne=2)]
     b_land = [place_in_frame(b_aux[0]), b_idle_src[2], b_idle_src[0]]
-    b_defend = [b_idle_src[0], place_in_frame(b_aux[11]), place_in_frame(b_aux[11], dx=-1), place_in_frame(b_aux[11])]
-    b_parry = [place_in_frame(b_aux[11]), place_in_frame(b_spc[6], dx=2)]
+    # Alert Spider-Sense ready crouch instead of crossed-arm block!
+    b_defend = [b_idle_src[0], place_in_frame(s_ts[3]), place_in_frame(s_ts[3], dx=-1), place_in_frame(s_ts[3])]
+    b_sense_dodge = [
+        place_in_frame(s_ts[4], dx=-2),  # 0: deep duck-weave under punch
+        place_in_frame(s_ts[5], dx=-5),  # 1: matrix backward lean
+        place_in_frame(s_ts[6], dx=-2),  # 2: agile side-slip
+    ]
+    # 🤟 Wrist-launcher thwip Ki Blast sequence
+    b_thwip = [
+        place_in_frame(s_ts[0]),         # 0: wrist-cock windup
+        place_in_frame(s_ts[1], dx=2),   # 1: snapping arm forward forming 🤟
+        place_in_frame(s_ts[2], dx=4),   # 2: full crisp 🤟 wrist-launcher release
+        place_in_frame(s_ts[1], dx=3),   # 3: recoil hold
+        b_idle_src[0],                   # 4: return ready
+    ]
+    b_parry = [place_in_frame(s_ts[7]), place_in_frame(b_spc[6], dx=2)]
     b_charge = [b_idle_src[0], place_in_frame(b_cmb[8]), place_in_frame(b_cmb[8], dy=-1), place_in_frame(b_cmb[8]), place_in_frame(b_cmb[8], dy=-1), place_in_frame(b_cmb[8])]
-    b_ki = [b_idle_src[0], place_in_frame(b_spc[0]), place_in_frame(b_spc[1], dx=2), place_in_frame(b_spc[1], dx=4), place_in_frame(b_spc[0], dx=1), b_idle_src[0]]
+    b_ki = [b_idle_src[0], b_thwip[0], b_thwip[1], b_thwip[2], b_thwip[3], b_idle_src[0]]
     b_hit = [place_in_frame(b_cmb[11], dx=-4), place_in_frame(b_cmb[11], dx=-2), b_idle_src[2]]
     b_knock = [place_in_frame(b_cmb[11], dx=-4), place_in_frame(b_spc[7], dx=-2), place_in_frame(b_spc[7])]
     b_getup = [place_in_frame(b_spc[7]), place_in_frame(b_aux[0]), b_idle_src[0]]
@@ -781,7 +797,7 @@ def main() -> None:
     b_c3 = [place_in_frame(b_cmb[8]), place_in_frame(b_cmb[9], dx=3, airborne=3), place_in_frame(b_cmb[10], dx=5, airborne=8), place_in_frame(b_cmb[7], dx=3), b_idle_src[0]]
 
     # Specials & grounded transform
-    b_webpull = [place_in_frame(b_spc[0]), place_in_frame(b_spc[1], dx=3), place_in_frame(b_spc[2], dx=-2), place_in_frame(b_cmb[9], dx=4), place_in_frame(b_spc[3], dx=2)]
+    b_webpull = [place_in_frame(s_ts[0]), place_in_frame(s_ts[2], dx=3), place_in_frame(b_spc[2], dx=-2), place_in_frame(b_cmb[9], dx=4), place_in_frame(b_spc[3], dx=2)]
     b_maxspider = [place_in_frame(b_spc[4]), place_in_frame(b_spc[5], dx=5, airborne=8), place_in_frame(b_cmb[10], dx=5, airborne=10), place_in_frame(b_cmb[6], dx=4, airborne=4), place_in_frame(b_spc[5], dx=6, airborne=7), place_in_frame(b_spc[3])]
     b_transform = [
         place_in_frame(b_spc[8]),  # 0: classic charging
@@ -804,6 +820,8 @@ def main() -> None:
     put_seq(base_grouped, "fall", b_fall)
     put_seq(base_grouped, "land", b_land)
     put_seq(base_grouped, "defend", b_defend)
+    put_seq(base_grouped, "sense-dodge", b_sense_dodge)
+    put_seq(base_grouped, "thwip", b_thwip)
     put_seq(base_grouped, "parry", b_parry)
     put_seq(base_grouped, "charge", b_charge)
     put_seq(base_grouped, "ki", b_ki)
@@ -812,10 +830,10 @@ def main() -> None:
     put_seq(base_grouped, "getup", b_getup)
     put_seq(base_grouped, "punch", [b_idle_src[0], *b_c1])
     put_seq(base_grouped, "kick", [b_idle_src[0], *b_c2])
-    put_seq(base_grouped, "special", [b_idle_src[0], place_in_frame(b_spc[0]), place_in_frame(b_spc[0], dx=2), place_in_frame(b_spc[1], dx=4), place_in_frame(b_spc[2], dx=-2), b_idle_src[0]])
+    put_seq(base_grouped, "special", [b_idle_src[0], b_thwip[0], b_thwip[1], b_thwip[2], place_in_frame(b_spc[2], dx=-2), b_idle_src[0]])
     put_seq(base_grouped, "launch", [
-        b_idle_src[0], place_in_frame(b_cmb[0]), place_in_frame(b_spc[0]),
-        place_in_frame(b_spc[1], dx=2), place_in_frame(b_spc[1], dx=3), place_in_frame(b_spc[1], dx=4),
+        b_idle_src[0], place_in_frame(b_cmb[0]), b_thwip[0],
+        b_thwip[1], b_thwip[2], b_thwip[2],
         place_in_frame(b_spc[2], dx=-1), b_idle_src[3], b_idle_src[0],
     ])
     for j, seq in enumerate([b_c1, b_c2, b_c3], 1):
@@ -826,7 +844,7 @@ def main() -> None:
     put_seq(base_grouped, "transform", b_transform)
     base_grouped.update(b_stride_items)
 
-    # --- IRON SPIDER (`spiderman_ssj`) — native idle/walk/transform + armor-recolored pincer combat ---
+    # --- IRON SPIDER (`spiderman_ssj`) — native idle/walk/thwip/dodge/transform + armor-recolored pincer combat ---
     i_idle_src = [place_in_frame(i_loc[0]), place_in_frame(i_loc[1]), place_in_frame(i_loc[2]), place_in_frame(i_loc[3])]
     i_idle10 = [
         i_idle_src[0], i_idle_src[1], i_idle_src[3], i_idle_src[1],
@@ -855,10 +873,24 @@ def main() -> None:
     i_jump = [ip(b_aux[0], rig_angle=-10, rig_dy=6), ip(b_aux[10], airborne=12, rig_angle=-14), ip(b_aux[10], airborne=16, rig_angle=-14), ip(b_aux[10], airborne=10, rig_angle=-10)]
     i_fall = [ip(b_aux[10], airborne=11, rig_angle=-6), ip(b_aux[10], airborne=5, rig_angle=-4), ip(b_aux[10], airborne=2, rig_angle=-2)]
     i_land = [ip(b_aux[0], rig_angle=-8, rig_dy=6), i_idle_src[2], i_idle_src[0]]
-    i_defend = [i_idle_src[0], ip(b_aux[11], rig_angle=8), ip(b_aux[11], dx=-1, rig_angle=10), ip(b_aux[11], rig_angle=8)]
-    i_parry = [ip(b_aux[11], rig_angle=8), ip(b_spc[6], dx=2, rig_angle=-6)]
+    # Alert Iron Spider-Sense ready crouch
+    i_defend = [i_idle_src[0], ip(s_ts[3], rig_angle=6), ip(s_ts[3], dx=-1, rig_angle=8), ip(s_ts[3], rig_angle=6)]
+    i_sense_dodge = [
+        place_in_frame(s_ts[10], dx=-2),  # 0: native armored duck-weave
+        place_in_frame(s_ts[11], dx=-5),  # 1: native armored matrix backward lean
+        ip(s_ts[6], dx=-2, rig_angle=12), # 2: agile side-slip
+    ]
+    # Native Iron Spider 🤟 wrist-launcher thwip Ki Blast
+    i_thwip = [
+        place_in_frame(s_ts[8]),          # 0: native armored wrist-cock
+        place_in_frame(s_ts[9], dx=2),    # 1: native armored 🤟 wrist aim
+        place_in_frame(s_ts[9], dx=4),    # 2: native armored 🤟 release
+        place_in_frame(s_ts[9], dx=2),    # 3: recoil hold
+        i_idle_src[0],                    # 4: return ready
+    ]
+    i_parry = [ip(s_ts[7], rig_angle=8), ip(b_spc[6], dx=2, rig_angle=-6)]
     i_charge = [i_idle_src[0], place_in_frame(b_spc[10]), place_in_frame(b_spc[10], dy=-1), place_in_frame(b_spc[11]), place_in_frame(b_spc[11], dy=-1), place_in_frame(b_spc[10])]
-    i_ki = [i_idle_src[0], ip(b_spc[0], rig_angle=-6), ip(b_spc[1], dx=2, rig_angle=-4), ip(b_spc[1], dx=4, rig_angle=-4), ip(b_spc[0], dx=1, rig_angle=-4), i_idle_src[0]]
+    i_ki = [i_idle_src[0], i_thwip[0], i_thwip[1], i_thwip[2], i_thwip[3], i_idle_src[0]]
     i_hit = [ip(b_cmb[11], dx=-4, rig_angle=18), ip(b_cmb[11], dx=-2, rig_angle=14), i_idle_src[2]]
     i_knock = [ip(b_cmb[11], dx=-4, rig_angle=18), ip(b_spc[7], dx=-2, attach_rig=False), ip(b_spc[7], attach_rig=False)]
     i_getup = [ip(b_spc[7], attach_rig=False), place_in_frame(b_spc[10]), i_idle_src[0]]
@@ -867,7 +899,7 @@ def main() -> None:
     i_c2 = [ip(b_cmb[4], rig_angle=4), ip(b_cmb[5], dx=3, rig_angle=-8), ip(b_cmb[6], dx=5, rig_angle=10), ip(b_cmb[7], dx=3, rig_angle=-10, rig_dy=6), i_idle_src[0]]
     i_c3 = [place_in_frame(b_spc[10]), ip(b_cmb[9], dx=3, airborne=3, rig_angle=-8), ip(b_cmb[10], dx=5, airborne=8, rig_angle=18, attach_rig=False), ip(b_cmb[7], dx=3, rig_angle=-10, rig_dy=6), i_idle_src[0]]
 
-    i_ironweb = [ip(b_spc[0], rig_angle=-6), ip(b_spc[1], dx=3, rig_angle=-10), ip(b_spc[2], dx=-2, rig_angle=14), ip(b_cmb[9], dx=4, rig_angle=-10), place_in_frame(b_spc[11])]
+    i_ironweb = [i_thwip[0], i_thwip[2], ip(b_spc[2], dx=-2, rig_angle=14), ip(b_cmb[9], dx=4, rig_angle=-10), place_in_frame(b_spc[11])]
     i_ironmax = [place_in_frame(b_spc[10]), ip(b_spc[5], dx=5, airborne=8, rig_angle=-18), ip(b_cmb[10], dx=5, airborne=10, attach_rig=False), ip(b_cmb[6], dx=4, airborne=4, rig_angle=12), ip(b_spc[5], dx=6, airborne=7, rig_angle=-18), place_in_frame(b_spc[11])]
 
     iron_grouped: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
@@ -882,6 +914,8 @@ def main() -> None:
     put_seq(iron_grouped, "fall", i_fall)
     put_seq(iron_grouped, "land", i_land)
     put_seq(iron_grouped, "defend", i_defend)
+    put_seq(iron_grouped, "sense-dodge", i_sense_dodge)
+    put_seq(iron_grouped, "thwip", i_thwip)
     put_seq(iron_grouped, "parry", i_parry)
     put_seq(iron_grouped, "charge", i_charge)
     put_seq(iron_grouped, "ki", i_ki)
@@ -890,10 +924,10 @@ def main() -> None:
     put_seq(iron_grouped, "getup", i_getup)
     put_seq(iron_grouped, "punch", [i_idle_src[0], *i_c1])
     put_seq(iron_grouped, "kick", [i_idle_src[0], *i_c2])
-    put_seq(iron_grouped, "special", [i_idle_src[0], ip(b_spc[0], rig_angle=-6), ip(b_spc[0], dx=2, rig_angle=-8), ip(b_spc[1], dx=4, rig_angle=-10), ip(b_spc[2], dx=-2, rig_angle=14), i_idle_src[0]])
+    put_seq(iron_grouped, "special", [i_idle_src[0], i_thwip[0], i_thwip[1], i_thwip[2], ip(b_spc[2], dx=-2, rig_angle=14), i_idle_src[0]])
     put_seq(iron_grouped, "launch", [
-        i_idle_src[0], ip(b_cmb[0]), ip(b_spc[0], rig_angle=-6),
-        ip(b_spc[1], dx=2, rig_angle=-8), ip(b_spc[1], dx=3, rig_angle=-10), ip(b_spc[1], dx=4, rig_angle=-10),
+        i_idle_src[0], ip(b_cmb[0]), i_thwip[0],
+        i_thwip[1], i_thwip[2], i_thwip[2],
         ip(b_spc[2], dx=-1, rig_angle=12), i_idle_src[3], i_idle_src[0],
     ])
     for j, seq in enumerate([i_c1, i_c2, i_c3], 1):
@@ -918,11 +952,12 @@ def main() -> None:
     iron_vfx = pack_vfx_sheet(RAW / "spiderman_iron_vfx.jpg", POWERS_OUT / "spiderman-iron-vfx.png")
 
     print("4/4 Generating review contact sheets & frame map...")
-    make_contact_sheet("Spider-Man Classic (Native 16-bit) — Key Frames & Crossing Walk / Rush (V7.30)", [
+    make_contact_sheet("Spider-Man Classic (Native 16-bit) — Key Frames, 🤟 Thwip & Spider-Sense (V7.32)", [
         ("Idle (10)", [(f"idle-{k}", b_idle10[k][0]) for k in range(10)]),
         ("Walk (8 cross)", [(f"w{k}" + ("*" if k in (2, 6) else ""), b_walk8[k][0]) for k in range(8)]),
         ("StepIn/Rush", [("stepin", b_stepin[0][0]), *[(f"rush-{k}", b_rush[k][0]) for k in range(6)], ("brake", b_brake[0][0])]),
         ("Air / Guard", [("turn", b_turn[0][0]), ("jump", b_jump[1][0]), ("fall", b_fall[0][0]), ("land", b_land[0][0]), ("defend", b_defend[1][0]), ("parry", b_parry[1][0]), ("charge", b_charge[1][0]), ("hit", b_hit[0][0]), ("kd", b_knock[1][0])]),
+        ("Thwip / Sense", [*[(f"tw-{k}", b_thwip[k][0]) for k in range(5)], *[(f"sd-{k}", b_sense_dodge[k][0]) for k in range(3)]]),
         ("Combo 1 (5)", [(f"c1-{k+1}", b_c1[k][0]) for k in range(5)]),
         ("Combo 2 (5)", [(f"c2-{k+1}", b_c2[k][0]) for k in range(5)]),
         ("Combo 3 (5)", [(f"c3-{k+1}", b_c3[k][0]) for k in range(5)]),
@@ -931,11 +966,12 @@ def main() -> None:
         ("Transform", [(f"tr-{k}", b_transform[k][0]) for k in range(6)]),
     ], DOCS / "review_base.png")
 
-    make_contact_sheet("Iron Spider (spiderman_ssj) — Native Idle/Walk + Armored Pincer Combat (V7.30)", [
+    make_contact_sheet("Iron Spider (spiderman_ssj) — Native Idle/Walk/Thwip/Dodge (V7.32)", [
         ("Idle (10)", [(f"idle-{k}", i_idle10[k][0]) for k in range(10)]),
         ("Walk (8 cross)", [(f"w{k}" + ("*" if k in (2, 6) else ""), i_walk8[k][0]) for k in range(8)]),
         ("StepIn/Rush", [("stepin", i_stepin[0][0]), *[(f"rush-{k}", i_rush[k][0]) for k in range(6)], ("brake", i_brake[0][0])]),
         ("Air / Guard", [("turn", i_turn[0][0]), ("jump", i_jump[1][0]), ("fall", i_fall[0][0]), ("land", i_land[0][0]), ("defend", i_defend[1][0]), ("parry", i_parry[1][0]), ("charge", i_charge[1][0]), ("hit", i_hit[0][0]), ("kd", i_knock[1][0])]),
+        ("Thwip / Sense", [*[(f"tw-{k}", i_thwip[k][0]) for k in range(5)], *[(f"sd-{k}", i_sense_dodge[k][0]) for k in range(3)]]),
         ("Combo 1 (5)", [(f"c1-{k+1}", i_c1[k][0]) for k in range(5)]),
         ("Combo 2 (5)", [(f"c2-{k+1}", i_c2[k][0]) for k in range(5)]),
         ("Combo 3 (5)", [(f"c3-{k+1}", i_c3[k][0]) for k in range(5)]),

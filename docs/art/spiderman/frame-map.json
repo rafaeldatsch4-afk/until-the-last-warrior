@@ -11,21 +11,21 @@
       "atlas": "game/assets/fighter-motion/spiderman.png",
       "size": [
         1280,
-        590
+        673
       ],
-      "frameCount": 188,
+      "frameCount": 196,
       "launchTrack": [
         [
-          131,
-          82
+          124,
+          86
         ],
         [
-          134,
+          135,
           76
         ],
         [
-          136,
-          76
+          137,
+          74
         ]
       ],
       "punchSocket": [
@@ -33,8 +33,8 @@
         80
       ],
       "castSocket": [
-        136,
-        76
+        137,
+        74
       ],
       "roster": "game/assets/roster/spiderman-v1.png",
       "rosterFrames": [
@@ -57,21 +57,21 @@
       "atlas": "game/assets/fighter-motion/spiderman_ssj.png",
       "size": [
         1280,
-        593
+        679
       ],
-      "frameCount": 187,
+      "frameCount": 195,
       "launchTrack": [
         [
-          131,
-          82
+          121,
+          78
         ],
         [
-          134,
-          76
+          137,
+          72
         ],
         [
-          136,
-          76
+          139,
+          72
         ]
       ],
       "punchSocket": [
@@ -79,8 +79,8 @@
         80
       ],
       "castSocket": [
-        136,
-        76
+        139,
+        72
       ],
       "roster": "game/assets/roster/spiderman_ssj-v1.png",
       "rosterFrames": [
