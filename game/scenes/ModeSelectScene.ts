@@ -50,12 +50,12 @@ export default class ModeSelectScene extends Phaser.Scene {
     bg.fillRect(0, 0, width, height);
 
     // 2. Arena/World Backdrop
-    const selectedArena = this.gameState?.selectedArena || "arena";
-    const bgArena = this.add
-      .image(width / 2, height / 2, selectedArena)
+    const selectedArena = this.gameState.selectedArena;
+    const backdrop = selectedArena && this.textures.exists(selectedArena) ? selectedArena : "arena";
+    this.add
+      .image(width / 2, height / 2, backdrop)
       .setDisplaySize(width * 1.1, height * 1.1)
-      .setAlpha(0.25)
-      .setBlendMode(Phaser.BlendModes.SCREEN);
+      .setAlpha(0.6);
 
     // Vignette
     if (this.cameras.main.postFX) {
