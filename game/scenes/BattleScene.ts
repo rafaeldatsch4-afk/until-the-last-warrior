@@ -2618,7 +2618,7 @@ export default class BattleScene extends Phaser.Scene {
     attacker.play({ key, startFrame });
   }
 
-  playPlantedMelee(isPlayer: boolean, level: number, combo: number) {
+  playPlantedMelee(isPlayer: boolean, level: number, combo: number, onHit?: (ki: number) => void) {
     const attacker = isPlayer ? this.player : this.enemy;
     const target = isPlayer ? this.enemy : this.player;
     const data = isPlayer ? this.playerData : this.enemyData;
@@ -2674,8 +2674,9 @@ export default class BattleScene extends Phaser.Scene {
       if (isOnlineMode(this.gameState.gameMode) && isPlayer !== (this.localPlayerIndex === 1)) return;
       if (stats.implement === "blade") this.soundManager?.playSwordSlash(slot === 2);
       this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)),
-        false, false, undefined, key === form ? stats.style : fallbackAction);
-      if (stats.ki) this.modifyKi(isPlayer, stats.ki);
+        false, false, undefined, key === form ? stats.style : fallbackAction,
+        onHit && (() => onHit(stats.ki)));
+      if (!onHit && stats.ki) this.modifyKi(isPlayer, stats.ki);
     };
     const onComplete = (animation: Phaser.Animations.Animation) => {
       if (animation !== clip) return;
@@ -5312,11 +5313,12 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   // True means the incoming cast was negated. Callers can skip their normal impact.
-  takeRangedDamage(isP: boolean, baseDmg: number): boolean {
-    return this.takeDamage(isP, baseDmg, false, true) === true;
+  takeRangedDamage(isP: boolean, baseDmg: number, onHit?: () => void): boolean {
+    return this.takeDamage(isP, baseDmg, false, true, undefined, "power", onHit) === true;
   }
 
-  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller", contact: UltraInstinctContact = ranged ? "power" : "punch") {
+  takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller",
+    contact: UltraInstinctContact = ranged ? "power" : "punch", onHit?: () => void) {
     if (this.isBattleOver || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
     // This reaction belongs to transformed DIO's super, never to standard hits.
     if (reaction && ((isP ? this.enemyData : this.playerData).key !== "dio" ||
@@ -5772,6 +5774,7 @@ export default class BattleScene extends Phaser.Scene {
     this.createFloatingDamage(target.x, target.y + 60, dmg, isCritical, def);
 
     this.applyBattleHpDamage(isP, dmg);
+    if (dmg > 0) onHit?.();
 
     if (victimFrozen || signature === "absorb" || signature === "shield" || (uiGuard && def)) return;
     if (reaction === "dio-roller" && !def && (isP ? this.playerHp : this.enemyHp) > 0) {

@@ -3,7 +3,7 @@ import { Fighter } from "./base/Fighter";
 import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
-import { comboSlot, inPlantedReach, strikeProperties } from "../sprites/PlantedCombat";
+import { comboSlot } from "../sprites/PlantedCombat";
 import {
   KASHIMO_AMBER_VFX,
   KASHIMO_LIGHTNING_VFX,
@@ -19,14 +19,27 @@ import {
   kashimoStrikeHits,
 } from "../utils/KashimoTechniques";
 
+interface KashimoState {
+  kiToken: number;
+  charges: number;
+  aura?: Phaser.GameObjects.Image;
+}
+
 export class KashimoFighter extends Fighter {
   readonly key = "kashimo";
   readonly specialName = kashimoMoveNames(0).special;
   readonly superName = kashimoMoveNames(0).superMove;
   readonly specialColor = 0x38bdf8;
-  private kiToken: [number, number] = [0, 0];
-  private chargeStacks: [number, number] = [0, 0];
-  private chargeAura: [Phaser.GameObjects.Image | undefined, Phaser.GameObjects.Image | undefined] = [undefined, undefined];
+  private readonly fighters = new WeakMap<Phaser.GameObjects.Sprite, KashimoState>();
+
+  private stateFor(attacker: Phaser.GameObjects.Sprite): KashimoState {
+    let state = this.fighters.get(attacker);
+    if (!state) {
+      state = { kiToken: 0, charges: 0 };
+      this.fighters.set(attacker, state);
+    }
+    return state;
+  }
 
   performTransform() {}
 
@@ -50,11 +63,10 @@ export class KashimoFighter extends Fighter {
     );
   }
 
-  private markPositiveCharge(scene: BattleScene, playerIdx: number, defender: Phaser.GameObjects.Sprite) {
-    const next = advanceKashimoCharge(this.chargeStacks[playerIdx], 1);
-    this.chargeStacks[playerIdx] = next;
-    if (next >= KASHIMO_LIMITS.maxCharges && this.hasVfx(scene, KASHIMO_LIGHTNING_VFX)) {
-      if (this.chargeAura[playerIdx]?.active) this.chargeAura[playerIdx]?.destroy();
+  private markPositiveCharge(scene: BattleScene, state: KashimoState, defender: Phaser.GameObjects.Sprite) {
+    state.charges = advanceKashimoCharge(state.charges);
+    if (state.charges >= KASHIMO_LIMITS.maxCharges && this.hasVfx(scene, KASHIMO_LIGHTNING_VFX)) {
+      if (state.aura?.active) state.aura.destroy();
       const pos = this.torsoCenter(defender);
       const orb = scene.add
         .image(pos.x, pos.y - 12, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES.lightning.chargeOrb2)
@@ -62,7 +74,7 @@ export class KashimoFighter extends Fighter {
         .setDepth(defender.depth + 2)
         .setScale(0.45)
         .setAlpha(0.88);
-      this.chargeAura[playerIdx] = orb;
+      state.aura = orb;
       scene.tweens.add({
         targets: orb,
         scale: 0.72,
@@ -71,7 +83,7 @@ export class KashimoFighter extends Fighter {
         ease: "Cubic.Out",
         onComplete: () => {
           orb.destroy();
-          if (this.chargeAura[playerIdx] === orb) this.chargeAura[playerIdx] = undefined;
+          if (state.aura === orb) state.aura = undefined;
         },
       });
     }
@@ -81,14 +93,11 @@ export class KashimoFighter extends Fighter {
   private attachComboVfx(
     scene: BattleScene,
     attacker: Phaser.GameObjects.Sprite,
-    defender: Phaser.GameObjects.Sprite,
-    isPlayer: boolean,
     transformLevel: number,
     slot: 0 | 1 | 2,
   ) {
     const vfx = kashimoComboVfxFrame(transformLevel, slot);
     const hasTex = this.hasVfx(scene, vfx.texture);
-    const playerIdx = isPlayer ? 0 : 1;
     const events = Phaser.Animations.Events;
     let slash: Phaser.GameObjects.Image | undefined;
     let phase = 0;
@@ -144,12 +153,6 @@ export class KashimoFighter extends Fighter {
       } else if ((/^combo-[1-3]-3$/.test(name) || /^(punch|kick)-3$/.test(name)) && phase < 2) {
         phase = 2;
         ensureSlash(92, -6, 1.18, 0.96);
-        const facing: -1 | 1 = attacker.flipX ? -1 : 1;
-        const formKey = transformLevel > 0 ? "kashimo_ssj" : "kashimo";
-        const stats = strikeProperties(formKey, slot, attacker.scaleX);
-        if (inPlantedReach(defender.x - attacker.x, defender.y - attacker.y, facing, stats.reach)) {
-          this.markPositiveCharge(scene, playerIdx, defender);
-        }
       } else if ((/^combo-[1-3]-4$/.test(name) || /^(punch|kick)-4$/.test(name)) && phase < 3) {
         phase = 3;
         if (slash?.active) {
@@ -178,10 +181,14 @@ export class KashimoFighter extends Fighter {
     const scene = params.scene as BattleScene;
     const { attacker, defender, isPlayer, attackType, transformLevel } = params;
     const slot = comboSlot(params.comboCount);
+    const state = this.stateFor(attacker);
 
     if (attackType === "melee") {
-      scene.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
-      this.attachComboVfx(scene, attacker, defender, isPlayer, transformLevel, slot);
+      scene.playPlantedMelee(isPlayer, transformLevel, params.comboCount, (ki) => {
+        scene.modifyKi(isPlayer, ki);
+        this.markPositiveCharge(scene, state, defender);
+      });
+      this.attachComboVfx(scene, attacker, transformLevel, slot);
       return null as any;
     }
 
@@ -191,9 +198,8 @@ export class KashimoFighter extends Fighter {
     const facing: -1 | 1 = defender.x < attacker.x ? -1 : 1;
     attacker.setFlipX(facing < 0);
 
-    const playerIdx = isPlayer ? 0 : 1;
-    const token = ++this.kiToken[playerIdx];
-    const isCurrent = () => this.kiToken[playerIdx] === token;
+    const token = ++state.kiToken;
+    const isCurrent = () => state.kiToken === token;
     const acting = () => (isPlayer ? scene.p1ActionActive : scene.p2ActionActive);
 
     const cutAnim = scene.getAnimKey(this.key, transformLevel, spec.animAction);
@@ -261,27 +267,19 @@ export class KashimoFighter extends Fighter {
       }
 
       let hit = false;
-      const cleanup = () => {
-        scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
-        if (projectile.active) {
-          scene.tweens.killTweensOf(projectile);
-          projectile.destroy();
-        }
-      };
-      scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
-
       scene.tweens.add({
         targets: projectile,
         x: endX,
         y: endY,
         duration: wave.durationMs,
         ease: "Linear",
-        onUpdate: () => {
+        onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
           if (kashimoProjectileHits(projectile.x, projectile.y, dc.x, dc.y)) {
             hit = true;
-            scene.tweens.killTweensOf(projectile);
+            // stop() defers tween removal until Phaser has updated both coordinates.
+            tween.stop();
             if (this.hasVfx(scene, spec.texture)) {
               const burst = scene.add
                 .image(dc.x, dc.y, spec.texture, spec.hitFrame)
@@ -299,15 +297,17 @@ export class KashimoFighter extends Fighter {
               });
             }
             if (authoritative) {
-              scene.takeRangedDamage(!isPlayer, dmg);
-              scene.modifyKi(isPlayer, wave.kiGain);
-              this.markPositiveCharge(scene, playerIdx, defender);
+              scene.takeRangedDamage(!isPlayer, dmg, () => {
+                scene.modifyKi(isPlayer, wave.kiGain);
+                this.markPositiveCharge(scene, state, defender);
+              });
             }
-            cleanup();
           }
         },
+        onStop: () => projectile.destroy(),
         onComplete: () => {
-          cleanup();
+          if (hit) return;
+          projectile.destroy();
           if (isLastWave && isCurrent() && acting() && this.isAlive(scene, attacker)) {
             const idle = scene.getAnimKey(this.key, transformLevel, "idle");
             if (scene.anims.exists(idle)) attacker.play(idle, true);
@@ -332,7 +332,6 @@ export class KashimoFighter extends Fighter {
   performSpecial(params: AttackParams): AttackResult {
     const scene = params.scene as BattleScene;
     const { attacker, defender, isPlayer, transformLevel } = params;
-    const playerIdx = isPlayer ? 0 : 1;
     const facing: -1 | 1 = defender.x < attacker.x ? -1 : 1;
     attacker.setFlipX(facing < 0);
 
@@ -358,8 +357,9 @@ export class KashimoFighter extends Fighter {
       // BASE 50 KI: DESCARGA DE RAIO (consumes accumulated + charges for sure-hit lightning burst!)
       const anim = "kashimo_discharge";
       if (scene.anims.exists(anim)) attacker.play({ key: anim, repeat: 0 });
-      const consumed = consumeKashimoChargeBonus(this.chargeStacks[playerIdx], KASHIMO_LIMITS.dischargeBaseDamage);
-      this.chargeStacks[playerIdx] = consumed.remainingCharges;
+      const state = this.stateFor(attacker);
+      const consumed = consumeKashimoChargeBonus(state.charges, KASHIMO_LIMITS.dischargeBaseDamage);
+      state.charges = consumed.remainingCharges;
       const dmg = Math.floor(consumed.totalDamage * scene.getDamageMultiplier(0));
 
       const advanceX = kashimoBoundedAdvance(attacker.x, defender.x, facing, 110, 80);
@@ -473,7 +473,6 @@ export class KashimoFighter extends Fighter {
   performSuper(params: AttackParams): AttackResult {
     const scene = params.scene as BattleScene;
     const { attacker, defender, isPlayer, transformLevel } = params;
-    const playerIdx = isPlayer ? 0 : 1;
     const facing: -1 | 1 = defender.x < attacker.x ? -1 : 1;
     attacker.setFlipX(facing < 0);
 
@@ -499,8 +498,9 @@ export class KashimoFighter extends Fighter {
       // BASE 100 KI: TROVÃO DO BASTÃO NYOI (planted staff -> horizontal return stroke -> vertical thunder pillar!)
       const anim = "kashimo_nyoistorm";
       if (scene.anims.exists(anim)) attacker.play({ key: anim, repeat: 0 });
-      const consumed = consumeKashimoChargeBonus(this.chargeStacks[playerIdx], KASHIMO_LIMITS.nyoiStormHitDamage, 4);
-      this.chargeStacks[playerIdx] = consumed.remainingCharges;
+      const state = this.stateFor(attacker);
+      const consumed = consumeKashimoChargeBonus(state.charges, KASHIMO_LIMITS.nyoiStormHitDamage, 4);
+      state.charges = consumed.remainingCharges;
       const hitDmg = Math.floor(consumed.totalDamage * scene.getDamageMultiplier(0));
 
       const strikeX = Phaser.Math.Clamp(defender.x, KASHIMO_LIMITS.arenaMinX + 40, KASHIMO_LIMITS.arenaMaxX - 40);

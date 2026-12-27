@@ -26,8 +26,35 @@ const atlases = { ...originalAtlases, ...Object.fromEntries(Object.entries(gener
 type MotionAtlas = { motions: MotionSocketMap; walk?: FootContact[]; smoothWalk?: boolean; contactGait?: AlternatingGait };
 const atlasRoot = '../assets/fighter-motion/';
 const MAX_CACHED_MOTION_FORMS = 12;
+const MOTION_LOAD_TIMEOUT_MS = 10_000;
 const recentMotionForms: string[] = [];
-const inFlightMotionKeys = new Set<string>();
+const pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
+
+// The selection scene can shut down during a download. Both scenes can await
+// the same image, but only a live scene may register it with Phaser.
+function loadMotionImage(url: string): Promise<HTMLImageElement | null> {
+  const pending = pendingImages.get(url);
+  if (pending) return pending;
+
+  const request = new Promise<HTMLImageElement | null>((resolve) => {
+    const image = new Image();
+    const timeout = window.setTimeout(() => {
+      image.removeAttribute('src');
+      resolve(null);
+    }, MOTION_LOAD_TIMEOUT_MS);
+    image.onload = () => {
+      window.clearTimeout(timeout);
+      resolve(image);
+    };
+    image.onerror = () => {
+      window.clearTimeout(timeout);
+      resolve(null);
+    };
+    image.src = url;
+  }).finally(() => pendingImages.delete(url));
+  pendingImages.set(url, request);
+  return request;
+}
 
 export function hasFighterMotionAtlas(fighter: string): boolean {
   return Boolean(atlases[atlasRoot + fighter + '.json']);
@@ -124,10 +151,6 @@ export function loadActiveFighterMotionAtlases(
         continue;
       }
       const mk = motionTextureKey(candidate);
-      if (inFlightMotionKeys.has(mk)) {
-        recentMotionForms.push(candidate);
-        continue;
-      }
       if (scene.textures.exists(mk)) {
         scene.textures.remove(mk);
         evictedBases.add(formToBaseKey(candidate));
@@ -140,20 +163,6 @@ export function loadActiveFighterMotionAtlases(
     }
   }
 
-  const newlyQueuedKeys: string[] = [];
-  let waitingForInFlight = false;
-  for (const form of activeForms) {
-    const mk = motionTextureKey(form);
-    if (scene.textures.exists(mk)) continue;
-    if (inFlightMotionKeys.has(mk)) {
-      waitingForInFlight = true;
-      continue;
-    }
-    inFlightMotionKeys.add(mk);
-    newlyQueuedKeys.push(mk);
-    scene.load.atlas(mk, images[atlasRoot + form + '.png'], atlases[atlasRoot + form + '.json']);
-  }
-
   const finalize = () => {
     registerFighterMotionSocketsFor(scene, activeForms);
     for (const bk of expandedBaseKeys) {
@@ -164,38 +173,24 @@ export function loadActiveFighterMotionAtlases(
     }
   };
 
-  if (newlyQueuedKeys.length === 0 && !waitingForInFlight) {
+  const missing = activeForms.filter(form => !scene.textures.exists(motionTextureKey(form)));
+  if (!missing.length) {
     finalize();
     return;
   }
 
-  const cleanupInFlight = () => {
-    for (const mk of newlyQueuedKeys) {
-      inFlightMotionKeys.delete(mk);
-    }
-  };
-  const onFileError = (file: Phaser.Loader.File) => {
-    if (file && inFlightMotionKeys.has(file.key)) {
-      inFlightMotionKeys.delete(file.key);
-    }
-  };
-  const onShutdown = () => {
-    scene.load.off(Phaser.Loader.Events.COMPLETE, onComplete);
-    scene.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, onFileError);
-  };
-  const onComplete = () => {
-    cleanupInFlight();
-    scene.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, onFileError);
+  let stopped = false;
+  const onShutdown = () => { stopped = true; };
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
+  const downloads = missing.map(async form => {
+    const key = motionTextureKey(form);
+    const image = await loadMotionImage(images[atlasRoot + form + '.png']);
+    if (stopped || !image || scene.textures.exists(key)) return;
+    scene.textures.addAtlas(key, image, atlases[atlasRoot + form + '.json']);
+  });
+  void Promise.all(downloads).then(() => {
+    if (stopped) return;
     scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
     finalize();
-  };
-  if (newlyQueuedKeys.length > 0) {
-    scene.load.once(Phaser.Loader.Events.COMPLETE, cleanupInFlight);
-  }
-  scene.load.once(Phaser.Loader.Events.COMPLETE, onComplete);
-  scene.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, onFileError);
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
-  if (newlyQueuedKeys.length > 0 && !scene.load.isLoading()) {
-    scene.load.start();
-  }
+  });
 }
