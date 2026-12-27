@@ -34,7 +34,7 @@ test("normal local saves preserve Workshop data and the inactive selection", () 
 });
 
 test("login projection and subsequent cloud save preserve archived records on the account", async () => {
-  const code = await build({ entryPoints: ["game/systems/CloudSave.ts"], bundle: true, format: "esm", write: false,
+  const code = await build({ stdin: { contents: "export * from './game/systems/CloudSave.ts'; export {accountSession} from './game/systems/AccountSession.ts';", resolveDir: process.cwd(), loader: "ts" }, bundle: true, format: "esm", write: false,
     plugins: [{ name: "mock-account-store", setup(b) {
       b.onResolve({ filter: /^(firebase\/firestore|.*\/firebase\/init)$/ },
         args => ({ path: args.path === "firebase/firestore" ? "api" : "init", namespace: "fixture" }));
@@ -64,7 +64,16 @@ test("login projection and subsequent cloud save preserve archived records on th
     assert.equal(state.p1CharacterId, 0);
     assert.deepEqual(state.characters, roster);
     assert.equal((state as unknown as GameState).storyState?.customCharacter, undefined);
-    await cloud.saveToCloud("fixture", state);
+    cloud.accountSession.start("fixture");
+    assert.equal(await cloud.saveToCloud("fixture", state), false);
+    assert.equal(context.cloudFixture.writes.length, 0);
+    cloud.accountSession.finish("fixture", true);
+    assert.equal(await cloud.saveToCloud("different-account", state), false);
+    assert.equal(context.cloudFixture.writes.length, 0);
+    cloud.accountSession.beginTransition();
+    assert.equal(await cloud.saveToCloud("fixture", state), false);
+    cloud.accountSession.cancelTransition();
+    assert.equal(await cloud.saveToCloud("fixture", state), true);
     const [path,payload,opts] = context.cloudFixture.writes[0];
     assert.equal(path, "users/fixture/save/progress");
     assert.deepEqual(payload.characters, [...roster, archived]);

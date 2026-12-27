@@ -1,3 +1,4 @@
+import { accountSession } from "./AccountSession";
 import { db, auth } from "../../firebase/init";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { AchievementSystem } from "./Achievements";
@@ -236,16 +237,17 @@ export class DailyChallenges {
   }
 
   static async syncOfflineQueue() {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || !accountSession.canSync(auth.currentUser?.uid)) return;
     const queue = this.getOfflineQueue();
     if (queue.length === 0) return;
 
-    this.saveOfflineQueue([]);
+    const activeUid = auth.currentUser?.uid;
+    this.saveOfflineQueue(queue.filter((update: any) => update.uid !== activeUid));
 
-    for (const update of queue) {
-      if (auth.currentUser?.uid === update.uid) {
+    for (const update of queue.filter((entry: any) => entry.uid === activeUid)) {
+      if (auth.currentUser?.uid === update.uid && accountSession.canSync(update.uid)) {
         await this.addProgress(update.id, update.amount, true);
-      }
+      } else this.queueUpdate(update.uid, update.dateStr, update.id, update.amount);
     }
   }
 
@@ -264,6 +266,8 @@ export class DailyChallenges {
       } catch {}
       return this.getDefaultProgress(dateStr);
     }
+
+    if (!accountSession.canSync(uid)) return this.getDefaultProgress(dateStr);
 
     // Trigger a sync if possible before fetching
     if (navigator.onLine) this.syncOfflineQueue();
@@ -328,6 +332,10 @@ export class DailyChallenges {
       return;
     }
 
+    if (!accountSession.canSync(uid)) {
+      if (accountSession.matches(uid)) this.queueUpdate(uid, dateStr, id, amount);
+      return;
+    }
     if (!navigator.onLine && !isSyncing) {
       this.queueUpdate(uid, dateStr, id, amount);
       return;
@@ -397,10 +405,11 @@ export class DailyChallenges {
       return false;
     }
 
+    if (!accountSession.canSync(uid)) return false;
     try {
       const docRef = doc(db, "users", uid, "dailyChallenges", dateStr);
       const snap = await getDoc(docRef);
-      if (!snap.exists()) return false;
+      if (!snap.exists() || !accountSession.canSync(uid)) return false;
 
       let currentData = snap.data() as Record<string, ChallengeProgress>;
 
@@ -451,6 +460,7 @@ export class DailyChallenges {
 
     const uid = auth.currentUser?.uid;
     if (uid) {
+      if (!accountSession.canSync(uid)) return { success: false, reward: 0 };
       try {
         const docRef = doc(db, "users", uid, "dailyChallenges", dateStr);
         await setDoc(docRef, progress, { merge: true });
@@ -492,6 +502,7 @@ export class DailyChallenges {
     if (claimedCount > 0) {
       const uid = auth.currentUser?.uid;
       if (uid) {
+        if (!accountSession.canSync(uid)) return 0;
         try {
           const docRef = doc(db, "users", uid, "dailyChallenges", dateStr);
           await setDoc(docRef, progress, { merge: true });
@@ -518,7 +529,7 @@ export class DailyChallenges {
 
   static getLocalStreakInfo(): DailyStreakInfo {
     try {
-      const stored = localStorage.getItem("utlw_daily_streak");
+      const stored = localStorage.getItem(accountSession.uid ? `utlw_daily_streak_${encodeURIComponent(accountSession.uid)}` : "utlw_daily_streak");
       if (stored) return JSON.parse(stored);
     } catch {}
     return { currentStreak: 0, lastLoginDate: "", lastClaimedDate: "" };
@@ -526,7 +537,7 @@ export class DailyChallenges {
 
   static saveLocalStreakInfo(info: DailyStreakInfo) {
     try {
-      localStorage.setItem("utlw_daily_streak", JSON.stringify(info));
+      localStorage.setItem(accountSession.uid ? `utlw_daily_streak_${encodeURIComponent(accountSession.uid)}` : "utlw_daily_streak", JSON.stringify(info));
     } catch {}
   }
 
@@ -576,7 +587,7 @@ export class DailyChallenges {
 
     this.saveLocalStreakInfo(localInfo);
 
-    if (uid && navigator.onLine) {
+    if (uid && accountSession.canSync(uid) && navigator.onLine) {
       try {
         const docRef = doc(db, "users", uid, "dailyStreak", "info");
         await setDoc(docRef, localInfo, { merge: true });
@@ -603,8 +614,10 @@ export class DailyChallenges {
     reward: number;
   }> {
     const uid = auth.currentUser?.uid;
+    if (uid && !accountSession.canSync(uid)) return { success: false, reward: 0 };
     const today = this.getTodayDateStr();
     const info = await this.getStreakInfo();
+    if (uid && !accountSession.canSync(uid)) return { success: false, reward: 0 };
 
     if (info.lastClaimedDate === today) {
       return { success: false, reward: 0 };
@@ -615,7 +628,7 @@ export class DailyChallenges {
 
     this.saveLocalStreakInfo(info);
 
-    if (uid && navigator.onLine) {
+    if (uid && accountSession.canSync(uid) && navigator.onLine) {
       try {
         const docRef = doc(db, "users", uid, "dailyStreak", "info");
         await setDoc(docRef, info, { merge: true });
