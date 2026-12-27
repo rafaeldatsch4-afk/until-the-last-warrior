@@ -67,7 +67,7 @@ export const UNIVERSES: UniverseInfo[] = [
     textColor: "#e879f9",
     ambientHex: "#a855f7",
     particleColor: 0xc084fc,
-    characterKeys: ["gojo", "thukuna"],
+    characterKeys: ["gojo", "thukuna", "kashimo"],
     bannerQuote: "Expansão de Domínio: O infinito em suas mãos.",
   },
   {

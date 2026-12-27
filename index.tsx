@@ -5,7 +5,26 @@ import { registerGameUpdates } from './game/registerGameUpdates';
 import { wakeMultiplayerServerOnVisit } from './game/systems/ServerWakeup';
 import { installBackButton } from './game/systems/BackButton';
 
-registerGameUpdates();
+const isPreviewHost =
+  typeof location !== 'undefined' &&
+  /(-git-.*\.vercel\.app|^deploy-preview-.*--.*\.netlify\.app)$/i.test(location.hostname);
+
+if (!isPreviewHost) {
+  let started = false;
+  const startSW = () => {
+    if (started) return;
+    started = true;
+    registerGameUpdates();
+  };
+  const onScene = (e: Event) => {
+    if ((e as CustomEvent).detail) {
+      window.removeEventListener('scene-changed', onScene);
+      startSW();
+    }
+  };
+  window.addEventListener('scene-changed', onScene);
+  window.setTimeout(startSW, 6000);
+}
 wakeMultiplayerServerOnVisit();
 installBackButton();
 

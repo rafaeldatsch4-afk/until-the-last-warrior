@@ -46,5 +46,7 @@
   "spiderman": {"hand":[101,68],"cast":[126,67],"special":11,"charge":16,"animations":{"transform":[12,15],"charge":[16,19],"defend":[20,23],"dash":[24,27]}},
   "spiderman_ssj": {"hand":[120,81],"cast":[126,81],"special":11,"charge":16,"animations":{"transform":[12,15],"charge":[16,19],"defend":[20,23],"dash":[24,27]}},
   "tanjiro": {"hand":[134,88],"cast":[100,82],"special":8,"charge":11},
-  "tanjiro_ssj": {"hand":[136,86],"cast":[108,90],"special":8,"charge":11}
+  "tanjiro_ssj": {"hand":[136,86],"cast":[108,90],"special":8,"charge":11},
+  "kashimo": {"hand":[138,84],"cast":[106,82],"special":8,"charge":11},
+  "kashimo_ssj": {"hand":[130,86],"cast":[108,86],"special":8,"charge":11}
 }

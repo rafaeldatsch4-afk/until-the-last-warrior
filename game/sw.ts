@@ -49,5 +49,24 @@ async ({ event, request }) => {
   return response;
 });
 
+// Cache on-demand HD motion sheets as the player picks fighters, avoiding a 50-sheet install burst.
+registerRoute(({ sameOrigin, url }) =>
+  sameOrigin && url.pathname.startsWith('/assets/fighter-motion/'),
+async ({ event, request }) => {
+  const cache = await caches.open('utlw-fighter-motion').catch(() => null);
+  const cached = await cache?.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (cache && response.ok) {
+    const clone = response.clone();
+    event.waitUntil((async () => {
+      await cache.put(request, clone);
+      const fileKeys = await cache.keys();
+      await Promise.all(fileKeys.slice(0, Math.max(0, fileKeys.length - 40)).map(key => cache.delete(key)));
+    })().catch(() => undefined));
+  }
+  return response;
+});
+
 addRoute();
 cleanupOutdatedCaches();

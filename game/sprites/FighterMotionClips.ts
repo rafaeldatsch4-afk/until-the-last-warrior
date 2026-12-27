@@ -11,6 +11,16 @@ export function isFighterMotionTexture(key: string): boolean {
   return key.startsWith(motionTextureKey(''));
 }
 
+let diskMotionAtlasChecker: ((fighter: string) => boolean) | undefined;
+
+export function setDiskMotionAtlasChecker(checker: (fighter: string) => boolean): void {
+  diskMotionAtlasChecker = checker;
+}
+
+export function hasFighterMotionAtlas(fighter: string): boolean {
+  return diskMotionAtlasChecker ? diskMotionAtlasChecker(fighter) : false;
+}
+
 type ClipFrame = readonly [frame: string, duration: number];
 type MotionClip = { frames: readonly ClipFrame[]; repeat?: number; yoyo?: boolean };
 
