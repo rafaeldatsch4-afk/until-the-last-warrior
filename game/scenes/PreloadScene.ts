@@ -23,6 +23,9 @@ import { TANJIRO_WATER_VFX, TANJIRO_HINOKAMI_VFX } from "../utils/TanjiroTechniq
 import kashimoLightningVfxUrl from "../assets/powers/kashimo-lightning-vfx.png?url";
 import kashimoAmberVfxUrl from "../assets/powers/kashimo-amber-vfx.png?url";
 import { KASHIMO_LIGHTNING_VFX, KASHIMO_AMBER_VFX } from "../utils/KashimoTechniques";
+import spidermanWebVfxUrl from "../assets/powers/spiderman-web-vfx.png?url";
+import spidermanIronVfxUrl from "../assets/powers/spiderman-iron-vfx.png?url";
+import { SPIDERMAN_WEB_VFX, SPIDERMAN_IRON_VFX } from "../utils/SpidermanTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -109,6 +112,8 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet(TANJIRO_HINOKAMI_VFX, tanjiroHinokamiVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(KASHIMO_LIGHTNING_VFX, kashimoLightningVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(KASHIMO_AMBER_VFX, kashimoAmberVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(SPIDERMAN_WEB_VFX, spidermanWebVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(SPIDERMAN_IRON_VFX, spidermanIronVfxUrl, { frameWidth: 192, frameHeight: 128 });
     preloadPowerPoses(this);
     preloadArenaArt(this);
     preloadItachiAtlases(this);

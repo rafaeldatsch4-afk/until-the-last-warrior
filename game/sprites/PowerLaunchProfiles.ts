@@ -92,6 +92,8 @@ export const POWER_HAND_TRACKS: Readonly<Record<string, PairTrack>> = {
   tanjiro_ssj: [[108,90],[128,86],[136,86]],
   kashimo: [[106,82],[128,84],[138,84]],
   kashimo_ssj: [[108,86],[122,86],[130,86]],
+  spiderman: [[131,82],[134,76],[136,76]],
+  spiderman_ssj: [[131,82],[134,76],[136,76]],
   thukuna: [[108,83],[110,80],[116,86]],
   thukuna_ssj: [[108,85],[113,84],[122,83]],
   vegeta: [[101,87],[104,85],[116,90]],

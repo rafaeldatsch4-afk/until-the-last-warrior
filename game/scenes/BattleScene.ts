@@ -50,6 +50,7 @@ import { stateChangeKey } from "../systems/NetProtocol";
 import { animKeyToId, animIdToSuffix } from "../systems/AnimKeyMap";
 import { AuraManager } from "../systems/AuraManager";
 import { KASHIMO_AMBER_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES } from "../utils/KashimoTechniques";
+import { SPIDERMAN_IRON_VFX, SPIDERMAN_VFX_FRAMES, SPIDERMAN_WEB_VFX } from "../utils/SpidermanTechniques";
 import {
   createMobileStepState,
   detectFootfallTransfer,
@@ -2863,7 +2864,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -3659,6 +3660,10 @@ export default class BattleScene extends Phaser.Scene {
       this.playGroundedKashimoTransform(sprite, isPlayer);
       return;
     }
+    if (data.key === "spiderman" && currentLevel === 0 && this.anims.exists("spiderman_transform_full")) {
+      this.playGroundedSpidermanTransform(sprite, isPlayer);
+      return;
+    }
 
     const animKeyTransform = this.getAnimKey(
       data.key,
@@ -3893,6 +3898,117 @@ export default class BattleScene extends Phaser.Scene {
     sprite.play("kashimo_transform_full");
   }
 
+  private playGroundedSpidermanTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let nanoRing: Phaser.GameObjects.Image | undefined;
+    let ironBurst: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (nanoRing?.active) nanoRing.destroy();
+      if (ironBurst?.active) ironBurst.destroy();
+    };
+
+    const spawnNanoRing = () => {
+      if (!this.textures.exists(SPIDERMAN_IRON_VFX) || nanoRing) return;
+      const feet = getAttackSocket(sprite, [96, 122]);
+      nanoRing = this.add
+        .image(feet.x, feet.y, SPIDERMAN_IRON_VFX, SPIDERMAN_VFX_FRAMES.iron.ironRing)
+        .setName("spiderman-transform-ring")
+        .setDepth(sprite.depth + 1)
+        .setScale(1.12)
+        .setAlpha(0.94);
+      this.tweens.add({
+        targets: nanoRing,
+        scale: 1.54,
+        alpha: 0.14,
+        duration: 540,
+        ease: "Sine.easeOut",
+        onComplete: () => nanoRing?.destroy(),
+      });
+    };
+
+    const spawnIronBurst = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      if (!this.textures.exists(SPIDERMAN_IRON_VFX)) return;
+      const torso = getAttackSocket(sprite, [96, 90]);
+      ironBurst = this.add
+        .image(torso.x, torso.y, SPIDERMAN_IRON_VFX, SPIDERMAN_VFX_FRAMES.iron.nanoBurst1)
+        .setName("spiderman-transform-nano")
+        .setDepth(sprite.depth + 2)
+        .setScale(1.1)
+        .setAlpha(0.96);
+      this.tweens.add({
+        targets: ironBurst,
+        scale: 1.76,
+        alpha: 0,
+        duration: 620,
+        ease: "Cubic.Out",
+        onComplete: () => ironBurst?.destroy(),
+      });
+      if (this.textures.exists(SPIDERMAN_WEB_VFX)) {
+        const spark = this.add
+          .image(torso.x, torso.y, SPIDERMAN_WEB_VFX, SPIDERMAN_VFX_FRAMES.web.webRing)
+          .setName("spiderman-transform-web-ring")
+          .setDepth(sprite.depth + 1)
+          .setScale(0.95)
+          .setAlpha(0.85);
+        this.tweens.add({
+          targets: spark,
+          scale: 1.65,
+          alpha: 0,
+          duration: 500,
+          ease: "Sine.easeOut",
+          onComplete: () => spark.destroy(),
+        });
+      }
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "spiderman_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnNanoRing();
+      if (name === "transform-3") spawnIronBurst();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "spiderman_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const ironIdle = this.getAnimKey("spiderman", 1, "idle");
+      if (this.anims.exists(ironIdle)) sprite.play(ironIdle);
+      this.time.delayedCall(220, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "spiderman_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("spiderman_transform_full");
+  }
+
   private playGroundedLuffyGear2(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
     const events = Phaser.Animations.Events;
     const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
@@ -3972,7 +4088,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     // These authored weapon moves own their windup and their hand/blade contact.
-    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo") {
+    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -5809,7 +5925,7 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo") && victimHp > 0) {
+          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {

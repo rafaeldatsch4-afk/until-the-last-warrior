@@ -199,7 +199,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
-      if (/^(minipekka|dio|tanjiro|kashimo)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
+      if (/^(minipekka|dio|tanjiro|kashimo|spiderman)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
@@ -209,6 +209,7 @@ for (const file of files) {
   const planted = cell(ki.cels[0]);
   const [, , ground] = measureFootContact(planted, W, H);
   for (let i = 0; i < ki.cels.length; i++) {
+    if (/^spiderman(?:_|$)/.test(fighter) && atlas.frames['ki-' + i]) continue;
     const pixels = i === 0 ? planted : transform(cell(ki.cels[i]),
       i === 1 ? 0.985 : ki.elevation[i - 2], i === 1 ? ki.sway[0] / 2 : ki.sway[i - 2]);
     if (i > 0) {
@@ -221,7 +222,7 @@ for (const file of files) {
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
-  if (!/^(?:dio|tanjiro|kashimo)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  if (!/^(?:dio|tanjiro|kashimo|spiderman)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
   addJotaro(comboContext);
   const stockReplacements = new Map();
   const hasAuthoredStride = !!(atlas.contactGait && atlas.frames['stride-0'] && atlas.frames['stride-47']);

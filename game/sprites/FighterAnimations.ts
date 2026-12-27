@@ -258,6 +258,50 @@ export function registerFighterAnimations(
       createTimedAnimation("kashimo_ssj_narukami", amberMotion, [["narukami-0", 120], ["narukami-1", 170], ["narukami-2", 155], ["narukami-3", 175], ["narukami-4", 190], ["narukami-5", 135]]);
     }
   }
+  if (key === "spiderman") {
+    const baseMotion = scene.textures.exists("fighter-motion:spiderman") ? scene.textures.get("fighter-motion:spiderman") : undefined;
+    const ironMotion = scene.textures.exists("fighter-motion:spiderman_ssj") ? scene.textures.get("fighter-motion:spiderman_ssj") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      // Ciclo 1 (~1.25s): guarda acrobática baixa
+      ["idle-0", 220], ["idle-1", 200], ["idle-2", 210], ["idle-3", 220], ["idle-2", 190], ["idle-1", 210],
+      // Ciclo 2 (~1.38s): respiração ágil + preparo de pulso
+      ["idle-0", 230], ["idle-1", 200], ["idle-4", 220], ["idle-5", 250], ["idle-4", 220], ["idle-1", 210],
+      // Ciclo 3 (~1.92s): variação de postura alerta (sentido aranha)
+      ["idle-0", 200], ["idle-6", 250], ["idle-7", 280], ["idle-8", 270], ["idle-9", 230], ["idle-7", 220], ["idle-6", 200], ["idle-1", 200],
+    ];
+    if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("spiderman_idle", baseMotion, organicIdle, -1);
+      }
+      createTimedAnimation("spiderman_stepin", baseMotion, [["stepin-0", 48], ["stepin-1", 42]]);
+      createTimedAnimation("spiderman_rush", baseMotion, [["rush-0", 80], ["rush-1", 75], ["rush-2", 80], ["rush-3", 80], ["rush-4", 75], ["rush-5", 80]], -1);
+      createTimedAnimation("spiderman_brake", baseMotion, [["brake-0", 52], ["brake-1", 34]]);
+      createTimedAnimation("spiderman_turn", baseMotion, [["turn-0", 56], ["turn-1", 38]]);
+      createTimedAnimation("spiderman_parry", baseMotion, [["parry-0", 52], ["parry-1", 105]]);
+      createTimedAnimation("spiderman_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("spiderman_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("spiderman_webpull", baseMotion, [["webpull-0", 95], ["webpull-1", 145], ["webpull-2", 185], ["webpull-3", 140], ["webpull-4", 110]]);
+      createTimedAnimation("spiderman_maxspider", baseMotion, [["maxspider-0", 95], ["maxspider-1", 105], ["maxspider-2", 110], ["maxspider-3", 110], ["maxspider-4", 105], ["maxspider-5", 100]]);
+      createTimedAnimation("spiderman_transform_full", baseMotion, [
+        ["transform-0", 160], ["transform-1", 180], ["transform-2", 210],
+        ["transform-3", 230], ["transform-4", 210], ["transform-5", 190],
+      ]);
+    }
+    if (ironMotion) {
+      if (organicIdle.every(([frame]) => ironMotion.has(frame))) {
+        createTimedAnimation("spiderman_ssj_idle", ironMotion, organicIdle, -1);
+      }
+      createTimedAnimation("spiderman_ssj_stepin", ironMotion, [["stepin-0", 44], ["stepin-1", 40]]);
+      createTimedAnimation("spiderman_ssj_rush", ironMotion, [["rush-0", 72], ["rush-1", 68], ["rush-2", 72], ["rush-3", 72], ["rush-4", 68], ["rush-5", 72]], -1);
+      createTimedAnimation("spiderman_ssj_brake", ironMotion, [["brake-0", 48], ["brake-1", 32]]);
+      createTimedAnimation("spiderman_ssj_turn", ironMotion, [["turn-0", 52], ["turn-1", 36]]);
+      createTimedAnimation("spiderman_ssj_parry", ironMotion, [["parry-0", 52], ["parry-1", 105]]);
+      createTimedAnimation("spiderman_ssj_knockdown", ironMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("spiderman_ssj_getup", ironMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("spiderman_ssj_ironweb", ironMotion, [["ironweb-0", 95], ["ironweb-1", 145], ["ironweb-2", 185], ["ironweb-3", 140], ["ironweb-4", 110]]);
+      createTimedAnimation("spiderman_ssj_ironmax", ironMotion, [["ironmax-0", 90], ["ironmax-1", 100], ["ironmax-2", 105], ["ironmax-3", 105], ["ironmax-4", 100], ["ironmax-5", 95]]);
+    }
+  }
 
   if (
     key === "goku" ||

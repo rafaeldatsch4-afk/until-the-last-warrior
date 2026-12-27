@@ -1,0 +1,155 @@
+{
+  "cellSize": [
+    192,
+    128
+  ],
+  "baselineY": 126,
+  "centerX": 96,
+  "targetBodyHeight": 65,
+  "forms": {
+    "spiderman": {
+      "atlas": "game/assets/fighter-motion/spiderman.png",
+      "size": [
+        1280,
+        590
+      ],
+      "frameCount": 188,
+      "launchTrack": [
+        [
+          131,
+          82
+        ],
+        [
+          134,
+          76
+        ],
+        [
+          136,
+          76
+        ]
+      ],
+      "punchSocket": [
+        130,
+        80
+      ],
+      "castSocket": [
+        136,
+        76
+      ],
+      "roster": "game/assets/roster/spiderman-v1.png",
+      "rosterFrames": [
+        "idle-0",
+        "idle-1",
+        "idle-3",
+        "idle-6",
+        "walk-0",
+        "walk-4",
+        "walk-9",
+        "walk-13",
+        "punch-3",
+        "kick-3",
+        "defend-1",
+        "charge-2"
+      ],
+      "strideCount": 48
+    },
+    "spiderman_ssj": {
+      "atlas": "game/assets/fighter-motion/spiderman_ssj.png",
+      "size": [
+        1280,
+        593
+      ],
+      "frameCount": 187,
+      "launchTrack": [
+        [
+          131,
+          82
+        ],
+        [
+          134,
+          76
+        ],
+        [
+          136,
+          76
+        ]
+      ],
+      "punchSocket": [
+        130,
+        80
+      ],
+      "castSocket": [
+        136,
+        76
+      ],
+      "roster": "game/assets/roster/spiderman_ssj-v1.png",
+      "rosterFrames": [
+        "idle-0",
+        "idle-1",
+        "idle-3",
+        "idle-6",
+        "walk-0",
+        "walk-4",
+        "walk-9",
+        "walk-13",
+        "punch-3",
+        "kick-3",
+        "defend-1",
+        "charge-2"
+      ],
+      "strideCount": 48
+    }
+  },
+  "vfx": {
+    "web": {
+      "file": "game/assets/powers/spiderman-web-vfx.png",
+      "grid": [
+        4,
+        3
+      ],
+      "cellSize": [
+        192,
+        128
+      ],
+      "frames": [
+        "web-arc-1",
+        "web-arc-2",
+        "web-slam-3",
+        "web-bolt",
+        "web-muzzle",
+        "web-splat",
+        "web-net",
+        "web-line",
+        "web-cross-1",
+        "web-cross-2",
+        "hit-spark",
+        "web-ring"
+      ]
+    },
+    "iron": {
+      "file": "game/assets/powers/spiderman-iron-vfx.png",
+      "grid": [
+        4,
+        3
+      ],
+      "cellSize": [
+        192,
+        128
+      ],
+      "frames": [
+        "iron-slash-1",
+        "iron-slash-2",
+        "iron-pincer-x",
+        "iron-bolt",
+        "nano-burst-0",
+        "nano-burst-1",
+        "iron-ring",
+        "muzzle-flash",
+        "max-beam-head",
+        "max-slash-x",
+        "gold-nova",
+        "spark-trail"
+      ]
+    }
+  }
+}
