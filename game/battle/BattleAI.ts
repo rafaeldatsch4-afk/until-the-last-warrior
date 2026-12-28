@@ -1,5 +1,6 @@
 import { strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
+import { supportsAerialSpecial } from "../utils/AerialSpecialCatalog";
 export class BattleAI {
   scene: any;
   aiMovementTimer?: Phaser.Time.TimerEvent;
@@ -195,7 +196,8 @@ export class BattleAI {
   // short of the actual cost; spend this decision on one legal basic attack.
   private specialOrBasic(isSuper: boolean, distance: number) {
     const s = this.scene;
-    if (s.enemyKi >= specialKiCost(isSuper)) s.performSpecial(false, isSuper);
+    const aerialBlocked = !!s.isP2Jumping && !supportsAerialSpecial(s.enemyData?.key, isSuper, s.enemyTransformLevel ?? 0);
+    if (!aerialBlocked && s.enemyKi >= specialKiCost(isSuper)) s.performSpecial(false, isSuper);
     else s.performAttack(false, this.meleeInRange(distance) ? "melee" : "ki");
   }
 

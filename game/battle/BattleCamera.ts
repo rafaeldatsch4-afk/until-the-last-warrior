@@ -4,6 +4,7 @@ import Phaser from "phaser";
 import type BattleScene from "../scenes/BattleScene";
 import { fillVignetteAlpha } from "./BattleVignette";
 import { hasAlignedIntegerUpscale } from "./BattleCanvasSampling";
+import { isAerialSuspended, isAirborneState } from "../systems/AerialCombat";
 
 const VIGNETTE_TEXTURE = "battle:vignette";
 const VIGNETTE_WIDTH = 128;
@@ -102,8 +103,13 @@ export class BattleCamera {
     const width=camera.width*fraction(parentSize.width,displaySize.width);
     const height=camera.height*fraction(parentSize.height,displaySize.height);
     const initial=this.framing??{x:(player.x+enemy.x)/2,y:camera.height/2,zoom:1};
+    const aerialFocus =
+      isAerialSuspended(scene.p1Aerial) ||
+      isAerialSuspended(scene.p2Aerial) ||
+      (isAirborneState(scene.p1Aerial) && player.y < scene.p1StartPos.y - 110) ||
+      (isAirborneState(scene.p2Aerial) && enemy.y < scene.p2StartPos.y - 110);
     const view=fitArenaView(arenaFighterEnvelope(player),arenaFighterEnvelope(enemy),floor,width,height,initial,delta,
-      !!scene.battleInput?.mobileControls.length,this.spiritBombBounds());
+      !!scene.battleInput?.mobileControls.length,this.spiritBombBounds(),aerialFocus);
     this.framing=view;
     camera.setZoom(view.zoom).centerOn(view.x,view.y);
     scene.battleEnvironment?.fitToCamera(camera,floor);

@@ -4,6 +4,8 @@ import { getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { SpecialEffects } from "./vfx/SpecialEffects";
 import Phaser from "phaser";
 import { triggerVibration } from "../utils/haptics";
+import { arenaFighterEnvelope } from "./FighterFootprint";
+import { horizontalBeamIntersectsEnvelope, horizontalBeamTargetDistance } from "../utils/AerialHitbox";
 import type BattleScene from "../scenes/BattleScene";
 
 export interface DamageTextOptions {
@@ -30,6 +32,7 @@ export class BattleEffects {
   private activeEmitters: Set<Phaser.GameObjects.Particles.ParticleEmitter> = new Set();
   private activeTweens: Set<Phaser.Tweens.Tween> = new Set();
   private activeBeams = new Set<() => void>();
+  private activeBeamsBySide: [Set<() => void>, Set<() => void>] = [new Set(), new Set()];
 
   constructor(scene: BattleScene) {
     this.scene = scene;
@@ -528,6 +531,7 @@ export class BattleEffects {
     hold?: number; fade?: number; reach?: number; vibrate?: boolean; onCleanup?: () => void;
   }) {
     const {isPlayer, fighter, color, damage, halfHeight, extend, vibrate} = options;
+    const side = isPlayer ? 0 : 1;
     const attacker = isPlayer ? this.scene.player : this.scene.enemy;
     const target = isPlayer ? this.scene.enemy : this.scene.player;
     if (!this.scene.scene.isActive() || !attacker?.active || !target?.active) {
@@ -536,22 +540,39 @@ export class BattleEffects {
     }
     const hand = getPowerOrigin(attacker, fighter, !!options.isSuper);
     const dir = getAttackDirection(attacker);
-    const impactX = target.x;
-    const distance = Math.max(24, dir * (impactX - hand.x)) + (options.reach ?? 50);
+    const targetEnvInitial = arenaFighterEnvelope(target);
+    const initialPlan = horizontalBeamTargetDistance(
+      hand.x,
+      hand.y,
+      halfHeight,
+      dir,
+      targetEnvInitial,
+      options.reach ?? 50,
+      target.x,
+    );
+    const distance = initialPlan.length;
     const low = !!this.scene.gameState?.settings?.lowPerformanceMode;
     const started = this.scene.time.now;
     const ink = this.scene.add.graphics().setName("power-beam:" + fighter).setDepth(12);
     const progress = {length:0, opacity:1};
     const followGokuPalms = fighter === "goku" &&
-      /^fighter-motion:goku(?:_ssj|_ui)?$/.test(attacker.texture.key);
+      (/^(?:fighter-motion:)?goku(?:_ssj|_ui)?$/.test(attacker.texture.key) ||
+       attacker.texture.key.includes("aerial-kamehameha"));
     let beamOrigin = hand;
+    let prevLength = 0;
+    let hitApplied = false;
+    let intercepted = false;
+    let cancelled = false;
+    let activeTween: Phaser.Tweens.Tween | undefined;
+
     const draw = () => {
-      if (!ink.active || !this.scene.scene.isActive()) return;
-      if (followGokuPalms && attacker.anims.currentAnim?.key.endsWith("_castrelease")) {
+      if (cancelled || !ink.active || !this.scene.scene.isActive()) return;
+      const curKey = attacker.anims.currentAnim?.key ?? "";
+      if (followGokuPalms && (curKey.endsWith("_castrelease") || curKey.endsWith("_aircastrelease"))) {
         beamOrigin = getPowerOrigin(attacker, fighter, false);
       }
       // Keep the endpoint on its original path as the opening follows the
-      // current cel. Contact is still driven by the original tween and target.
+      // current cel. Contact uses swept height-aware bounds against target envelope.
       const length = followGokuPalms
         ? Math.max(0, progress.length - dir * (beamOrigin.x - hand.x))
         : progress.length;
@@ -559,32 +580,70 @@ export class BattleEffects {
         direction:dir, age:this.scene.time.now-started, opacity:progress.opacity,
         color, low, fighter, super:!!options.isSuper});
     };
+
+    const cleanup = () => {
+      this.scene.events.off(Phaser.Scenes.Events.POST_UPDATE, draw);
+      this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.activeBeams.delete(cancel);
+      this.activeBeamsBySide[side].delete(cancel);
+      if (ink.active) ink.destroy();
+      options.onCleanup?.();
+    };
+
+    const cancel = () => {
+      if (cancelled) return;
+      cancelled = true;
+      try { if (activeTween?.isPlaying()) activeTween.stop(); } catch {}
+      activeTween = undefined;
+      cleanup();
+    };
+
+    const tryApplyBeamHit = (currentLen: number) => {
+      if (hitApplied || cancelled || !this.scene.scene.isActive() || this.scene.isBattleOver || !target.active) return;
+      const targetEnv = arenaFighterEnvelope(target);
+      if (!horizontalBeamIntersectsEnvelope(beamOrigin.x, beamOrigin.y, halfHeight, dir, prevLength, currentLen, targetEnv)) {
+        prevLength = currentLen;
+        return;
+      }
+      hitApplied = true;
+      prevLength = currentLen;
+      intercepted = this.scene.takeRangedDamage(!isPlayer, damage);
+      if (!intercepted) this.createImpactEffect(target.x, beamOrigin.y, color, "beam", damage);
+    };
+
     this.scene.soundManager?.playBeamFire();
     if (vibrate) triggerVibration("beam_fire");
     // Draw on postupdate so the current animation frame and the beam advance together.
     this.scene.events.on(Phaser.Scenes.Events.POST_UPDATE, draw);
-    const cleanup = () => {
-      this.scene.events.off(Phaser.Scenes.Events.POST_UPDATE, draw);
-      this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
-      this.activeBeams.delete(cleanup);
-      if (ink.active) ink.destroy();
-      options.onCleanup?.();
-    };
-    this.activeBeams.add(cleanup);
+    this.activeBeams.add(cancel);
+    this.activeBeamsBySide[side].add(cancel);
     this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
-    this.runManagedTween({
+
+    activeTween = this.runManagedTween({
       targets:progress, length:distance, duration:extend, ease:"Cubic.easeOut",
+      onUpdate: () => {
+        if (cancelled) return;
+        tryApplyBeamHit(progress.length);
+      },
       onComplete: () => {
+        if (cancelled) return;
         if (!this.scene.scene.isActive() || this.scene.isBattleOver || !target.active) {
-        cleanup();
-        return;
-      }
-        const intercepted = this.scene.takeRangedDamage(!isPlayer, damage);
-        if (!intercepted) this.createImpactEffect(impactX, hand.y, color, "beam", damage);
-        this.runManagedTween({
+          cleanup();
+          return;
+        }
+        tryApplyBeamHit(progress.length);
+        activeTween = this.runManagedTween({
           targets:progress, opacity:0, duration:intercepted ? 75 : options.fade ?? 280,
           delay:intercepted ? 0 : options.hold ?? 0, ease:"Quad.easeIn",
+          onUpdate: () => {
+            if (cancelled) return;
+            // Mantém janela de colisão caso o alvo pule dentro do feixe ativo enquanto ele ainda brilha.
+            if (!hitApplied && progress.opacity > 0.35) {
+              tryApplyBeamHit(progress.length);
+            }
+          },
           onComplete: () => {
+            if (cancelled) return;
             cleanup();
             if (this.scene.scene.isActive()) this.scene.onSpecialComplete(isPlayer);
           },
@@ -1033,6 +1092,13 @@ export class BattleEffects {
     }
   }
 
+  public cancelBeamsFor(isPlayer: boolean) {
+    const side = isPlayer ? 0 : 1;
+    for (const cancel of [...this.activeBeamsBySide[side]]) {
+      cancel();
+    }
+  }
+
   public clearAll() {
     this.specials.clear();
 
@@ -1043,7 +1109,7 @@ export class BattleEffects {
       } catch (e) {}
     });
     this.activeTweens.clear();
-    for (const cleanup of this.activeBeams) cleanup();
+    for (const cleanup of [...this.activeBeams]) cleanup();
 
     // Destroy/clear active particle emitters
     this.activeEmitters.forEach((em) => {

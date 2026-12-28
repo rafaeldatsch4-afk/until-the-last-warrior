@@ -61,12 +61,36 @@ import {
   updateLocomotionIntent,
   type MobileStepState,
 } from "../utils/MobileStepLocomotion";
+import {
+  AERIAL_MIN_Y,
+  beginAerialSpecial,
+  canStartAerialSpecial,
+  canStartJump,
+  createAerialState,
+  enterAerialExecute,
+  finishAerialSpecial,
+  interruptAerialOnDamage,
+  isAirborneState,
+  isAerialSuspended,
+  resetAerialToGround,
+  startJump,
+  stepAerialPhysics,
+  type AerialFighterState,
+} from "../systems/AerialCombat";
+import { getAerialSpecialProfile } from "../utils/AerialSpecialCatalog";
+import { gokuAerialCastKey, gokuFormForLevel } from "../utils/GokuAerialArt";
 
 export default class BattleScene extends Phaser.Scene {
   enemyMaxHp!: number;
   playerMaxHp!: number;
   storyStats?: { attack: number; defense: number; ki: number; speed: number; health: number };
   public trnBtnGroup?: Phaser.GameObjects.Container;
+  public p1Aerial: AerialFighterState = createAerialState(280);
+  public p2Aerial: AerialFighterState = createAerialState(280);
+  private aerialTokenSeq = 0;
+  private activeCastAbort: [(() => void) | null, (() => void) | null] = [null, null];
+  private activeSpecialAbort: [(() => void) | null, (() => void) | null] = [null, null];
+  private aerialHoverInk: [Phaser.GameObjects.Graphics | undefined, Phaser.GameObjects.Graphics | undefined] = [undefined, undefined];
 
   public battleUI!: BattleUI;
   public effects!: BattleEffects;
@@ -626,6 +650,12 @@ export default class BattleScene extends Phaser.Scene {
     this.battleInput = new BattleInput(this);
     this.battleInput.createInputs();
     this.battleInput.createMobileControls();
+    this.p1Aerial = createAerialState(this.p1StartPos.y);
+    this.p2Aerial = createAerialState(this.p2StartPos.y);
+    this.activeCastAbort = [null, null];
+    this.activeSpecialAbort = [null, null];
+    this.aerialHoverInk = [undefined, undefined];
+    this.aerialTokenSeq = 0;
 
     this.localPlayerIndex = this.registry.get("localPlayerIndex") || 1;
     this.isIncomingNetworkAction = false;
@@ -698,12 +728,21 @@ export default class BattleScene extends Phaser.Scene {
           // The network level increments when the move starts. Its anticipation
           // cels still belong to the old form until the sender switches to idle.
           const animationLevel = animSuffix === "transform" ? Math.max(0, s_transformLevel - 1) : s_transformLevel;
+          const airCastPhase = animSuffix === "aircastwindup" ? "windup"
+            : animSuffix === "aircastrelease" ? "release"
+            : animSuffix === "aircastrecovery" ? "recovery" : undefined;
           const castPhase = animSuffix === "castwindup" ? "windup"
             : animSuffix === "castrelease" ? "release"
             : animSuffix === "castrecovery" ? "recovery" : undefined;
-          const fullAnimKey = castPhase
-            ? this.getSpriteCastAnimKey(target, s_transformLevel, castPhase, s_superActive) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
-            : this.getAnimKey(opponentData.key, animationLevel, animSuffix);
+          const airKey = airCastPhase && opponentData.key === "goku"
+            ? gokuAerialCastKey(gokuFormForLevel(s_transformLevel), airCastPhase)
+            : undefined;
+          const anyCastPhase = castPhase ?? airCastPhase;
+          const fullAnimKey = airKey && this.anims.exists(airKey)
+            ? airKey
+            : anyCastPhase
+              ? this.getSpriteCastAnimKey(target, s_transformLevel, anyCastPhase, s_superActive) ?? this.getAnimKey(opponentData.key, s_transformLevel, "special")
+              : this.getAnimKey(opponentData.key, animationLevel, animSuffix);
 
           if (
             !frozenRemote && target.anims &&
@@ -755,7 +794,7 @@ export default class BattleScene extends Phaser.Scene {
               this.performAttack(action.isPlayer, action.attackType);
               break;
             case "special":
-              this.performSpecial(action.isPlayer, action.isSuper);
+              this.performSpecial(action.isPlayer, action.isSuper, Boolean(action.aerial));
               break;
             case "dio-alarm":
               if (typeof action.isPlayer === "boolean" && action.isPlayer !== (this.localPlayerIndex === 1)) {
@@ -932,6 +971,14 @@ export default class BattleScene extends Phaser.Scene {
 
     if (this.playerHp <= 0 || this.enemyHp <= 0) {
       this.isBattleOver = true;
+      this.cancelActiveSpecial(true);
+      this.cancelActiveSpecial(false);
+      this.p1Aerial = resetAerialToGround(this.p1Aerial, this.p1StartPos.y);
+      this.p2Aerial = resetAerialToGround(this.p2Aerial, this.p2StartPos.y);
+      this.isP1Jumping = false;
+      this.isP2Jumping = false;
+      this.aerialHoverInk[0]?.clear();
+      this.aerialHoverInk[1]?.clear();
       this.time.timeScale = 0.15;
       if (this.battleCamera) this.battleCamera.shake(600, 0.003);
       else this.cameras.main.shake(600, 0.003);
@@ -969,6 +1016,7 @@ export default class BattleScene extends Phaser.Scene {
         const localIdx = this.localPlayerIndex;
         const activeObj = localIdx === 1 ? this.player : this.enemy;
         if (activeObj && activeObj.active) {
+          const localAerial = localIdx === 1 ? this.p1Aerial : this.p2Aerial;
           const stateData = {
             x: Math.round(activeObj.x),
             y: Math.round(activeObj.y),
@@ -985,7 +1033,8 @@ export default class BattleScene extends Phaser.Scene {
               ((localIdx === 1 ? this.p1ActionActive : this.p2ActionActive) ? 1 : 0) |
               ((localIdx === 1 ? this.playerDefending : this.enemyDefending) ? 2 : 0) |
               ((localIdx === 1 ? this.isP1Jumping : this.isP2Jumping) ? 4 : 0) |
-              ((localIdx === 1 ? this.p1SuperActive : this.p2SuperActive) ? 8 : 0),
+              ((localIdx === 1 ? this.p1SuperActive : this.p2SuperActive) ? 8 : 0) |
+              (isAerialSuspended(localAerial) ? 16 : 0),
           };
           // Turning around, HP, Ki and transforms must go out on the next tick too,
           // not wait for the heartbeat
@@ -1003,7 +1052,10 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     // Auto-heal character positions (prevent getting stuck outside bounds)
-    const bounds = { minX: 50, maxX: 1950, minY: 100, maxY: 440 };
+    const bounds = { minX: 50, maxX: 1950, minY: AERIAL_MIN_Y, maxY: 440 };
+    if (this.player && this.player.active && this.enemy && this.enemy.active) {
+      this.updateAerialCombat(delta);
+    }
 
     if (this.player && this.player.active && this.enemy && this.enemy.active) {
       let playerWalk: string | undefined;
@@ -1095,11 +1147,13 @@ export default class BattleScene extends Phaser.Scene {
             this.player.play(idleAnim, true);
           }
           this.player.setRotation(0);
-          this.player.y = Phaser.Math.Linear(
-            this.player.y,
-            this.p1StartPos.y,
-            0.2,
-          );
+          if (!isAirborneState(this.p1Aerial)) {
+            this.player.y = Phaser.Math.Linear(
+              this.player.y,
+              this.p1StartPos.y,
+              0.2,
+            );
+          }
         }
 
         if (
@@ -1209,11 +1263,13 @@ export default class BattleScene extends Phaser.Scene {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
-          this.enemy.y = Phaser.Math.Linear(
-            this.enemy.y,
-            this.p2StartPos.y,
-            0.2,
-          );
+          if (!isAirborneState(this.p2Aerial)) {
+            this.enemy.y = Phaser.Math.Linear(
+              this.enemy.y,
+              this.p2StartPos.y,
+              0.2,
+            );
+          }
         }
 
         let isJumpPressed = false;
@@ -1295,11 +1351,13 @@ export default class BattleScene extends Phaser.Scene {
             this.enemy.play(idleAnim, true);
           }
           this.enemy.setRotation(0);
-          this.enemy.y = Phaser.Math.Linear(
-            this.enemy.y,
-            this.p2StartPos.y,
-            0.2,
-          );
+          if (!isAirborneState(this.p2Aerial)) {
+            this.enemy.y = Phaser.Math.Linear(
+              this.enemy.y,
+              this.p2StartPos.y,
+              0.2,
+            );
+          }
         }
 
         this.enemy.x = placeArenaStep(prevEnemyX,this.enemy.x,this.player.x,this.enemy.y-this.player.y);
@@ -1311,9 +1369,9 @@ export default class BattleScene extends Phaser.Scene {
       }
 
       this.renderWalk(this.player, this.player.x - prevPlayerX, this.p1StartPos.y,
-        isP1Local && !this.isDioActionLocked(true), playerWalk, this.p1ActionActive || this.isP1Jumping || this.playerDefending, this.playerTransformLevel);
+        isP1Local && !this.isDioActionLocked(true), playerWalk, this.p1ActionActive || this.isP1Jumping || isAirborneState(this.p1Aerial) || this.playerDefending, this.playerTransformLevel);
       this.renderWalk(this.enemy, this.enemy.x - prevEnemyX, this.p2StartPos.y,
-        (isP2Local || isAIScene) && !this.isDioActionLocked(false), enemyWalk, this.p2ActionActive || this.isP2Jumping || this.enemyDefending, this.enemyTransformLevel);
+        (isP2Local || isAIScene) && !this.isDioActionLocked(false), enemyWalk, this.p2ActionActive || this.isP2Jumping || isAirborneState(this.p2Aerial) || this.enemyDefending, this.enemyTransformLevel);
 
       this.battleCamera.followFighters(this.player,this.enemy,this.arenaGroundY(),delta);
     }
@@ -1490,7 +1548,7 @@ export default class BattleScene extends Phaser.Scene {
         
         // Charge
         let isCharging = false;
-        if (this.battleInput && this.battleInput.checkActionDown("charge", true)) {
+        if (this.battleInput && !isAirborneState(this.p1Aerial) && this.battleInput.checkActionDown("charge", true)) {
           isCharging = true;
           this.performContinuousCharge(true, delta);
           this.p1SpecialHoldTime = 0;
@@ -1599,7 +1657,7 @@ export default class BattleScene extends Phaser.Scene {
         let isDefending = false;
         if (this.battleInput) {
             isDefending = this.battleInput.checkActionDown("defend", useP1Controls);
-            isCharging = this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2);
+            isCharging = !isAirborneState(this.p2Aerial) && this.battleInput.checkActionDown("charge", isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2);
         }
 
         if (this.gameState.gameMode === "training") {
@@ -1997,6 +2055,7 @@ export default class BattleScene extends Phaser.Scene {
   performContinuousCharge(isPlayer: boolean, delta: number) {
     if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
+    if (isAirborneState(isPlayer ? this.p1Aerial : this.p2Aerial)) return;
     let chargeRate = 0.04 * delta;
     if (this.gameState.gameMode === "story") {
        if (isPlayer) {
@@ -2257,75 +2316,263 @@ export default class BattleScene extends Phaser.Scene {
     this.p2Shield.setStrokeStyle(4, 0xe74c3c, 0.8);
   }
 
+  public registerSpecialAbort(isPlayer: boolean, abort: (() => void) | null) {
+    const slot = isPlayer ? 0 : 1;
+    this.activeSpecialAbort[slot] = abort;
+  }
+
+  public cancelActiveSpecial(isPlayer: boolean, keepAerialState = false) {
+    const slot = isPlayer ? 0 : 1;
+    const castAbort = this.activeCastAbort[slot];
+    this.activeCastAbort[slot] = null;
+    try { castAbort?.(); } catch {}
+    const specAbort = this.activeSpecialAbort[slot];
+    this.activeSpecialAbort[slot] = null;
+    try { specAbort?.(); } catch {}
+    try { this.effects?.cancelBeamsFor(isPlayer); } catch {}
+    this.aerialHoverInk[slot]?.clear();
+    if (!keepAerialState) {
+      if (isPlayer) this.p1SuperActive = false;
+      else this.p2SuperActive = false;
+    }
+  }
+
+  private drawAerialHoverRing(
+    isPlayer: boolean,
+    sprite: Phaser.GameObjects.Sprite,
+    aerial: AerialFighterState,
+  ) {
+    const slot = isPlayer ? 0 : 1;
+    if (
+      !isAerialSuspended(aerial) ||
+      aerial.activeMode !== "suspend" ||
+      sprite.y >= aerial.groundY - 12 ||
+      this.isBattleOver
+    ) {
+      this.aerialHoverInk[slot]?.clear();
+      return;
+    }
+    let ink = this.aerialHoverInk[slot];
+    if (!ink || !ink.active) {
+      ink = this.add
+        .graphics()
+        .setName(isPlayer ? "aerial-hover-p1" : "aerial-hover-p2")
+        .setDepth(0.5);
+      this.aerialHoverInk[slot] = ink;
+    }
+    const data = isPlayer ? this.playerData : this.enemyData;
+    const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+    const color = data.key === "goku"
+      ? (level >= 2 ? 0xdbeeff : level === 1 ? 0xffe46b : 0x5cd6ff)
+      : (data.specialColor || 0x5cd6ff);
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now * 0.014);
+    const footY = sprite.y + (WALK_GROUND_Y - 64) * 3 - 4;
+    ink.clear();
+    ink.fillStyle(color, 0.08 + pulse * 0.05);
+    ink.fillEllipse(sprite.x, footY, 74 + pulse * 10, 16 + pulse * 3);
+    ink.lineStyle(2, color, 0.34 + pulse * 0.16);
+    ink.strokeEllipse(sprite.x, footY, 82 + pulse * 12, 18 + pulse * 3);
+  }
+
+  private getAerialInputDir(isPlayer: boolean): -1 | 0 | 1 {
+    if (this.isBattleOver || this.isDioActionLocked(isPlayer)) return 0;
+    const isP1Local = !isOnlineMode(this.gameState.gameMode) || this.localPlayerIndex === 1;
+    const isP2Local =
+      this.gameState.gameMode === "local_pvp" ||
+      this.gameState.gameMode === "training" ||
+      (isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2);
+    const isAIScene =
+      this.gameState.gameMode !== "local_pvp" &&
+      this.gameState.gameMode !== "training" &&
+      !isOnlineMode(this.gameState.gameMode);
+
+    if (isPlayer) {
+      if (!isP1Local || !this.battleInput || this.playerDefending || this.p1ActionActive) return 0;
+      if (this.battleInput.checkActionDown("left", true)) return -1;
+      if (this.battleInput.checkActionDown("right", true)) return 1;
+      return 0;
+    }
+    if (isP2Local) {
+      if (!this.battleInput || this.enemyDefending || this.p2ActionActive) return 0;
+      const useP1CtrlMove = isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 2;
+      if (this.battleInput.checkActionDown("left", useP1CtrlMove)) return -1;
+      if (this.battleInput.checkActionDown("right", useP1CtrlMove)) return 1;
+      return 0;
+    }
+    if (isAIScene) {
+      if (this.enemyDefending || this.p2ActionActive) return 0;
+      return this.aiMoveDir === -1 ? -1 : this.aiMoveDir === 1 ? 1 : 0;
+    }
+    return 0;
+  }
+
+  private updateAerialCombat(deltaMs: number) {
+    const stepOne = (isPlayer: boolean) => {
+      const isOnlineGuestSide =
+        isOnlineMode(this.gameState.gameMode) &&
+        isPlayer !== (this.localPlayerIndex === 1);
+      if (isOnlineGuestSide) return;
+
+      const sprite = isPlayer ? this.player : this.enemy;
+      const opp = isPlayer ? this.enemy : this.player;
+      const floorY = isPlayer ? this.p1StartPos.y : this.p2StartPos.y;
+      const data = isPlayer ? this.playerData : this.enemyData;
+      const level = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
+      const prev = isPlayer ? this.p1Aerial : this.p2Aerial;
+      const isActing = isPlayer ? this.p1ActionActive : this.p2ActionActive;
+      if (!sprite || !sprite.active) return;
+
+      // Não interfere em pequenos saltos internos de especiais terrestres (ex.: Roda d'Água).
+      if (prev.state === "grounded" && !isAirborneState(prev)) {
+        if (isActing || sprite.y >= floorY - 4) {
+          this.aerialHoverInk[isPlayer ? 0 : 1]?.clear();
+          return;
+        }
+      }
+
+      const synced = prev.groundY === floorY && prev.state !== "grounded"
+        ? prev
+        : { ...prev, groundY: floorY, ...(prev.state === "grounded" ? { y: sprite.y } : {}) };
+
+      if (!isAirborneState(synced) && synced.state === "grounded") {
+        if (isPlayer) {
+          this.p1Aerial = synced;
+          this.isP1Jumping = false;
+        } else {
+          this.p2Aerial = synced;
+          this.isP2Jumping = false;
+        }
+        this.aerialHoverInk[isPlayer ? 0 : 1]?.clear();
+        return;
+      }
+
+      let moveSpeedPxPerSec = 360 * luffyWalkMultiplier(data.key, level);
+      if (isPlayer && this.gameState.gameMode === "story") {
+        moveSpeedPxPerSec += StoryStatsMath.getSpeedBonus(this.gameState.storyState?.stats.speed || 0) * 60;
+      }
+      const prevX = sprite.x;
+      const inputDir = this.getAerialInputDir(isPlayer);
+      const { next, events, dx } = stepAerialPhysics(synced, deltaMs, inputDir, moveSpeedPxPerSec);
+
+      if (events.includes("suspend_timeout")) {
+        this.cancelActiveSpecial(isPlayer, true);
+        if (isPlayer) this.p1SuperActive = false;
+        else this.p2SuperActive = false;
+        const rec = this.getSpriteCastAnimKey(sprite, level, "recovery", false);
+        const fallAnim = this.getSpriteAnimKey(sprite, level, "fall");
+        if (next.state === "landing") {
+          this.setActionState(isPlayer, false);
+        } else if (rec && this.anims.exists(rec)) {
+          sprite.play(rec, true);
+        } else if (this.anims.exists(fallAnim)) {
+          sprite.play(fallAnim, true);
+        }
+      }
+
+      if (isPlayer) {
+        this.p1Aerial = next;
+        this.isP1Jumping = isAirborneState(next);
+      } else {
+        this.p2Aerial = next;
+        this.isP2Jumping = isAirborneState(next);
+      }
+
+      const nowActing = isPlayer ? this.p1ActionActive : this.p2ActionActive;
+      const baseScale = Math.abs(sprite.scaleY || 3) || 3;
+      const signX = Math.sign(sprite.scaleX || 1) || 1;
+      sprite.y = Phaser.Math.Clamp(next.y, AERIAL_MIN_Y, floorY);
+      if (Math.abs(dx) > 0.001 && !nowActing) {
+        sprite.x = placeArenaStep(prevX, sprite.x + dx, opp.x, sprite.y - opp.y);
+      } else {
+        sprite.x = Phaser.Math.Clamp(sprite.x, ARENA_WALL_LEFT, ARENA_WALL_RIGHT);
+      }
+      // Preserva escala/ângulo consistentes durante o combate aéreo.
+      if (!nowActing && next.state !== "aerial_hit" && (Math.abs(baseScale - 3) > 0.01 || sprite.angle !== 0)) {
+        sprite.setScale(3 * signX, 3);
+        sprite.setAngle(0);
+      }
+      if (!nowActing && opp && opp.active && next.state !== "aerial_hit") {
+        sprite.setFlipX(sprite.x > opp.x);
+      }
+
+      const playPhase = (phase: string) => {
+        const key = this.getSpriteAnimKey(sprite, level, phase);
+        if (this.anims.exists(key)) sprite.play(key, true);
+      };
+
+      if (events.includes("entered_fall")) {
+        if (prev.state === "aerial_recovery") {
+          this.setActionState(isPlayer, false);
+        }
+        if (!(isPlayer ? this.p1ActionActive : this.p2ActionActive)) {
+          playPhase("fall");
+        }
+      }
+      if (events.includes("hit_recovered")) {
+        if (!(isPlayer ? this.p1ActionActive : this.p2ActionActive)) {
+          playPhase("fall");
+        }
+      }
+      if (events.includes("landed")) {
+        sprite.y = floorY;
+        sprite.setScale(3 * signX, 3);
+        sprite.setAngle(0);
+        if (prev.state === "aerial_recovery") {
+          this.setActionState(isPlayer, false);
+        }
+        if (!(isPlayer ? this.p1ActionActive : this.p2ActionActive)) {
+          playPhase("land");
+        }
+        this.battleEnvironment?.groundContact(
+          sprite.x,
+          this.arenaGroundY(),
+          0,
+          true,
+          arenaLandingWeight(data.key, level),
+        );
+        this.soundManager?.playStep();
+      }
+      this.drawAerialHoverRing(isPlayer, sprite, next);
+    };
+
+    stepOne(true);
+    stepOne(false);
+  }
+
   performJump(isP: boolean) {
-    if (this.isDioActionLocked(isP)) return;
+    if (this.isDioActionLocked(isP) || this.isBattleOver) return;
+    const sprite = isP ? this.player : this.enemy;
+    if (!sprite || !sprite.active) return;
+
+    const stunnedUntil = isP ? this.p1StunnedUntil : this.p2StunnedUntil;
+    if (this.time.now < stunnedUntil) return;
+    const isActing = isP ? this.p1ActionActive : this.p2ActionActive;
+    const isDefending = isP ? this.playerDefending : this.enemyDefending;
+    const floorY = isP ? this.p1StartPos.y : this.p2StartPos.y;
+    const current = isP ? this.p1Aerial : this.p2Aerial;
+    const synced = current.groundY === floorY ? current : { ...current, groundY: floorY };
+    if (!this.isIncomingNetworkAction && (isActing || isDefending || !canStartJump(synced))) return;
+
     const isLocal = isP === (this.localPlayerIndex === 1);
     if (isLocal) {
       this.emitNetworkAction({ type: "jump", isPlayer: isP });
     }
 
-    const player = isP ? this.player : this.enemy;
-    if (!player || !player.active) return;
+    const jumped = startJump({ ...synced, y: Math.min(sprite.y, floorY), groundY: floorY });
+    if (isP) {
+      this.p1Aerial = jumped;
+      this.isP1Jumping = true;
+    } else {
+      this.p2Aerial = jumped;
+      this.isP2Jumping = true;
+    }
 
-    // Scale up slightly during jump to give depth perspective
-    const startY = isP ? this.p1StartPos.y : this.p2StartPos.y;
-    const startScale = 3;
-    const jumpScale = 3.6;
-    const jumpHeight = -250; // Jump up (y decreases)
-
+    const signX = Math.sign(sprite.scaleX || 1) || 1;
+    sprite.setScale(3 * signX, 3);
+    sprite.setAngle(0);
     const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
-    const playPhase = (phase: string) => {
-      const key = this.getSpriteAnimKey(player, level, phase);
-      if (this.anims.exists(key)) player.play(key);
-    };
-    playPhase("jump");
-
-    if (isP) this.isP1Jumping = true;
-    else this.isP2Jumping = true;
-
-    // Optional flip for acrobatic effect
-    const direction = player.flipX ? -1 : 1;
-
-    // Jump Up
-    this.tweens.add({
-      targets: player,
-      y: startY + jumpHeight,
-      scaleX: jumpScale * (player.scaleX > 0 ? 1 : -1),
-      scaleY: jumpScale,
-      angle: isP ? -15 : 15,
-      duration: 350,
-      ease: "Quad.easeOut",
-      onComplete: () => {
-        if (!this.scene.isActive()) return;
-
-        // The existing movement arc is retained; only the drawing changes.
-        if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("fall");
-        this.tweens.add({
-          targets: player,
-          y: startY,
-          scaleX: startScale * (player.scaleX > 0 ? 1 : -1),
-          scaleY: startScale,
-          angle: 0,
-          duration: 250,
-          ease: "Quad.easeIn",
-          onComplete: () => {
-            if (isP) this.isP1Jumping = false;
-            else this.isP2Jumping = false;
-            if (!(isP ? this.p1ActionActive : this.p2ActionActive)) playPhase("land");
-
-            // A short, local landing effect uses the actual arena surface.
-            const landingData=isP?this.playerData:this.enemyData;
-            const level=isP?this.playerTransformLevel:this.enemyTransformLevel;
-            this.battleEnvironment?.groundContact(player.x,this.arenaGroundY(),0,true,
-              arenaLandingWeight(landingData.key,level));
-
-            if (this.soundManager) {
-              this.soundManager.playStep();
-            }
-          },
-        });
-      },
-    });
+    const jumpKey = this.getSpriteAnimKey(sprite, level, "jump");
+    if (this.anims.exists(jumpKey)) sprite.play(jumpKey, true);
   }
 
   getAnimKey(baseKey: string, transLevel: number, animType: string): string {
@@ -2345,7 +2592,7 @@ export default class BattleScene extends Phaser.Scene {
     const key = sprite.anims.currentAnim?.key ?? "";
     // Let stopContinuousCharge choose the exit drawing before idle replaces it.
     if (key.endsWith("_charge") || key.endsWith("_chargestart")) return true;
-    return sprite.anims.isPlaying && /_(castrecovery|chargerecovery|guardrecovery|land|hit)$/.test(key);
+    return sprite.anims.isPlaying && /_(aircastrecovery|castrecovery|chargerecovery|guardrecovery|land|hit)$/.test(key);
   }
 
   private readonly groundStances=new WeakSet<Phaser.GameObjects.Sprite>();
@@ -2597,6 +2844,15 @@ export default class BattleScene extends Phaser.Scene {
       if (variant) {
         const key = signatureCastKey(variant, phase);
         if (this.anims.exists(key)) return key;
+      }
+    }
+    if (data.key === "goku") {
+      const current = attacker.anims.currentAnim?.key ?? "";
+      const aerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+      const superFlag = isSuper ?? (isPlayer ? this.p1SuperActive : this.p2SuperActive);
+      if (!superFlag && (isAirborneState(aerial) || current.includes("_aircast"))) {
+        const airKey = gokuAerialCastKey(gokuFormForLevel(level), phase);
+        if (this.anims.exists(airKey)) return airKey;
       }
     }
     const special = this.getSpriteAnimKey(attacker, level, "special");
@@ -3635,6 +3891,14 @@ export default class BattleScene extends Phaser.Scene {
     if (groundGear2 && !this.isIncomingNetworkAction && (Math.abs(sprite.y - floorY) > 3
       || (isPlayer ? this.isP1Jumping : this.isP2Jumping))) return;
 
+    const transformAerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+    if (isAirborneState(transformAerial) && isAerialSuspended(transformAerial)) {
+      this.cancelActiveSpecial(isPlayer, true);
+      const released = finishAerialSpecial(transformAerial);
+      if (isPlayer) this.p1Aerial = released;
+      else this.p2Aerial = released;
+    }
+
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
     if (isLocal) {
       this.emitNetworkAction({ type: "transform", isPlayer });
@@ -4301,7 +4565,14 @@ export default class BattleScene extends Phaser.Scene {
         duration: floor ? floor + 160 : genki ? 170 : 420, color:visibleColor, low,
         fighter, super:isSuper, phase:"prep"});
     };
+    const slot = isPlayer ? 0 : 1;
+    const abort = () => {
+      if (done) return;
+      done = true;
+      detach();
+    };
     const detach = () => {
+      if (this.activeCastAbort[slot] === abort) this.activeCastAbort[slot] = null;
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, drawFocus);
       this.events.off(Phaser.Scenes.Events.SHUTDOWN, detach);
       attacker.off(Phaser.Animations.Events.ANIMATION_COMPLETE, windupComplete);
@@ -4310,11 +4581,17 @@ export default class BattleScene extends Phaser.Scene {
       windupFallback?.remove();
       releaseFallback?.remove();
     };
+    this.activeCastAbort[slot] = abort;
     const fire = () => {
       if (done) return;
       done = true;
       detach();
       if (!stillInBattle()) return;
+      if (isPlayer && isAerialSuspended(this.p1Aerial)) {
+        this.p1Aerial = enterAerialExecute(this.p1Aerial, this.p1Aerial.actionToken);
+      } else if (!isPlayer && isAerialSuspended(this.p2Aerial)) {
+        this.p2Aerial = enterAerialExecute(this.p2Aerial, this.p2Aerial.actionToken);
+      }
       const ink = this.add.graphics().setName("power-release").setDepth(attacker.depth + 1);
       const origin = castOrigin();
       const phase = {age:0};
@@ -4388,9 +4665,12 @@ export default class BattleScene extends Phaser.Scene {
     }, remoteVisual);
   }
 
-  performSpecial(isPlayer: boolean, isSuper: boolean) {
+  performSpecial(isPlayer: boolean, isSuper: boolean, remoteAerialHint = false) {
     if (this.isDioActionLocked(isPlayer)) return;
     if (this.isBattleOver) return;
+    const stunnedUntil = isPlayer ? this.p1StunnedUntil : this.p2StunnedUntil;
+    if (this.time.now < stunnedUntil) return;
+    const isActing = isPlayer ? this.p1ActionActive : this.p2ActionActive;
     const ki = isPlayer ? this.playerKi : this.enemyKi;
     const cost = specialKiCost(isSuper);
 
@@ -4399,11 +4679,21 @@ export default class BattleScene extends Phaser.Scene {
     const data = isPlayer ? this.playerData : this.enemyData;
     const transLevel = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
     const isLocal = isPlayer === (this.localPlayerIndex === 1);
+    const abilityBase = data.key === "custom_999"
+      ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
+      : data.key;
+    const currentAerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+    const isAirborneCast = isAirborneState(currentAerial) || remoteAerialHint;
+    const aerialProfile = getAerialSpecialProfile(abilityBase || data.key, isSuper, transLevel);
+    if (!this.isIncomingNetworkAction && isAirborneCast) {
+      if (isActing || !canStartAerialSpecial(currentAerial, aerialProfile)) return;
+    }
+
     if (!isSuper && data.key === "dio" && transLevel > 0 && this.dioTimeStop.ownsTimeStop(isPlayer)) {
       // Resolve the input before the generic windup: the player may press the
       // button with only a few milliseconds left. A replay packet must never
       // spend Ki again, create another stop, or apply a second hit.
-      if (this.isIncomingNetworkAction || (isPlayer ? this.p1ActionActive : this.p2ActionActive) ||
+      if (this.isIncomingNetworkAction || isActing ||
           !this.dioTimeStop.tryFollowup(isPlayer)) return;
       this.setActionState(isPlayer, true);
       this.modifyKi(isPlayer, -cost);
@@ -4415,11 +4705,34 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
 
-    if (isLocal) {
-      this.emitNetworkAction({ type: "special", isPlayer, isSuper });
+    const sprite = isPlayer ? this.player : this.enemy;
+    if (isAirborneCast && aerialProfile.mode !== "ground_only") {
+      const token = ++this.aerialTokenSeq;
+      const floorY = isPlayer ? this.p1StartPos.y : this.p2StartPos.y;
+      const synced = currentAerial.groundY === floorY && isAirborneState(currentAerial)
+        ? currentAerial
+        : { ...currentAerial, groundY: floorY, y: Math.min(sprite.y, floorY), state: currentAerial.state === "grounded" ? "falling" as const : currentAerial.state };
+      const suspended = beginAerialSpecial(synced, aerialProfile, token);
+      if (isPlayer) {
+        this.p1Aerial = suspended;
+        this.isP1Jumping = true;
+      } else {
+        this.p2Aerial = suspended;
+        this.isP2Jumping = true;
+      }
+      const signX = Math.sign(sprite.scaleX || 1) || 1;
+      sprite.setScale(3 * signX, 3);
+      sprite.setAngle(0);
     }
 
-    const sprite = isPlayer ? this.player : this.enemy;
+    if (isLocal) {
+      this.emitNetworkAction({
+        type: "special",
+        isPlayer,
+        isSuper,
+        ...(isAirborneCast ? { aerial: true } : {}),
+      });
+    }
 
     sprite.setFlipX(sprite.x > (isPlayer ? this.enemy : this.player).x);
     this.setActionState(isPlayer, true);
@@ -4439,9 +4752,6 @@ export default class BattleScene extends Phaser.Scene {
       this.p2ComboCount = 0;
     }
 
-    const abilityBase = data.key === "custom_999"
-      ? (isSuper ? data.customData?.sp2_id : data.customData?.sp1_id) || data.baseKey
-      : data.key;
     this.animateCastSequence(
       sprite,
       isPlayer,
@@ -5058,6 +5368,46 @@ export default class BattleScene extends Phaser.Scene {
     else this.p2SuperActive = false;
 
     if (this.scene.isActive()) {
+      const slot = isPlayer ? 0 : 1;
+      this.activeCastAbort[slot] = null;
+      this.activeSpecialAbort[slot] = null;
+      const aerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+      if (isAirborneState(aerial) && isAerialSuspended(aerial)) {
+        const nextAerial = finishAerialSpecial(aerial);
+        if (isPlayer) this.p1Aerial = nextAerial;
+        else this.p2Aerial = nextAerial;
+        this.aerialHoverInk[slot]?.clear();
+        if (attacker && attacker.active) {
+          if (nextAerial.state === "landing") {
+            const landAnim = this.getSpriteAnimKey(attacker, transLevel, "land");
+            if (this.anims.exists(landAnim)) attacker.play(landAnim, true);
+            else attacker.play(animKeyIdle, true);
+            attacker.y = isPlayer ? this.p1StartPos.y : this.p2StartPos.y;
+          } else {
+            const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery", wasSuper);
+            const fallAnim = this.getSpriteAnimKey(attacker, transLevel, "fall");
+            if (recovery && this.anims.exists(recovery) && !wasSuper) {
+              attacker.play(recovery);
+            } else if (this.anims.exists(fallAnim)) {
+              attacker.play(fallAnim);
+            }
+          }
+          attacker.setAlpha(1);
+          attacker.setVisible(true);
+        }
+        if (defender && defender.active) {
+          defender.setVisible(true);
+          if (this.time.now >= (isPlayer ? this.p2InvulnerableUntil : this.p1InvulnerableUntil)) {
+            defender.setAlpha(1);
+          }
+        }
+        if (nextAerial.state === "landing") {
+          this.setActionState(isPlayer, false);
+        }
+        // Mantém ação bloqueada durante aerial_recovery até entered_fall/landed destravar o controle.
+        return;
+      }
+
       if (attacker && attacker.active) {
         const current = attacker.anims.currentAnim?.key;
         const recovery = this.getSpriteCastAnimKey(attacker, transLevel, "recovery",wasSuper);
@@ -5789,9 +6139,6 @@ export default class BattleScene extends Phaser.Scene {
       this.p1HitComboDamage += dmg;
     }
 
-    if (isP) this.isP1Jumping = false;
-    else this.isP2Jumping = false;
-
     const isTargetStunned = this.time.now < (isP ? this.p1StunnedUntil : this.p2StunnedUntil);
     const def = !victimFrozen && !isTargetStunned && (isP ? this.playerDefending : this.enemyDefending);
     const target = isP ? this.player : this.enemy;
@@ -6135,6 +6482,32 @@ export default class BattleScene extends Phaser.Scene {
         if (target.active) target.clearTint();
       });
 
+      const targetAerial = isP ? this.p1Aerial : this.p2Aerial;
+      const isVictimAirborne = isAirborneState(targetAerial);
+      const wasAirborneHit = !def && dmg > 0 && isVictimAirborne;
+      if (wasAirborneHit) {
+        this.cancelActiveSpecial(isP);
+        if (isP) {
+          this.p1ActionActive = false;
+          this.p1SuperActive = false;
+          if (this.p1ActionTimeout) {
+            this.p1ActionTimeout.remove();
+            this.p1ActionTimeout = null;
+          }
+          this.p1Aerial = interruptAerialOnDamage(targetAerial, target.x < attacker.x ? -1 : 1);
+          this.isP1Jumping = true;
+        } else {
+          this.p2ActionActive = false;
+          this.p2SuperActive = false;
+          if (this.p2ActionTimeout) {
+            this.p2ActionTimeout.remove();
+            this.p2ActionTimeout = null;
+          }
+          this.p2Aerial = interruptAerialOnDamage(targetAerial, target.x < attacker.x ? -1 : 1);
+          this.isP2Jumping = true;
+        }
+      }
+
       const isTargetActing = isP ? this.p1ActionActive : this.p2ActionActive;
       // Knockback / Shake effect
       const originalX = target.x;
@@ -6143,14 +6516,14 @@ export default class BattleScene extends Phaser.Scene {
       const knockbackDir = target.x < attacker.x ? -knockbackDist : knockbackDist;
       const rotDir = isP ? -0.1 : 0.1;
 
-      if (!isTargetActing) {
+      if (!isTargetActing || wasAirborneHit) {
         // Do not teleport a fighter to its spawn position whenever hit.
         this.tweens.killTweensOf(target);
         if (!def && dmg > 0) {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim") && victimHp > 0) {
+          if (!wasAirborneHit && isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
@@ -6171,30 +6544,50 @@ export default class BattleScene extends Phaser.Scene {
         }
         // A cancelled airborne tween must also restore the grounded scale.
         const floor = isP ? this.p1StartPos.y : this.p2StartPos.y;
-        if (target.y < floor && !(isP ? this.isP1Jumping : this.isP2Jumping)) {
+        const stillAirborne = isVictimAirborne || (isP ? this.isP1Jumping : this.isP2Jumping);
+        if (target.y < floor && !stillAirborne) {
           target.y = floor;
           target.setScale(3 * Math.sign(target.scaleX || 1), 3);
         }
 
-        this.tweens.add({
-          targets: target,
-          x: Phaser.Math.Clamp(originalX + knockbackDir, 50, 1950),
-          rotation: def ? 0 : rotDir,
-          yoyo: true,
-          duration: def ? 50 : 100,
-          repeat: def ? 1 : 0,
-          ease: "Sine.easeOut",
-          onComplete: () => {
-            if (target.active) {
-              target.clearTint();
-              target.x = originalX;
-              target.rotation = 0;
-              if (this.time.now >= (isP ? this.p1InvulnerableUntil : this.p2InvulnerableUntil)) {
-                target.setAlpha(1);
+        if (stillAirborne) {
+          // While falling under AerialCombat physics, shake rotation only so X/Y stay physical.
+          this.tweens.add({
+            targets: target,
+            rotation: rotDir * 0.7,
+            yoyo: true,
+            duration: 60,
+            onComplete: () => {
+              if (target.active) {
+                target.clearTint();
+                target.rotation = 0;
+                if (this.time.now >= (isP ? this.p1InvulnerableUntil : this.p2InvulnerableUntil)) {
+                  target.setAlpha(1);
+                }
               }
-            }
-          },
-        });
+            },
+          });
+        } else {
+          this.tweens.add({
+            targets: target,
+            x: Phaser.Math.Clamp(originalX + knockbackDir, 50, 1950),
+            rotation: def ? 0 : rotDir,
+            yoyo: true,
+            duration: def ? 50 : 100,
+            repeat: def ? 1 : 0,
+            ease: "Sine.easeOut",
+            onComplete: () => {
+              if (target.active) {
+                target.clearTint();
+                target.x = originalX;
+                target.rotation = 0;
+                if (this.time.now >= (isP ? this.p1InvulnerableUntil : this.p2InvulnerableUntil)) {
+                  target.setAlpha(1);
+                }
+              }
+            },
+          });
+        }
       } else {
         // If acting, just do a small rotation shake to avoid breaking x position
         this.tweens.add({
@@ -6245,12 +6638,18 @@ export default class BattleScene extends Phaser.Scene {
     const targetLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
 
     // 1. Reset guard, shields and posture values
+    this.cancelActiveSpecial(isP);
+    const guardAerial = isP ? this.p1Aerial : this.p2Aerial;
     if (isP) {
       this.playerDefending = false;
       this.p1GuardGauge = 0;
       this.p1ConsecutiveBlocks = 0;
       this.p1StunnedUntil = this.time.now + 2400; // 2.4s dizzy stun window
       if (this.p1Shield) this.p1Shield.setVisible(false);
+      if (isAirborneState(guardAerial)) {
+        this.p1Aerial = interruptAerialOnDamage(guardAerial, -1);
+        this.isP1Jumping = true;
+      }
       this.setActionState(true, false);
     } else {
       this.enemyDefending = false;
@@ -6258,6 +6657,10 @@ export default class BattleScene extends Phaser.Scene {
       this.p2ConsecutiveBlocks = 0;
       this.p2StunnedUntil = this.time.now + 2400; // 2.4s dizzy stun window
       if (this.p2Shield) this.p2Shield.setVisible(false);
+      if (isAirborneState(guardAerial)) {
+        this.p2Aerial = interruptAerialOnDamage(guardAerial, 1);
+        this.isP2Jumping = true;
+      }
       this.setActionState(false, false);
     }
 
@@ -6289,7 +6692,14 @@ export default class BattleScene extends Phaser.Scene {
     if (this.p1Shield) this.p1Shield.setVisible(false);
     if (this.p2Shield) this.p2Shield.setVisible(false);
     this.signatureInk.forEach(ink => ink?.clear());
+    this.aerialHoverInk.forEach(ink => ink?.clear());
     this.kiChargeEffects?.clear();
+    this.cancelActiveSpecial(true);
+    this.cancelActiveSpecial(false);
+    this.p1Aerial = resetAerialToGround(this.p1Aerial, this.p1StartPos?.y ?? 280);
+    this.p2Aerial = resetAerialToGround(this.p2Aerial, this.p2StartPos?.y ?? 280);
+    this.isP1Jumping = false;
+    this.isP2Jumping = false;
     if (this.p1Aura) this.p1Aura.setVisible(false);
     if (this.p2Aura) this.p2Aura.setVisible(false);
     if (this.p1DebugCircle) this.p1DebugCircle.setVisible(false);
@@ -6372,6 +6782,16 @@ export default class BattleScene extends Phaser.Scene {
 
   public handleShutdown() {
     this.kiChargeEffects?.clear();
+    this.cancelActiveSpecial(true);
+    this.cancelActiveSpecial(false);
+    this.aerialHoverInk.forEach((ink) => {
+      try { if (ink?.active) ink.destroy(); } catch {}
+    });
+    this.aerialHoverInk = [undefined, undefined];
+    this.p1Aerial = resetAerialToGround(this.p1Aerial, this.p1StartPos?.y ?? 280);
+    this.p2Aerial = resetAerialToGround(this.p2Aerial, this.p2StartPos?.y ?? 280);
+    this.isP1Jumping = false;
+    this.isP2Jumping = false;
     // 0. HitStop (also resumes the game-wide animation manager)
     this.endHitStop();
 

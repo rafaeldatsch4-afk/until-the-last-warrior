@@ -402,7 +402,7 @@ export class KashimoFighter extends Fighter {
 
       scene.time.delayedCall(630, () => {
         cleanup();
-        if (this.isAlive(scene, attacker)) scene.setActionState(isPlayer, false);
+        if (this.isAlive(scene, attacker)) scene.onSpecialComplete(isPlayer);
       });
       return null as any;
     }
@@ -465,7 +465,7 @@ export class KashimoFighter extends Fighter {
 
     scene.time.delayedCall(680, () => {
       cleanup();
-      if (this.isAlive(scene, attacker)) scene.setActionState(isPlayer, false);
+      if (this.isAlive(scene, attacker)) scene.onSpecialComplete(isPlayer);
     });
     return null as any;
   }
@@ -550,7 +550,7 @@ export class KashimoFighter extends Fighter {
 
       scene.time.delayedCall(1000, () => {
         cleanup();
-        if (this.isAlive(scene, attacker)) scene.setActionState(isPlayer, false);
+        if (this.isAlive(scene, attacker)) scene.onSpecialComplete(isPlayer);
       });
       return null as any;
     }
@@ -624,7 +624,7 @@ export class KashimoFighter extends Fighter {
 
     scene.time.delayedCall(1040, () => {
       cleanup();
-      if (this.isAlive(scene, attacker)) scene.setActionState(isPlayer, false);
+      if (this.isAlive(scene, attacker)) scene.onSpecialComplete(isPlayer);
     });
     return null as any;
   }

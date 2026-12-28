@@ -24,18 +24,38 @@ export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.
   const samples: Point[] = [];
   let radius = 0;
   let transferred = false;
+  let aborted = false;
+  const activeTweens: Phaser.Tweens.Tween[] = [];
+  const trackTween = (cfg: Phaser.Types.Tweens.TweenBuilderConfig) => {
+    const tw = scene.tweens.add(cfg);
+    activeTweens.push(tw);
+    return tw;
+  };
   const drawOrb = (point: Point, scale = 1, alpha = 1) => {
+    if (!orb.active) return;
     orb.setPosition(point.x, point.y).setDisplaySize(radius * 2 * scale, radius * 2 * scale).setAlpha(alpha);
   };
   const dispose = () => {
     scene.events.off(Phaser.Scenes.Events.SHUTDOWN, dispose);
+    scene.registerSpecialAbort?.(isPlayer, null);
     stopFraming();
-    orb.destroy();
-    ink.destroy();
+    for (const tw of activeTweens) {
+      try { if (tw.isPlaying()) tw.stop(); } catch {}
+    }
+    activeTweens.length = 0;
+    if (orb.active) orb.destroy();
+    if (ink.active) ink.destroy();
   };
+  const abort = () => {
+    if (aborted) return;
+    aborted = true;
+    dispose();
+  };
+  scene.registerSpecialAbort?.(isPlayer, abort);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, dispose);
 
   const updateGather = () => {
+    if (aborted || !attacker.active) return;
     if (!transferred && phase.progress >= .88 && attacker.texture.has("spirit-3")) {
       transferred = true;
       attacker.setFrame("spirit-3");
@@ -58,14 +78,15 @@ export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.
   };
 
   const impact = () => {
-    if (!scene.scene.isActive()) return;
+    if (aborted || !scene.scene.isActive()) return;
     scene.createImpactEffect(target.x, target.y + 120, 0x78dbff, "beam");
     scene.takeRangedDamage(!isPlayer, damage);
     ink.clear();
-    scene.tweens.add({
+    trackTween({
       targets: phase, progress: 0, duration: SPIRIT_IMPACT_MS,
-      onUpdate: () => drawOrb(orb, 1 + .1 * (1 - phase.progress), phase.progress),
+      onUpdate: () => { if (!aborted) drawOrb(orb, 1 + .1 * (1 - phase.progress), phase.progress); },
       onComplete: () => {
+        if (aborted) return;
         dispose();
         if (scene.scene.isActive()) {
           scene.playFighterAnimation(attacker, level, "idle");
@@ -76,7 +97,7 @@ export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.
   };
 
   const launch = () => {
-    if (!scene.scene.isActive()) return;
+    if (aborted || !scene.scene.isActive()) return;
     if (scene.anims.exists(release)) attacker.play(release);
     else scene.playFighterAnimation(attacker, level, "punch");
     const start = { x: orb.x, y: orb.y };
@@ -87,9 +108,10 @@ export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.
     const end = { x: target.x, y: Math.min(target.y + 120, scene.arenaGroundY() - radius * .74) };
     scene.soundManager?.playBeamFire();
     phase.progress = 0;
-    scene.tweens.add({
+    trackTween({
       targets: phase, progress: 1, duration: SPIRIT_FLIGHT_MS,
       onUpdate: () => {
+        if (aborted) return;
         const point = flySpiritBomb(start, push, end, phase.progress);
         drawOrb(point);
         samples.push(point);
@@ -110,7 +132,7 @@ export function playSpiritBomb(scene: BattleScene, attacker: Phaser.GameObjects.
   };
 
   updateGather();
-  scene.tweens.add({
+  trackTween({
     targets: phase, progress: 1, duration: SPIRIT_GATHER_MS, onUpdate: updateGather, onComplete: launch,
   });
 }
