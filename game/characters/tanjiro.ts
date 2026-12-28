@@ -376,7 +376,7 @@ export class TanjiroFighter extends Fighter {
         attacker.x = Phaser.Math.Linear(startX, goalX, Math.min(1, t * 1.12));
         // Smooth controlled hop peaking mid-spin below the HUD and returning cleanly to startY
         const lift = Math.sin(Math.PI * Math.min(1, t * 1.08)) * TANJIRO_LIMITS.waterWheelLiftY;
-        attacker.y = startY - Math.max(0, lift);
+        attacker.y = Math.max(20, startY - Math.max(0, lift));
         const center = this.torsoCenter(attacker);
 
         if (ring?.active) {

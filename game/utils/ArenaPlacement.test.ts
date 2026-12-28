@@ -67,3 +67,25 @@ test("Spirit Bomb framing fits the energy, both fighters and floor, then settles
     assert.ok(settling.zoom > view.zoom && settling.zoom < initial.zoom);
   }
 });
+
+test("aerialFocus reserves HUD headroom for apex fighters and settles back when landed", () => {
+  const apex = { left: 370, right: 470, top: 20, bottom: 250 };
+  const grounded = { left: 810, right: 910, top: 274, bottom: 466 };
+  const floor = 466;
+  const base = fitArenaView(apex, grounded, floor, 960, 540, { x: 640, y: 270, zoom: 1 }, 16, false, undefined, false);
+  let framed = base;
+  for (let i = 0; i < 40; i++) {
+    framed = fitArenaView(apex, grounded, floor, 960, 540, framed, 16.6, false, undefined, true);
+  }
+  const topPad = 122;
+  const headRoom = 540 / 2 - topPad;
+  assert.ok(framed.y - headRoom / framed.zoom <= apex.top + 1e-6);
+  assert.ok(framed.zoom < 1);
+  const screenTop = 540 / 2 + (apex.top - framed.y) * framed.zoom;
+  assert.ok(screenTop >= topPad - 1e-6);
+
+  const landed = { left: 370, right: 470, top: 274, bottom: 466 };
+  const returnStep = fitArenaView(landed, grounded, floor, 960, 540, framed, 16.6, false, undefined, false);
+  assert.ok(returnStep.zoom > framed.zoom);
+});
+
