@@ -117,7 +117,6 @@ const config = {
   cyberninja_ssj:{shape:'katana',palette:'redCyber',length:32,grip:[[108,92],[113,91],[126,85],[106,94],[108,93]], bareFirst:true},
   madara_ssj:{shape:'blade',palette:'susanooBlue',length:34,grip:[[128,67],[142,55],[153,51],[145,63],[125,80]], susanoo:'blue', finisherOnly:true},
   itachi_ssj:{shape:'blade',palette:'susanooFire',length:40,grip:[[70,70],[79,67],[149,59],[90,67],[72,77]], susanoo:'fire', finisherOnly:true},
-  chapolim:  {shape:'hammer',palette:'hammer',length:24,grip:[[103,103],[108,94],[115,90],[103,100],[103,102]], bareFirst:true},
 };
 
 // Existing staff/held blade pixels can be present even while the upper body

@@ -348,6 +348,32 @@ export function registerFighterAnimations(
       createTimedAnimation("batman_ssj_batknight", armoredMotion, [["batknight-0", 95], ["batknight-1", 105], ["batknight-2", 110], ["batknight-3", 110], ["batknight-4", 120], ["batknight-5", 100]]);
     }
   }
+  if (key === "chapolim") {
+    const baseMotion = scene.textures.exists("fighter-motion:chapolim") ? scene.textures.get("fighter-motion:chapolim") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      // Ciclo 1 (~1.30s): guarda energética com o Chipote Chillón
+      ["idle-0", 230], ["idle-1", 210], ["idle-2", 220], ["idle-3", 230], ["idle-2", 200], ["idle-1", 210],
+      // Ciclo 2 (~1.42s): respiração pronta para arremessar a marreta
+      ["idle-0", 230], ["idle-1", 210], ["idle-4", 230], ["idle-5", 260], ["idle-4", 230], ["idle-1", 220],
+      // Ciclo 3 (~1.96s): variação alerta com as Anteninhas de Vinil
+      ["idle-0", 210], ["idle-6", 250], ["idle-7", 290], ["idle-8", 280], ["idle-9", 240], ["idle-7", 230], ["idle-6", 210], ["idle-1", 210],
+    ];
+    if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("chapolim_idle", baseMotion, organicIdle, -1);
+      }
+      createTimedAnimation("chapolim_stepin", baseMotion, [["stepin-0", 48], ["stepin-1", 44]]);
+      createTimedAnimation("chapolim_rush", baseMotion, [["rush-0", 80], ["rush-1", 75], ["rush-2", 80], ["rush-3", 80], ["rush-4", 75], ["rush-5", 80]], -1);
+      createTimedAnimation("chapolim_brake", baseMotion, [["brake-0", 54], ["brake-1", 36]]);
+      createTimedAnimation("chapolim_turn", baseMotion, [["turn-0", 58], ["turn-1", 40]]);
+      createTimedAnimation("chapolim_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("chapolim_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("chapolim_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("chapolim_chblast", baseMotion, [["chblast-0", 52], ["chblast-1", 62], ["chblast-2", 115], ["chblast-3", 78], ["chblast-4", 58]]);
+      createTimedAnimation("chapolim_chipote", baseMotion, [["chipote-0", 80], ["chipote-1", 115], ["chipote-2", 160], ["chipote-3", 130], ["chipote-4", 95], ["chipote-5", 85]]);
+      createTimedAnimation("chapolim_megamarreta", baseMotion, [["megamarreta-0", 120], ["megamarreta-1", 150], ["megamarreta-2", 150], ["megamarreta-3", 180], ["megamarreta-4", 160], ["megamarreta-5", 130]]);
+    }
+  }
 
   if (
     key === "goku" ||

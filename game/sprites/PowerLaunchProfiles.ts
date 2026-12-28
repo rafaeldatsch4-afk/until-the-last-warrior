@@ -52,7 +52,7 @@ export const POWER_HAND_TRACKS: Readonly<Record<string, PairTrack>> = {
   goku_ui: [[79,95],[109,88],[116,88]],
   cell: [[84,100],[102,89],[109,90]],
   cell_ssj: [[106,91],[108,87],[116,88]],
-  chapolim: [[87,85],[76,66],[115,103]],
+  chapolim: [[115,90],[112,72],[135,86]],
   cyberninja: [[91,89],[110,86],[115,80]],
   cyberninja_ssj: [[108,90],[123,87],[131,90]],
   frieren: [[105,72],[98,77],[113,78]],

@@ -1,0 +1,84 @@
+{
+  "cellSize": [
+    192,
+    128
+  ],
+  "baselineY": 126,
+  "centerX": 96,
+  "targetBodyHeight": 65,
+  "forms": {
+    "chapolim": {
+      "atlas": "game/assets/fighter-motion/chapolim.png",
+      "size": [
+        1280,
+        574
+      ],
+      "frameCount": 182,
+      "launchTrack": [
+        [
+          115,
+          90
+        ],
+        [
+          112,
+          72
+        ],
+        [
+          135,
+          86
+        ]
+      ],
+      "punchSocket": [
+        137,
+        86
+      ],
+      "castSocket": [
+        135,
+        86
+      ],
+      "roster": "game/assets/roster/chapolim-v1.png",
+      "rosterFrames": [
+        "idle-0",
+        "idle-1",
+        "idle-3",
+        "idle-5",
+        "walk-0",
+        "walk-4",
+        "walk-9",
+        "walk-13",
+        "punch-3",
+        "kick-3",
+        "defend-1",
+        "charge-2"
+      ],
+      "strideCount": 48
+    }
+  },
+  "vfx": {
+    "chapolim": {
+      "file": "game/assets/powers/chapolim-vfx.png",
+      "grid": [
+        4,
+        3
+      ],
+      "cellSize": [
+        192,
+        128
+      ],
+      "frames": [
+        "punch-arc-1",
+        "mallet-arc-2",
+        "mallet-slam-3",
+        "ch-heart-bolt",
+        "ch-muzzle",
+        "chipote-spin",
+        "mega-mallet",
+        "bonk-burst",
+        "antenna-spark",
+        "crater-wave",
+        "hit-spark",
+        "speed-trail"
+      ]
+    }
+  }
+}

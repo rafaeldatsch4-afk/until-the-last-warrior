@@ -2870,7 +2870,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "chapolim" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -5590,6 +5590,8 @@ export default class BattleScene extends Phaser.Scene {
       const level = isP ? this.playerTransformLevel : this.enemyTransformLevel;
       const parryAnim = level > 0 ? "kashimo_ssj_parry" : "kashimo_parry";
       if (this.anims.exists(parryAnim)) target.play(parryAnim);
+    } else if (reaction === "staff-break" && defenderKey === "chapolim") {
+      if (this.anims.exists("chapolim_parry")) target.play("chapolim_parry");
     }
     const animatedDodge = reaction === "dodge" && (senseGuard
       ? this.animateSpiderSenseContact(isP, "power")
@@ -6148,7 +6150,7 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman") && victimHp > 0) {
+          if (isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
