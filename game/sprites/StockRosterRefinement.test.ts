@@ -4,19 +4,19 @@ import { test } from "node:test";
 import { INITIAL_CHARACTERS } from "../data";
 import { maxTransformLevel } from "../utils/FighterRules";
 
-const atlasBased = new Set(["leonardo", "frieren", "chapolim", "optimus", "itachi", "obito", "dio"]);
+const atlasBased = new Set(["leonardo", "frieren", "optimus", "itachi", "obito", "dio"]);
 const generatedFromStock = new Set(["saitama", "jotaro"]);
 
-test("the 9 remaining HD-overlay fighters cover 15 stock forms without including Mini P.E.K.K.A.", () => {
+test("the 8 remaining HD-overlay fighters cover 14 stock forms without including Mini P.E.K.K.A.", () => {
   const requested = INITIAL_CHARACTERS.filter(c => atlasBased.has(c.key) || generatedFromStock.has(c.key));
   const levels = (c: typeof INITIAL_CHARACTERS[number]) => c.transformAvailable ? maxTransformLevel(c) + 1 : 1;
-  assert.equal(requested.length, 9);
-  assert.equal(requested.reduce((sum, c) => sum + levels(c), 0), 15);
+  assert.equal(requested.length, 8);
+  assert.equal(requested.reduce((sum, c) => sum + levels(c), 0), 14);
   const names = ["", "_ssj", "_ui"];
   const expected = requested.filter(c => atlasBased.has(c.key)).flatMap(c =>
     names.slice(0, levels(c)).map(s => c.key + s + "-hd.json"));
   const actual = readdirSync(new URL("../assets/fighter-illustration/", import.meta.url))
     .filter(path => path.endsWith("-hd.json"));
-  assert.equal(expected.length, 12);
+  assert.equal(expected.length, 11);
   assert.deepEqual(actual.sort(), expected.sort());
 });

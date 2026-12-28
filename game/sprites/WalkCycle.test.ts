@@ -116,7 +116,8 @@ test('all generated walk atlases retain continuous handoffs and bounded torso co
     if (count) errors.set(file, Math.sqrt(sum / count));
   }
   // This is a regression floor, not visual approval of the remaining atlas art.
-  assert.ok([...errors.values()].filter(error => error < 1.4).length >= 34);
+  // Chapolin (V7.33) uses the 48-cel contactGait crossing stride like Luffy/Batman/Spider-Man.
+  assert.ok([...errors.values()].filter(error => error < 1.4).length >= 33);
   assert.ok(errors.get('itachi_ssj.json')! < 1.6);
   assert.ok(errors.get('optimus.json')! < 1.2);
   assert.ok(errors.get('madara_ssj.json')! < 4.2);

@@ -9,7 +9,7 @@ test("all roster fighters and forms have a three-hit chain with one contact pose
   const dir = new URL("../assets/fighter-motion-generated/", import.meta.url);
   const files = readdirSync(dir).filter(name => name.endsWith(".json"));
   for (const {key} of INITIAL_CHARACTERS) assert.ok(usesPlantedCombat(key), key);
-  for (const file of [...files, "spiderman.virtual", "batman.virtual", "custom_999.virtual"]) {
+  for (const file of [...files, "spiderman.virtual", "batman.virtual", "chapolim.virtual", "custom_999.virtual"]) {
     const key = file.split(".")[0];
     const atlas = file.endsWith(".json") ? JSON.parse(readFileSync(new URL(file, dir), "utf8")) : null;
     const has = (f: string) => atlas ? f in atlas.frames : /^(idle|punch|kick|charge|defend)-/.test(f);
@@ -37,7 +37,7 @@ test("specific weapon and tail strikes load their drawn contact cels", () => {
     ["minipekka_ssj", ["combo-1-3","combo-2-3","combo-3-3"]],
     ["cyberninja", ["punch-3","combo-2-3","combo-3-3"]],
     ["cyberninja_ssj", ["punch-3","combo-2-3","combo-3-3"]],
-    ["chapolim", ["punch-3","combo-2-3","combo-3-3"]],
+    ["chapolim", ["combo-1-3","combo-2-3","combo-3-3"]],
     ["obito_ssj", ["combo-1-3","combo-2-3","combo-3-3"]],
     ["madara_ssj", ["punch-3","kick-3","combo-3-3"]],
     ["itachi_ssj", ["punch-3","punch-3","combo-3-3"]],
