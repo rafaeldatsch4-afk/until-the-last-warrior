@@ -2,6 +2,7 @@ import { ROSTER_LANDMARKS } from "./RosterCombatPolish";
 import guardianHands from "./guardian-hands.json";
 import poses from "./combat-poses.json";
 import type { MotionSocketMap } from "./FighterMotionClips";
+import { getGokuAerialSocket } from "../utils/GokuAerialArt";
 /** Reviewed pixel coordinates in the 192 × 128, untrimmed runtime frames.
  * These sockets belong to the art, not the physics body's empty upper half.
  * 8 = extended hand/weapon, 11 = casting or aura pose, depending on the sheet.
@@ -33,13 +34,14 @@ export function getAttackSocket(sprite: CombatSprite, override?: Point): { x: nu
   const motions = sprite.texture.motionSockets;
   const [action, index] = String(sprite.frame.name).split("-");
   const body = sprite.texture.key.replace(/^fighter-motion:/, "");
+  const aerialGokuPoint = getGokuAerialSocket(sprite.texture.key, sprite.frame.name);
   const motionPoint = (motions ? ROSTER_LANDMARKS[body]?.[String(sprite.frame.name)] : undefined)
     ?? motions?.frames?.[String(sprite.frame.name)] ?? (action === "special"
     ? (Number(index) < 3 ? motions?.windup : motions?.special)
     : motions?.punch);
   const sourceHands = sprite.texture.customFrameHands
     ?? (guardianHands as unknown as Record<string, readonly Point[]>)[sprite.texture.key];
-  const point: Point = override ?? motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
+  const point: Point = override ?? aerialGokuPoint ?? motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]
     : sprite.texture.key.startsWith("batman") ? [134, 90]

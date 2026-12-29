@@ -2331,6 +2331,8 @@ export default class BattleScene extends Phaser.Scene {
     try { specAbort?.(); } catch {}
     try { this.effects?.cancelBeamsFor(isPlayer); } catch {}
     this.aerialHoverInk[slot]?.clear();
+    const sprite = isPlayer ? this.player : this.enemy;
+    if (sprite?.active && sprite.rotation !== 0) sprite.setRotation(0);
     if (!keepAerialState) {
       if (isPlayer) this.p1SuperActive = false;
       else this.p2SuperActive = false;
@@ -4570,6 +4572,7 @@ export default class BattleScene extends Phaser.Scene {
       if (done) return;
       done = true;
       detach();
+      if (attacker.active && attacker.rotation !== 0) attacker.setRotation(0);
     };
     const detach = () => {
       if (this.activeCastAbort[slot] === abort) this.activeCastAbort[slot] = null;
@@ -4593,13 +4596,16 @@ export default class BattleScene extends Phaser.Scene {
         this.p2Aerial = enterAerialExecute(this.p2Aerial, this.p2Aerial.actionToken);
       }
       const ink = this.add.graphics().setName("power-release").setDepth(attacker.depth + 1);
-      const origin = castOrigin();
+      const initialOrigin = castOrigin();
       const phase = {age:0};
       const duration = low ? 270 : 330;
       this.tweens.add({
         targets:phase, age:duration, duration,
-        onUpdate: () => drawPowerAccent(ink, {...origin, direction:facing, age:phase.age,
-          duration, color:visibleColor, low, fighter, super:isSuper, phase:"release"}),
+        onUpdate: () => {
+          const curOrigin = attacker.active ? castOrigin() : initialOrigin;
+          drawPowerAccent(ink, {...curOrigin, direction:facing, age:phase.age,
+            duration, color:visibleColor, low, fighter, super:isSuper, phase:"release"});
+        },
         onComplete: () => ink.destroy(),
       });
       try {
@@ -5378,6 +5384,7 @@ export default class BattleScene extends Phaser.Scene {
         else this.p2Aerial = nextAerial;
         this.aerialHoverInk[slot]?.clear();
         if (attacker && attacker.active) {
+          if (attacker.rotation !== 0) attacker.setRotation(0);
           if (nextAerial.state === "landing") {
             const landAnim = this.getSpriteAnimKey(attacker, transLevel, "land");
             if (this.anims.exists(landAnim)) attacker.play(landAnim, true);

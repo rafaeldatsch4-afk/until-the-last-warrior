@@ -8,7 +8,7 @@ import { plantedClips } from "./PlantedCombat";
 import { kiChargeProfile } from "./KiChargeProfiles";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 import { previewMotionResolution } from "../creator/PreviewResolution";
-import { GOKU_AERIAL_FALLBACK_CLIPS, GOKU_AERIAL_FORMS, GOKU_AERIAL_SHEET_CLIPS, GOKU_AERIAL_TEXTURES, gokuAerialCastKey } from "../utils/GokuAerialArt";
+import { GOKU_AERIAL_FALLBACK_CLIPS, GOKU_AERIAL_FORMS, GOKU_AERIAL_SHEET_CLIPS, GOKU_AERIAL_SHEET_FRAMES, GOKU_AERIAL_TEXTURES, gokuAerialCastKey } from "../utils/GokuAerialArt";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
@@ -393,10 +393,12 @@ export function registerFighterAnimations(
       const sheetKey = GOKU_AERIAL_TEXTURES[form];
       if (scene.textures.exists(sheetKey)) {
         const sheet = scene.textures.get(sheetKey);
-        for (const phase of ["windup", "release", "recovery"] as const) {
-          createTimedAnimation(gokuAerialCastKey(form, phase), sheet, GOKU_AERIAL_SHEET_CLIPS[phase]);
+        if (GOKU_AERIAL_SHEET_FRAMES.every((f) => sheet.has(f))) {
+          for (const phase of ["windup", "release", "recovery"] as const) {
+            createTimedAnimation(gokuAerialCastKey(form, phase), sheet, GOKU_AERIAL_SHEET_CLIPS[phase]);
+          }
+          continue;
         }
-        continue;
       }
       const motionKey = motionTextureKey(form);
       if (!scene.textures.exists(motionKey)) continue;
