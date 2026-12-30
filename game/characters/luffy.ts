@@ -7,6 +7,8 @@ import { Fighter } from "./base/Fighter";
 import type { AttackParams } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { elasticArmPoints, elasticArtSocket, elasticFistHits, luffyBarrageStroke, luffyBarrageArm, luffyBarrageBand, luffyBarrageShoulder, luffyForm, LUFFY_BARRAGE_BANDS, LUFFY_BARRAGE_REAR_BANDS, LUFFY_BARRAGE_LOWER, LUFFY_MOVES } from "../utils/LuffyElastic";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import { computeLuffyAerialDropY, envelopeCenter, isFighterAirborneForAim, sweptCircleHitsEnvelope } from "../utils/AerialProjectile";
 
 type Move = keyof typeof LUFFY_MOVES;
 type Point = { x: number; y: number };
@@ -56,14 +58,7 @@ export class LuffyFighter extends Fighter {
     // Show one fully retracting fist at a time; successive strikes are not clones.
     const gap = isGatling ? extendMs+pullMs : move === "super" && !isBajrang ? 62 : 0;
     const count = isBajrang ? 1 : isGatling ? 6 : spec.heads;
-    const originalHand=scene.getHandPosition(isPlayer);
-    const aimX = originalHand.x;
-    const travel = isBajrang
-      ? Math.max(46, Math.min(spec.reach[form], (defender.x - aimX) * facing))
-      : spec.reach[form];
-    const tick = { ms: 0 };
-    let hit = false;
-    let interrupted = false;
+    const short = move === "jab";
     const base = form === 0 && attacker.texture.has("elastic-release");
     const straightBarrage=base && isGatling;
     const matchedBarrage=straightBarrage && attacker.texture.has("elastic-barrage-swatch") &&
@@ -77,6 +72,44 @@ export class LuffyFighter extends Fighter {
         .setName(i===4?"luffy-barrage-shoulder":"luffy-barrage-body")
         .setDepth(attacker.depth+.004).setVisible(false))
       : undefined;
+    // Set the launch pose BEFORE sampling the hand socket so 1st and consecutive
+    // casts compute the exact same shoulder/hand coordinates.
+    const hold = scene.getAnimKey(this.key, transformLevel, "castrelease");
+    if (scene.anims.exists(hold) && (short || attacker.anims.currentAnim?.key !== hold)) {
+      attacker.play({key:hold, startFrame:2});
+    }
+    if (base) {
+      attacker.anims.stop();
+      attacker.setFrame(shoulderArt?LUFFY_BARRAGE_LOWER:"elastic-release");
+    }
+    const originalHand=scene.getHandPosition(isPlayer);
+    const aimX = originalHand.x;
+    const travel = isBajrang
+      ? Math.max(46, Math.min(spec.reach[form], (defender.x - aimX) * facing))
+      : spec.reach[form];
+    const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+    const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+    const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+    const aerialDrop = (!isBajrang && !whip && !isGatling)
+      ? computeLuffyAerialDropY(originalHand.x, originalHand.y, facing, travel, arenaFighterEnvelope(defender), isAirborne, scene.arenaGroundY())
+      : { targetY: originalHand.y, travelX: travel, isDiagonal: false, pitchRad: 0 };
+    const effectiveTravel = aerialDrop.isDiagonal ? aerialDrop.travelX : travel;
+    const side = isPlayer ? 0 : 1;
+    if (scene.effects) {
+      const endX = originalHand.x + facing * effectiveTravel;
+      const dy = aerialDrop.targetY - originalHand.y;
+      const dist = Math.hypot(facing * effectiveTravel, dy) || 1;
+      scene.effects.lastProjectileBySide[side] = {
+        originX: originalHand.x, originY: originalHand.y, endX, endY: aerialDrop.targetY,
+        dx: (facing * effectiveTravel) / dist, dy: dy / dist, distance: dist,
+        pitchRad: aerialDrop.pitchRad, bodyTiltRad: 0, direction: facing,
+        isDiagonal: aerialDrop.isDiagonal, visualAngleRad: Math.atan2(dy, facing * effectiveTravel),
+        hitApplied: false, moveTag: `luffy_${move}_f${form}`,
+      };
+    }
+    const tick = { ms: 0 };
+    let hit = false;
+    let interrupted = false;
     const strikeLimits:Array<number | undefined>=Array(count);
     let previous: (Point | undefined)[] = Array(count);
     const fx = scene.add.graphics().setDepth(attacker.depth + 1).setName("luffy-elastic-" + move);
@@ -104,21 +137,6 @@ export class LuffyFighter extends Fighter {
       }
       art.forEach(({fist,arms}) => { fist.destroy(); arms.forEach(piece=>piece.destroy()); });
     };
-
-    // A held launch pose keeps the socket stable; the arm is attached to that
-    // socket each frame, even if an interrupted caster is pushed or falls.
-    const hold = scene.getAnimKey(this.key, transformLevel, "castrelease");
-    const short = move === "jab";
-    // Use the launch pose for ranged jabs too, with a shorter casting action.
-    if (scene.anims.exists(hold) && (short || attacker.anims.currentAnim?.key !== hold)) {
-      attacker.play({key:hold, startFrame:2});
-    }
-    // Reuse the generated local punch pose, but render only through the forearm
-    // seam; the animated wrist and fist replace the original tip, not overlay it.
-    if (base) {
-      attacker.anims.stop();
-      attacker.setFrame(shoulderArt?LUFFY_BARRAGE_LOWER:"elastic-release");
-    }
     if(isBajrang) bajrangRig=gear5Shoulders(attacker,0);
     const draw = () => {
       if (!fx.active) return;
@@ -129,7 +147,9 @@ export class LuffyFighter extends Fighter {
       fx.clear();
       const hand = bajrangRig?bajrangRig.socket(119,77,false):scene.getHandPosition(isPlayer);
       const restLength = base ? 12*Math.abs(attacker.scaleX) : 0;
-      const targetY=defender.y+(base?68:78);
+      const targetY = aerialDrop.isDiagonal
+        ? envelopeCenter(arenaFighterEnvelope(defender)).y
+        : defender.y+(base?68:78);
       for (let i = 0; i < count; i++) {
         const age = tick.ms - i * gap;
         const {fist, arms, rear} = art[i];
@@ -143,16 +163,21 @@ export class LuffyFighter extends Fighter {
         const s = out ? 1 - (1 - raw) ** (isBajrang ? 1.5 : 2) : 1 - raw * raw * (3 - 2 * raw);
         const radius = isBajrang ? 14 + 58 * s : short ? 10 : 14;
         const lane = i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 16;
-        // Bajrang rises on an arc and comes down at full extension. No fighter
-        // movement, opponent teleportation, or guaranteed hit is introduced.
-        let endY = hand.y + lane * s -
-          (isBajrang ? 183 * Math.sin(Math.PI * s) : whip ? 96 * Math.sin(Math.PI * s) : 8 * Math.sin(Math.PI * s));
-        let extension=(travel-i*14)*s;
+        // Bajrang rises on an arc and comes down at full extension. Aerial
+        // stretched punches dip toward the locked torso altitude without stabbing into the floor.
+        const maxFloorY = scene.arenaGroundY() - 24;
+        const liveDrop = aerialDrop.isDiagonal ? Math.max(0, aerialDrop.targetY - hand.y) : 0;
+        let endY = Math.min(
+          maxFloorY,
+          hand.y + lane * s + liveDrop * s -
+            (isBajrang ? 183 * Math.sin(Math.PI * s) : whip ? 96 * Math.sin(Math.PI * s) : 8 * Math.sin(Math.PI * s)),
+        );
+        let extension=(effectiveTravel-i*14)*s;
         let endX=hand.x+facing*(restLength+extension);
         let drive=0;
         if (straightBarrage) {
           const path=luffyBarrageStroke(hand,{x:defender.x,y:targetY},facing,
-            restLength,travel-i*14,s,out,strikeLimits[i]);
+            restLength,effectiveTravel-i*14,s,out,strikeLimits[i]);
           strikeLimits[i]=path.contactLimit;
           endX=path.x;endY=path.y;drive=path.drive;
         } else if (base) {
@@ -226,10 +251,14 @@ export class LuffyFighter extends Fighter {
         previous[i] = {x:endX,y:endY};
         // One damage event per action, not one for every visual barrage fist.
         const inside = (defender.x - attacker.x) * facing >= 0;
+        const hitNow = aerialDrop.isDiagonal
+          ? sweptCircleHitsEnvelope(last.x, last.y, endX, endY, radius + 18, arenaFighterEnvelope(defender)).hit
+          : elasticFistHits(defender.x, targetY, last.x, last.y, endX, endY, radius + 28);
         if (!hit && inside && (out || (isBajrang && age<=extendMs+40)) &&
             (isBajrang?s>=.82:(s > .11 || last.x !== hand.x)) &&
-            elasticFistHits(defender.x, targetY, last.x,last.y,endX,endY,radius+28)) {
+            hitNow) {
           hit = true;
+          if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
           const damage = Math.floor(spec.damage[form] * scene.getDamageMultiplier(transformLevel, isPlayer));
           // Physical rubber limbs can be blocked or dodged but not erased like a projectile.
           scene.takeDamage(!isPlayer, damage);
@@ -241,7 +270,10 @@ export class LuffyFighter extends Fighter {
       targets: tick, ms: duration, duration, ease: "Linear", onUpdate: draw,
       onComplete: () => {
         clear();
-        if (!interrupted && attacker.active && scene.scene.isActive() && !scene.isBattleOver) scene.onSpecialComplete(isPlayer);
+        if (!interrupted && attacker.active && scene.scene.isActive() && !scene.isBattleOver) {
+          if (move === "jab") scene.finishKiRecovery(isPlayer, transformLevel);
+          else scene.onSpecialComplete(isPlayer);
+        }
       },
     });
     draw();

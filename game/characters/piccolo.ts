@@ -1,4 +1,6 @@
-import { getAttackDirection } from "../sprites/CombatPoses";
+import { getAttackDirection, getAttackSocket } from "../sprites/CombatPoses";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import { envelopeCenter } from "../utils/AerialProjectile";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -20,62 +22,50 @@ export class PiccoloFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker.x;
-    const startY = attacker.y;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
-      // Piccolo Ki: Eye laser
+      // Piccolo Ki: Twin Eye Laser from eye socket
       bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(50, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
-        const hand = bs.getHandPosition(isPlayer);
-        const beam1 = bs.add
-          .rectangle(
-            hand.x,
-            hand.y,
-            Math.abs(target.x - attacker.x),
-            2,
-            0xff0000,
-          )
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(5);
-        const beam2 = bs.add
-          .rectangle(
-            hand.x,
-            hand.y,
-            Math.abs(target.x - attacker.x),
-            2,
-            0xff0000,
-          )
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(5);
-
-        bs.tweens.add({
-          targets: [beam1, beam2],
-          alpha: 0,
-          duration: 150,
-          onComplete: () => {
-            beam1.destroy();
-            beam2.destroy();
+        const dir = getAttackDirection(attacker);
+        const eye = getAttackSocket(attacker, [102, 68]);
+        const dmg = Math.floor((isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transformLevel));
+        bs.effects?.fireInstantAerialRay({
+          isPlayer,
+          attacker,
+          target,
+          origin: eye,
+          direction: dir,
+          halfHeight: 10,
+          damage: dmg,
+          moveTag: "piccolo_eye_laser",
+          impactColor: 0xff0000,
+          renderRay: (traj: any) => {
+            const g = bs.add.graphics().setDepth(5);
+            for (const oy of [-3, 3]) {
+              g.lineStyle(2.5, 0xff0000, 1);
+              g.beginPath();
+              g.moveTo(traj.originX, traj.originY + oy);
+              g.lineTo(traj.endX, traj.endY + oy);
+              g.strokePath();
+            }
+            bs.tweens.add({
+              targets: g,
+              alpha: 0,
+              duration: 150,
+              onComplete: () => g.destroy(),
+            });
           },
         });
 
-        bs.createImpactEffect(target.x, target.y + 120, 0xff0000);
-        bs.takeRangedDamage(
-          !isPlayer,
-          Math.floor(
-            (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transformLevel),
-          ),
-        );
-
         bs.time.delayedCall(100, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transformLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transformLevel);
         });
       });
     }
@@ -105,8 +95,9 @@ export class PiccoloFighter extends Fighter {
     } = params;
     const bs = scene as any;
 
-    // specialHellzoneGrenade
+    // specialHellzoneGrenade (preserves orbiting/homing identity)
     const dmg = Math.floor(105 * bs.getDamageMultiplier(transformLevel));
+    const initCenter = envelopeCenter(arenaFighterEnvelope(target));
 
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
@@ -115,8 +106,8 @@ export class PiccoloFighter extends Fighter {
     for (let i = 0; i < orbCount; i++) {
       const angle = (i / orbCount) * Math.PI * 2;
       const dist = 200;
-      const ox = target.x + Math.cos(angle) * dist;
-      const oy = target.y - 50 + Math.sin(angle) * dist;
+      const ox = initCenter.x + Math.cos(angle) * dist;
+      const oy = initCenter.y + Math.sin(angle) * dist;
 
       const orbGlow = bs.add
         .circle(ox, oy, 25, 0xffff00)
@@ -137,8 +128,8 @@ export class PiccoloFighter extends Fighter {
       // Orbiting effect
       bs.tweens.add({
         targets: [orb, orbGlow],
-        x: target.x + Math.cos(angle + Math.PI) * dist,
-        y: target.y - 50 + Math.sin(angle + Math.PI) * dist,
+        x: initCenter.x + Math.cos(angle + Math.PI) * dist,
+        y: initCenter.y + Math.sin(angle + Math.PI) * dist,
         duration: 1000,
         ease: "Sine.easeInOut",
         yoyo: true,
@@ -147,10 +138,17 @@ export class PiccoloFighter extends Fighter {
     }
 
     bs.time.delayedCall(1200, () => {
-      if (!bs.scene.isActive()) return;
+      if (!bs.scene.isActive() || !target.active) {
+        orbs.forEach((o) => {
+          try { o.orb.destroy(); o.orbGlow.destroy(); } catch {}
+        });
+        if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+        return;
+      }
 
       orbs.forEach((o, i) => {
         bs.tweens.killTweensOf([o.orb, o.orbGlow]); // Stop orbiting
+        const dest = envelopeCenter(arenaFighterEnvelope(target));
 
         // Trail
         const trail = bs.add
@@ -165,8 +163,8 @@ export class PiccoloFighter extends Fighter {
 
         bs.tweens.add({
           targets: [o.orb, o.orbGlow],
-          x: target.x + Phaser.Math.Between(-30, 30),
-          y: target.y + 120 + Phaser.Math.Between(-30, 30),
+          x: dest.x + Phaser.Math.Between(-30, 30),
+          y: dest.y + Phaser.Math.Between(-30, 30),
           duration: 350,
           delay: i * 30,
           ease: "Back.easeIn",
@@ -189,8 +187,8 @@ export class PiccoloFighter extends Fighter {
             bs.createImpactEffect(o.orb.x, o.orb.y, 0xffff00, "melee");
 
             if (i === orbs.length - 1) {
-
-              bs.createImpactEffect(target.x, target.y + 120, 0xffff00, "beam");
+              const hitPt = envelopeCenter(arenaFighterEnvelope(target));
+              bs.createImpactEffect(hitPt.x, hitPt.y, 0xffff00, "beam");
               bs.takeRangedDamage(!isPlayer, dmg);
               bs.onSpecialComplete(isPlayer);
             }

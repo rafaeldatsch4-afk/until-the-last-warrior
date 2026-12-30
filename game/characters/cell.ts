@@ -26,40 +26,41 @@ export class CellFighter extends Fighter {
     } else {
       bs.playFighterAnimation(attacker, transformLevel, "punch");
       bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
-        const beam = bs.add
-          .rectangle(
-            hand.x,
-            hand.y,
-            Math.abs(target.x - attacker.x),
-            2,
-            0xffff00,
-          )
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(5);
-        bs.tweens.add({
-          targets: beam,
-          alpha: 0,
-          duration: 150,
-          onComplete: () => beam.destroy(),
+        const dir = getAttackDirection(attacker);
+        const dmg = Math.floor((isComboFinisher ? 18 : 10) * bs.getDamageMultiplier(transformLevel));
+        bs.effects?.fireInstantAerialRay({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          halfHeight: 10,
+          damage: dmg,
+          moveTag: "cell_ki",
+          impactColor: 0xffff00,
+          renderRay: (traj: any) => {
+            const g = bs.add.graphics().setDepth(5);
+            g.lineStyle(3, 0xffff00, 1);
+            g.beginPath();
+            g.moveTo(traj.originX, traj.originY);
+            g.lineTo(traj.endX, traj.endY);
+            g.strokePath();
+            bs.tweens.add({
+              targets: g,
+              alpha: 0,
+              duration: 150,
+              onComplete: () => g.destroy(),
+            });
+          },
         });
-
-        bs.createImpactEffect(target.x, target.y + 120, 0xffff00);
-        bs.takeRangedDamage(
-          !isPlayer,
-          Math.floor(
-            (isComboFinisher ? 18 : 10) *
-              bs.getDamageMultiplier(transformLevel),
-          ),
-        );
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transformLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transformLevel);
         });
       });
     }

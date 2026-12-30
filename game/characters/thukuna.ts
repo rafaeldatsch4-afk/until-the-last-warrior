@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
+import { spriteAngleForDirection } from "../utils/AerialProjectile";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -28,48 +30,42 @@ export class ThukunaFighter extends Fighter {
     } else {
       // Thukuna Ki: Fire Arrow
       bs.playFighterAnimation(attacker, transLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 25 : 15) * bs.getDamageMultiplier(transLevel));
       bs.time.delayedCall(150, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
         const arrow = bs.add
-          .triangle(
-            hand.x,
-            hand.y,
-            0,
-            -10,
-            0,
-            10,
-            attacker.x < target.x ? 30 : -30,
-            0,
-            0xff4500,
-          )
+          .triangle(hand.x, hand.y, 0, -10, 0, 10, dir > 0 ? 30 : -30, 0, 0xff4500)
           .setDepth(5);
 
-        bs.tweens.add({
-          targets: arrow,
-          x: target.x,
-          duration: 150,
-          onComplete: () => {
-            arrow.destroy();
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, 0xff4500);
-            bs.takeRangedDamage(
-              !isPlayer,
-              Math.floor(
-                (isComboFinisher ? 25 : 15) *
-                  bs.getDamageMultiplier(transLevel),
-              ),
-            );
+        const traj = bs.effects?.launchFreeProjectile({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          maxDistance: 1000,
+          radius: 18,
+          damage: dmg,
+          duration: 210,
+          moveTag: "thukuna_fire_arrow_ki",
+          impactColor: 0xff4500,
+          createVisual: (t) => {
+            arrow.setRotation(spriteAngleForDirection(t.dx, t.dy, dir < 0));
+            return arrow;
+          },
+          onHit: () => {
             bs.cameras.main.shake(150, 0.02);
           },
         });
+        if (!traj) arrow.destroy();
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }

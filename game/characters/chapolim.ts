@@ -4,6 +4,12 @@ import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
 import { comboSlot } from "../sprites/PlantedCombat";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  sweptCircleHitsEnvelope,
+} from "../utils/AerialProjectile";
 import {
   CHAPOLIM_LIMITS,
   CHAPOLIM_VFX,
@@ -212,17 +218,46 @@ export class ChapolimFighter extends Fighter {
         torso.y + 34,
       );
       const targetCenter = getAttackSocket(defender, [96, 90]);
-      const endY = Phaser.Math.Clamp(
-        targetCenter.y + wave.yOffset * 0.4,
-        startY - CHAPOLIM_LIMITS.kiBlastMaxHomY,
-        startY + CHAPOLIM_LIMITS.kiBlastMaxHomY,
-      );
-      const endX = Phaser.Math.Clamp(
-        startX + facing * CHAPOLIM_LIMITS.kiBlastRange,
-        CHAPOLIM_LIMITS.arenaMinX,
-        CHAPOLIM_LIMITS.arenaMaxX,
-      );
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = isAirborne
+        ? computeProjectileTrajectory(startX, startY, facing, arenaFighterEnvelope(defender), {
+            isAirborne: true,
+            maxDistance: CHAPOLIM_LIMITS.kiBlastRange,
+            groundY: scene.arenaGroundY(),
+            pitchOffsetRad: wave.angleDeg * (Math.PI / 180) * 0.4,
+          })
+        : null;
+      const endY = traj
+        ? traj.endY
+        : Phaser.Math.Clamp(
+            targetCenter.y + wave.yOffset * 0.4,
+            startY - CHAPOLIM_LIMITS.kiBlastMaxHomY,
+            startY + CHAPOLIM_LIMITS.kiBlastMaxHomY,
+          );
+      const endX = traj
+        ? traj.endX
+        : Phaser.Math.Clamp(
+            startX + facing * CHAPOLIM_LIMITS.kiBlastRange,
+            CHAPOLIM_LIMITS.arenaMinX,
+            CHAPOLIM_LIMITS.arenaMaxX,
+          );
       const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects && traj) {
+        scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: "chapolim_heart_ki" };
+      } else if (scene.effects) {
+        const dx = endX - startX, dy = endY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX, endY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: false, visualAngleRad: Math.atan2(dy, dx),
+          hitApplied: false, moveTag: "chapolim_heart_ki",
+        };
+      }
 
       if (hasTex) {
         const muzzle = scene.add
@@ -268,12 +303,14 @@ export class ChapolimFighter extends Fighter {
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !projectile.active || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
-          const sweptHit = chapolimProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
+          const sweptHit = traj
+            ? sweptCircleHitsEnvelope(prevX, prevY, projectile.x, projectile.y, 24, arenaFighterEnvelope(defender)).hit
+            : chapolimProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
           prevX = projectile.x;
           prevY = projectile.y;
           if (sweptHit) {
             hit = true;
-            // Phaser 3.90 safety: tween.stop() defers removal until all tweened properties update.
+            if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
             tween.stop();
             if (hasTex) {
               const burst = scene.add
@@ -305,8 +342,7 @@ export class ChapolimFighter extends Fighter {
           if (hit) return;
           if (projectile.active) projectile.destroy();
           if (isLastWave && isCurrent() && acting() && this.isAlive(scene, attacker)) {
-            const idle = scene.getAnimKey(this.key, transformLevel, "idle");
-            if (scene.anims.exists(idle)) attacker.play(idle, true);
+            scene.finishKiRecovery(isPlayer, transformLevel);
           }
         },
       });
@@ -318,7 +354,7 @@ export class ChapolimFighter extends Fighter {
 
     scene.time.delayedCall(spec.recoveryMs, () => {
       if (isCurrent() && acting() && this.isAlive(scene, attacker)) {
-        scene.setActionState(isPlayer, false);
+        scene.finishKiRecovery(isPlayer, transformLevel);
       }
     });
 
@@ -395,11 +431,27 @@ export class ChapolimFighter extends Fighter {
       const startX = hand.x + facing * 14;
       const startY = hand.y - 6;
       const initialTarget = this.torsoCenter(defender);
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
       const maxX = Phaser.Math.Clamp(
         initialTarget.x + facing * 36,
         CHAPOLIM_LIMITS.arenaMinX,
         CHAPOLIM_LIMITS.arenaMaxX,
       );
+      const lockedOutY = initialTarget.y;
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects) {
+        const dx = maxX - startX, dy = lockedOutY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX: maxX, endY: lockedOutY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: isAirborne && lockedOutY - startY >= 56,
+          visualAngleRad: Math.atan2(dy, dx), hitApplied: false, moveTag: "chapolim_chipote",
+        };
+      }
 
       const chipote: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle = hasTex
         ? scene.add
@@ -423,7 +475,6 @@ export class ChapolimFighter extends Fighter {
         if (!this.isAlive(scene, attacker) || !chipote.active) {
           cleanup();
           if (this.isAlive(scene, attacker)) {
-            scene.playFighterAnimation(attacker, transformLevel, "idle");
             scene.onSpecialComplete(isPlayer);
           }
           return;
@@ -447,7 +498,6 @@ export class ChapolimFighter extends Fighter {
           onComplete: () => {
             cleanup();
             if (this.isAlive(scene, attacker)) {
-              scene.playFighterAnimation(attacker, transformLevel, "idle");
               scene.onSpecialComplete(isPlayer);
             }
           },
@@ -487,17 +537,20 @@ export class ChapolimFighter extends Fighter {
         ease: "Sine.easeInOut",
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (impacted || returning || !chipote.active || !this.isAlive(scene, attacker)) return;
-          const dc = this.torsoCenter(defender);
+          // Outbound trajectory locked at release (no homing mid-flight); return still tracks live hand.
           const nextX = Phaser.Math.Linear(startX, maxX, out.t);
-          const nextY = Phaser.Math.Linear(startY, dc.y, out.t) - Math.sin(Math.PI * out.t) * 34;
+          const nextY = Phaser.Math.Linear(startY, lockedOutY, out.t) - Math.sin(Math.PI * out.t) * 34;
           chipote.setPosition(nextX, nextY);
           chipote.setAngle(facing * out.t * 900);
-          const sweptHit = chapolimProjectileHitsSweep(prevX, prevY, nextX, nextY, dc.x, dc.y, 62, 82);
+          const dc = this.torsoCenter(defender);
+          const sweptHit = isAirborne
+            ? sweptCircleHitsEnvelope(prevX, prevY, nextX, nextY, 34, arenaFighterEnvelope(defender)).hit
+            : chapolimProjectileHitsSweep(prevX, prevY, nextX, nextY, dc.x, dc.y, 62, 82);
           prevX = nextX;
           prevY = nextY;
           if (sweptHit) {
             impacted = true;
-            // Phaser 3.90 safety: stop tween cleanly and hand off to boomerang return in onStop.
+            if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
             tween.stop();
             spawnBonk(dc.x, dc.y);
           }
@@ -507,10 +560,11 @@ export class ChapolimFighter extends Fighter {
         },
         onComplete: () => {
           if (!impacted && this.isAlive(scene, attacker)) {
-            const dc = this.torsoCenter(defender);
-            if (Math.hypot(chipote.x - dc.x, chipote.y - dc.y) <= 115) {
+            const check = sweptCircleHitsEnvelope(chipote.x, chipote.y, chipote.x, chipote.y, 44, arenaFighterEnvelope(defender));
+            if (check.hit) {
               impacted = true;
-              spawnBonk(dc.x, dc.y);
+              if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
+              spawnBonk(check.impactX, check.impactY);
             }
           }
           returnToHand(chipote.x, chipote.y);

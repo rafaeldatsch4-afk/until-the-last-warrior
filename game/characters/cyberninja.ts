@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -21,16 +22,17 @@ export class CyberNinjaFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
-      // CyberNinja Ki: Shuriken throw
+      // CyberNinja Ki: Shuriken throw (both forms)
       bs.playFighterAnimation(attacker, transLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor(8 * bs.getDamageMultiplier(transLevel));
       bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const shurikenCount = isComboFinisher ? 3 : 1;
@@ -39,36 +41,30 @@ export class CyberNinjaFighter extends Fighter {
           const shuriken = bs.add
             .star(hand.x, hand.y, 4, 4, 8, 0xaaaaaa)
             .setDepth(5);
-          bs.tweens.add({
-            targets: shuriken,
-            rotation: isPlayer ? Math.PI * 4 : -Math.PI * 4,
-            duration: 200,
-          });
-
-          bs.tweens.add({
-            targets: shuriken,
-            x: target.x,
-            duration: 150,
-            onComplete: () => {
-              shuriken.destroy();
-              if (!bs.scene.isActive()) return;
-              bs.createImpactEffect(
-                target.x,
-                target.y + 120 + (i * 10 - 10),
-                0xaaaaaa,
-              );
-              bs.takeRangedDamage(
-                !isPlayer,
-                Math.floor(8 * bs.getDamageMultiplier(transLevel)),
-              );
+          const traj = bs.effects?.launchFreeProjectile({
+            isPlayer,
+            attacker,
+            target,
+            origin: hand,
+            direction: dir,
+            maxDistance: 980,
+            radius: 14,
+            damage: dmg,
+            duration: 210,
+            pitchOffsetRad: shurikenCount > 1 ? (i - 1) * 0.045 : 0,
+            moveTag: "cyberninja_shuriken_ki",
+            impactColor: 0xaaaaaa,
+            createVisual: () => shuriken,
+            onStep: (_x, _y, progress) => {
+              shuriken.setRotation(dir * progress * Math.PI * 6);
             },
           });
+          if (!traj) shuriken.destroy();
         }
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }

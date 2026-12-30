@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -23,16 +24,17 @@ export class ItachiFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker.x;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       // Itachi Ki: Fireball (Katon)
       bs.playFighterAnimation(attacker, transformLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 20 : 10) * bs.getDamageMultiplier(transformLevel));
 
       bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const fireballColor = transformLevel === 1 ? 0xff4500 : 0xff8c00; // Susanoo fire or normal fire
@@ -40,36 +42,31 @@ export class ItachiFighter extends Fighter {
         const fireball = bs.add
           .circle(hand.x, hand.y, 15, fireballColor)
           .setDepth(5);
-
-        // Add some fire particles/glow
         const glow = bs.add
           .circle(fireball.x, fireball.y, 25, 0xff0000, 0.5)
           .setDepth(4);
 
-        bs.tweens.add({
-          targets: [fireball, glow],
-          x: target.x,
+        const traj = bs.effects?.launchFreeProjectile({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          maxDistance: 980,
+          radius: 20,
+          damage: dmg,
           duration: 300,
           ease: "Power1",
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-            fireball.destroy();
-            glow.destroy();
-
+          moveTag: "itachi_katon_ki",
+          impactColor: fireballColor,
+          createVisual: () => [fireball, glow],
+          onStep: (x, y) => {
+            fireball.setPosition(x, y);
+            glow.setPosition(x, y);
+          },
+          onHit: (ix, iy) => {
             if (bs.soundManager) bs.soundManager.playExplosion(true);
-            bs.createImpactEffect(target.x, target.y + 120, fireballColor);
-            bs.takeRangedDamage(
-              !isPlayer,
-              Math.floor(
-                (isComboFinisher ? 20 : 10) *
-                  bs.getDamageMultiplier(transformLevel),
-              ),
-            );
-
-            // Fire explosion effect
-            const explosion = bs.add
-              .circle(target.x, target.y + 120, 10, 0xff0000)
-              .setDepth(6);
+            const explosion = bs.add.circle(ix, iy, 10, 0xff0000).setDepth(6);
             bs.tweens.add({
               targets: explosion,
               scale: 4,
@@ -79,11 +76,14 @@ export class ItachiFighter extends Fighter {
             });
           },
         });
+        if (!traj) {
+          fireball.destroy();
+          glow.destroy();
+        }
 
         bs.time.delayedCall(400, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transformLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transformLevel);
         });
       });
     }

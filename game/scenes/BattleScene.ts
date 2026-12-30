@@ -2335,9 +2335,27 @@ export default class BattleScene extends Phaser.Scene {
     const sprite = isPlayer ? this.player : this.enemy;
     if (sprite?.active && sprite.rotation !== 0) sprite.setRotation(0);
     if (!keepAerialState) {
+      try { this.effects?.cancelProjectilesFor(isPlayer); } catch {}
       if (isPlayer) this.p1SuperActive = false;
       else this.p2SuperActive = false;
     }
+  }
+
+  public finishKiRecovery(isPlayer: boolean, level: number) {
+    const sprite = isPlayer ? this.player : this.enemy;
+    const aerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+    if (sprite?.active) {
+      if (sprite.rotation !== 0) sprite.setRotation(0);
+      if (isAirborneState(aerial)) {
+        const fallAnim = this.getSpriteAnimKey(sprite, level, "fall");
+        if (this.anims.exists(fallAnim)) {
+          sprite.play(fallAnim, true);
+        }
+      } else {
+        this.playFighterAnimation(sprite, level, "idle");
+      }
+    }
+    this.setActionState(isPlayer, false);
   }
 
   private drawAerialHoverRing(
@@ -4673,7 +4691,7 @@ export default class BattleScene extends Phaser.Scene {
     const ki = isPlayer ? this.playerKi : this.enemyKi;
     const cost = specialKiCost(isSuper);
 
-    if (ki < cost) return;
+    if (!this.isIncomingNetworkAction && ki < cost) return;
 
     const data = isPlayer ? this.playerData : this.enemyData;
     const transLevel = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
@@ -4739,7 +4757,9 @@ export default class BattleScene extends Phaser.Scene {
       if (isPlayer) this.p1SuperActive = true;
       else this.p2SuperActive = true;
     }
-    this.modifyKi(isPlayer, -cost);
+    if (!this.isIncomingNetworkAction) {
+      this.modifyKi(isPlayer, -cost);
+    }
 
     if (isPlayer && this.gameState && this.gameState.gameMode !== "training") {
       DailyChallenges.onSpecialUsed(isSuper);

@@ -11,6 +11,12 @@ import {
   computeBeamTrajectory,
   type BeamTrajectory,
 } from "../utils/AerialHitbox";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  sweptCircleHitsEnvelope,
+  type ProjectileTrajectory,
+} from "../utils/AerialProjectile";
 import { isAirborneState } from "../systems/AerialCombat";
 import type BattleScene from "../scenes/BattleScene";
 
@@ -28,6 +34,68 @@ export interface ActiveBeamDebugInfo extends BeamTrajectory {
   hitApplied: boolean;
   impactX?: number;
   impactY?: number;
+  moveTag?: string;
+}
+
+export interface ActiveProjectileDebugInfo extends ProjectileTrajectory {
+  hitApplied: boolean;
+  impactX?: number;
+  impactY?: number;
+  moveTag?: string;
+}
+
+export interface LaunchFreeProjectileOptions {
+  isPlayer: boolean;
+  attacker: Phaser.GameObjects.Sprite;
+  target: Phaser.GameObjects.Sprite;
+  origin: { x: number; y: number };
+  direction: 1 | -1;
+  maxDistance: number;
+  radius: number;
+  damage: number;
+  speed?: number;
+  duration?: number;
+  ease?: string;
+  pierce?: boolean;
+  forcedHorizontal?: boolean;
+  forcedPitchRad?: number;
+  pitchOffsetRad?: number;
+  bodyTilt?: boolean;
+  moveTag?: string;
+  impactColor?: number;
+  impactType?: "melee" | "beam" | "block" | "super" | "clash";
+  createVisual: (traj: ProjectileTrajectory) => Phaser.GameObjects.GameObject | Phaser.GameObjects.GameObject[];
+  onStep?: (x: number, y: number, progress: number, traj: ProjectileTrajectory) => void;
+  onHit?: (impactX: number, impactY: number, traj: ProjectileTrajectory, intercepted: boolean) => void;
+  onMissOrEnd?: (endX: number, endY: number, traj: ProjectileTrajectory) => void;
+  onDestroy?: () => void;
+  onComplete?: (hit: boolean, traj: ProjectileTrajectory) => void;
+  applyDamage?: boolean;
+  damageMode?: "ranged" | "direct";
+  skipImpactEffect?: boolean;
+}
+
+export interface FireInstantAerialRayOptions {
+  isPlayer: boolean;
+  attacker: Phaser.GameObjects.Sprite;
+  target: Phaser.GameObjects.Sprite;
+  origin: { x: number; y: number };
+  direction: 1 | -1;
+  halfHeight: number;
+  damage: number;
+  reach?: number;
+  moveTag?: string;
+  impactColor?: number;
+  tiltHoldMs?: number;
+  forcedPitchRad?: number;
+  renderRay: (
+    traj: BeamTrajectory,
+    hit: { hit: boolean; impactX: number; impactY: number },
+  ) => void;
+  onHit?: (impactX: number, impactY: number, traj: BeamTrajectory, intercepted: boolean) => void;
+  onMiss?: (endX: number, endY: number, traj: BeamTrajectory) => void;
+  skipImpactEffect?: boolean;
+  applyDamage?: boolean;
 }
 
 export class BattleEffects {
@@ -45,7 +113,10 @@ export class BattleEffects {
   private activeTweens: Set<Phaser.Tweens.Tween> = new Set();
   private activeBeams = new Set<() => void>();
   private activeBeamsBySide: [Set<() => void>, Set<() => void>] = [new Set(), new Set()];
+  private activeProjectiles = new Set<() => void>();
+  private activeProjectilesBySide: [Set<() => void>, Set<() => void>] = [new Set(), new Set()];
   public lastBeamBySide: [ActiveBeamDebugInfo | null, ActiveBeamDebugInfo | null] = [null, null];
+  public lastProjectileBySide: [ActiveProjectileDebugInfo | null, ActiveProjectileDebugInfo | null] = [null, null];
 
   constructor(scene: BattleScene) {
     this.scene = scene;
@@ -1146,9 +1217,236 @@ export class BattleEffects {
     }
   }
 
+  public launchFreeProjectile(options: LaunchFreeProjectileOptions): ProjectileTrajectory | null {
+    const { isPlayer, attacker, target, origin, direction } = options;
+    if (!this.scene.scene.isActive() || !attacker?.active || !target?.active) {
+      return null;
+    }
+    const side = isPlayer ? 0 : 1;
+    const aerial = isPlayer ? this.scene.p1Aerial : this.scene.p2Aerial;
+    const startPosY = isPlayer ? this.scene.p1StartPos.y : this.scene.p2StartPos.y;
+    const isAirborne = isFighterAirborneForAim(aerial, attacker.y, startPosY);
+    const groundY = this.scene.arenaGroundY();
+    const targetEnvInit = arenaFighterEnvelope(target);
+    const trajectory = computeProjectileTrajectory(origin.x, origin.y, direction, targetEnvInit, {
+      isAirborne,
+      maxDistance: options.maxDistance,
+      groundY,
+      stopAtWall: true,
+      forcedHorizontal: options.forcedHorizontal,
+      forcedPitchRad: options.forcedPitchRad,
+      pitchOffsetRad: options.pitchOffsetRad,
+    });
+
+    const debugInfo: ActiveProjectileDebugInfo = {
+      ...trajectory,
+      hitApplied: false,
+      moveTag: options.moveTag,
+    };
+    this.lastProjectileBySide[side] = debugInfo;
+
+    const shouldTilt = options.bodyTilt !== false && trajectory.isDiagonal && Math.abs(trajectory.bodyTiltRad) > 0.01;
+    if (shouldTilt && attacker.active) {
+      attacker.setRotation(direction * Math.abs(trajectory.bodyTiltRad));
+    }
+
+    const created = options.createVisual(trajectory);
+    const visuals = Array.isArray(created) ? created : [created];
+    const duration = Math.max(
+      90,
+      options.duration ?? (trajectory.distance / Math.max(120, options.speed ?? 1200)) * 1000,
+    );
+
+    const state = { t: 0 };
+    let prevX = trajectory.originX;
+    let prevY = trajectory.originY;
+    let hitApplied = false;
+    let cleaned = false;
+    let tween: Phaser.Tweens.Tween | undefined;
+    let tiltTimer: Phaser.Time.TimerEvent | undefined;
+
+    const restoreTilt = () => {
+      if (tiltTimer) {
+        tiltTimer.remove(false);
+        tiltTimer = undefined;
+      }
+      if (shouldTilt && attacker.active) {
+        attacker.setRotation(0);
+      }
+    };
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cancel);
+      this.activeProjectiles.delete(cancel);
+      this.activeProjectilesBySide[side].delete(cancel);
+      restoreTilt();
+      if (options.onDestroy) {
+        options.onDestroy();
+      } else {
+        for (const obj of visuals) {
+          try {
+            if (obj && (obj as Phaser.GameObjects.GameObject).active) obj.destroy();
+          } catch {}
+        }
+      }
+    };
+
+    const cancel = () => {
+      if (cleaned) return;
+      try { if (tween?.isPlaying()) tween.stop(); } catch {}
+      tween = undefined;
+      cleanup();
+    };
+
+    if (shouldTilt) {
+      tiltTimer = this.scene.time.delayedCall(Math.min(260, duration), restoreTilt);
+    }
+
+    this.activeProjectiles.add(cancel);
+    this.activeProjectilesBySide[side].add(cancel);
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cancel);
+
+    tween = this.runManagedTween({
+      targets: state,
+      t: 1,
+      duration,
+      ease: options.ease ?? "Linear",
+      onUpdate: () => {
+        if (cleaned || !this.scene.scene.isActive() || this.scene.isBattleOver) {
+          cancel();
+          return;
+        }
+        const currX = trajectory.originX + trajectory.dx * trajectory.distance * state.t;
+        const currY = trajectory.originY + trajectory.dy * trajectory.distance * state.t;
+
+        if (visuals.length === 1 && "setPosition" in visuals[0]) {
+          (visuals[0] as Phaser.GameObjects.Components.Transform & Phaser.GameObjects.GameObject).setPosition(currX, currY);
+        }
+        options.onStep?.(currX, currY, state.t, trajectory);
+
+        if (!hitApplied && target.active) {
+          const check = sweptCircleHitsEnvelope(prevX, prevY, currX, currY, options.radius, arenaFighterEnvelope(target));
+          if (check.hit) {
+            hitApplied = true;
+            debugInfo.hitApplied = true;
+            debugInfo.impactX = check.impactX;
+            debugInfo.impactY = check.impactY;
+            let intercepted = false;
+            if (options.applyDamage !== false) {
+              intercepted =
+                options.damageMode === "direct"
+                  ? this.scene.takeDamage(!isPlayer, options.damage, false, true) === true
+                  : this.scene.takeRangedDamage(!isPlayer, options.damage);
+            }
+            if (!intercepted && !options.skipImpactEffect) {
+              this.createImpactEffect(
+                check.impactX,
+                check.impactY,
+                options.impactColor ?? 0xffffff,
+                options.impactType ?? "melee",
+                options.damage,
+              );
+            }
+            options.onHit?.(check.impactX, check.impactY, trajectory, intercepted);
+            if (!options.pierce) {
+              const hitFlag = hitApplied;
+              cancel();
+              options.onComplete?.(hitFlag, trajectory);
+              return;
+            }
+          }
+        }
+        prevX = currX;
+        prevY = currY;
+      },
+      onComplete: () => {
+        if (cleaned) return;
+        const hitFlag = hitApplied;
+        if (!hitFlag) {
+          options.onMissOrEnd?.(trajectory.endX, trajectory.endY, trajectory);
+        }
+        cleanup();
+        options.onComplete?.(hitFlag, trajectory);
+      },
+    });
+
+    return trajectory;
+  }
+
+  public fireInstantAerialRay(options: FireInstantAerialRayOptions): BeamTrajectory | null {
+    const { isPlayer, attacker, target, origin, direction, halfHeight, damage } = options;
+    if (!this.scene.scene.isActive() || !attacker?.active || !target?.active) {
+      return null;
+    }
+    const side = isPlayer ? 0 : 1;
+    const aerial = isPlayer ? this.scene.p1Aerial : this.scene.p2Aerial;
+    const startPosY = isPlayer ? this.scene.p1StartPos.y : this.scene.p2StartPos.y;
+    const isAirborne = isFighterAirborneForAim(aerial, attacker.y, startPosY);
+    const targetEnv = arenaFighterEnvelope(target);
+    const traj = computeBeamTrajectory(origin.x, origin.y, direction, targetEnv, {
+      isAirborne,
+      halfHeight,
+      reach: options.reach ?? 50,
+      groundY: this.scene.arenaGroundY(),
+      targetCenterX: target.x,
+      forcedPitchRad: options.forcedPitchRad,
+    });
+    const hitCheck = beamSegmentIntersectsEnvelope(
+      traj.originX,
+      traj.originY,
+      traj.dx,
+      traj.dy,
+      halfHeight,
+      0,
+      traj.length,
+      targetEnv,
+    );
+    const debugInfo: ActiveBeamDebugInfo = {
+      ...traj,
+      hitApplied: hitCheck.hit,
+      impactX: hitCheck.hit ? hitCheck.impactX : undefined,
+      impactY: hitCheck.hit ? hitCheck.impactY : undefined,
+      moveTag: options.moveTag,
+    };
+    this.lastBeamBySide[side] = debugInfo;
+
+    const shouldTilt = traj.isDiagonal && Math.abs(traj.bodyTiltRad) > 0.01;
+    if (shouldTilt && attacker.active) {
+      attacker.setRotation(direction * Math.min(0.28, Math.abs(traj.bodyTiltRad)));
+      this.scene.time.delayedCall(options.tiltHoldMs ?? 190, () => {
+        if (attacker.active) attacker.setRotation(0);
+      });
+    }
+
+    options.renderRay(traj, hitCheck);
+
+    if (hitCheck.hit) {
+      let intercepted = false;
+      if (options.applyDamage !== false) {
+        intercepted = this.scene.takeRangedDamage(!isPlayer, damage);
+      }
+      if (!intercepted && !options.skipImpactEffect) {
+        this.createImpactEffect(hitCheck.impactX, hitCheck.impactY, options.impactColor ?? 0xffffff, "beam", damage);
+      }
+      options.onHit?.(hitCheck.impactX, hitCheck.impactY, traj, intercepted);
+    } else {
+      options.onMiss?.(traj.endX, traj.endY, traj);
+    }
+    return traj;
+  }
+
   public cancelBeamsFor(isPlayer: boolean) {
     const side = isPlayer ? 0 : 1;
     for (const cancel of [...this.activeBeamsBySide[side]]) {
+      cancel();
+    }
+  }
+
+  public cancelProjectilesFor(isPlayer: boolean) {
+    const side = isPlayer ? 0 : 1;
+    for (const cancel of [...this.activeProjectilesBySide[side]]) {
       cancel();
     }
   }
@@ -1164,6 +1462,7 @@ export class BattleEffects {
     });
     this.activeTweens.clear();
     for (const cleanup of [...this.activeBeams]) cleanup();
+    for (const cleanup of [...this.activeProjectiles]) cleanup();
 
     // Destroy/clear active particle emitters
     this.activeEmitters.forEach((em) => {

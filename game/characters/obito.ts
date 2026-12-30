@@ -33,8 +33,10 @@ export class ObitoFighter extends Fighter {
     } else {
       // Obito Ki: Fireball / Truth-Seeking Orb
       bs.playFighterAnimation(attacker, transformLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 25 : 15) * bs.getDamageMultiplier(transformLevel));
       bs.time.delayedCall(150, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const orbColor = transformLevel === 1 ? 0x111111 : 0xff4500;
@@ -44,27 +46,30 @@ export class ObitoFighter extends Fighter {
           .setDepth(5);
         if (transformLevel === 1) orb.setStrokeStyle(2, 0xffffff); // White outline for truth-seeking orb
 
-        bs.tweens.add({
-          targets: orb,
-          x: target.x,
-          duration: 200,
-          onComplete: () => {
-            orb.destroy();
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, orbColor);
-            bs.takeRangedDamage(
-              !isPlayer,
-              Math.floor(
-                (isComboFinisher ? 25 : 15) *
-                  bs.getDamageMultiplier(transformLevel),
-              ),
-            );
+        const traj = bs.effects?.launchFreeProjectile({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          maxDistance: 980,
+          radius: isComboFinisher ? 26 : 18,
+          damage: dmg,
+          duration: 240,
+          moveTag: "obito_ki",
+          impactColor: orbColor,
+          createVisual: () => orb,
+          onHit: () => {
             bs.cameras.main.shake(isComboFinisher ? 150 : 50, 0.01);
-
-            bs.playFighterAnimation(attacker, transformLevel, "idle");
-            bs.setActionState(isPlayer, false);
+          },
+          onComplete: () => {
+            if (bs.scene.isActive()) bs.finishKiRecovery(isPlayer, transformLevel);
           },
         });
+        if (!traj) {
+          orb.destroy();
+          bs.finishKiRecovery(isPlayer, transformLevel);
+        }
       });
     }
 
@@ -234,47 +239,67 @@ export class ObitoFighter extends Fighter {
       scale: 15,
       duration: 1000,
       onComplete: () => {
-        if (!bs.scene.isActive()) return;
         gatherParticles.destroy();
+        if (!bs.scene.isActive() || !attacker.active || !target.active) {
+          bomb.destroy(); aura.destroy(); bombGlow.destroy();
+          if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+          return;
+        }
 
-        // Fire as a massive beam
-        const beamOuter = bs.add
-          .rectangle(hand.x, hand.y, 0, 250, 0xcc0000)
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(10)
-          .setBlendMode(Phaser.BlendModes.ADD);
+        const fireOrigin = bs.getHandPosition(isPlayer);
+        const dir = getAttackDirection(attacker);
 
-        const beamCore = bs.add
-          .rectangle(hand.x, hand.y, 0, 180, 0x111111) // Black core
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(11);
+        bs.effects?.fireInstantAerialRay({
+          isPlayer,
+          attacker,
+          target,
+          origin: fireOrigin,
+          direction: dir,
+          halfHeight: 92,
+          damage: dmg,
+          moveTag: "obito_beast_bomb",
+          impactColor: 0xcc0000,
+          tiltHoldMs: 520,
+          renderRay: (traj: any) => {
+            const angle = Math.atan2(traj.dy, traj.dx);
+            const beamOuter = bs.add
+              .rectangle(traj.originX, traj.originY, 0, 250, 0xcc0000)
+              .setOrigin(0, 0.5)
+              .setRotation(angle)
+              .setDepth(10)
+              .setBlendMode(Phaser.BlendModes.ADD);
 
-        const dist = Math.abs(target.x - attacker.x) + 300;
-
-        bs.tweens.add({
-          targets: [beamOuter, beamCore],
-          width: dist,
-          duration: 150,
-          ease: "Power2",
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-
-            bomb.destroy();
-            aura.destroy();
-            bombGlow.destroy();
-
-            bs.createImpactEffect(target.x, target.y + 120, 0xcc0000, "beam");
-            bs.takeRangedDamage(!isPlayer, dmg);
+            const beamCore = bs.add
+              .rectangle(traj.originX, traj.originY, 0, 180, 0x111111)
+              .setOrigin(0, 0.5)
+              .setRotation(angle)
+              .setDepth(11);
 
             bs.tweens.add({
               targets: [beamOuter, beamCore],
-              alpha: 0,
-              duration: 400,
-              ease: "Cubic.easeOut",
+              width: traj.length,
+              duration: 150,
+              ease: "Power2",
               onComplete: () => {
-                beamOuter.destroy();
-                beamCore.destroy();
-                bs.onSpecialComplete(isPlayer);
+                bomb.destroy();
+                aura.destroy();
+                bombGlow.destroy();
+                if (!bs.scene.isActive()) {
+                  beamOuter.destroy();
+                  beamCore.destroy();
+                  return;
+                }
+                bs.tweens.add({
+                  targets: [beamOuter, beamCore],
+                  alpha: 0,
+                  duration: 400,
+                  ease: "Cubic.easeOut",
+                  onComplete: () => {
+                    beamOuter.destroy();
+                    beamCore.destroy();
+                    if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+                  },
+                });
               },
             });
           },
