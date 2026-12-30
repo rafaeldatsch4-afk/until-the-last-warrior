@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
+import { spriteAngleForDirection } from "../utils/AerialProjectile";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -17,54 +19,58 @@ export class JotaroFighter extends Fighter {
       defender: target,
       isPlayer,
       attackType,
-      isComboFinisher,
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
-    const startY = attacker ? attacker.y : isPlayer ? bs.player.y : bs.enemy.y;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
-      // Jotaro Ki: Star Finger (or throwing something)
+      // Jotaro Ki: Star Finger poke (locked trajectory, rotated along travel)
       bs.playMeleeAnimation(attacker, transLevel, 1, false, "punch", true);
       if (bs.cache.audio.exists("sfx_ki"))
         bs.sound.play("sfx_ki", { volume: 0.8 });
 
       const projectileColor = transLevel === 1 ? 0x8a2be2 : 0xcccccc;
-
-      // Star Finger visual (elongated beam/finger)
       const hand = bs.getHandPosition(isPlayer);
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor(12 * bs.getDamageMultiplier(transLevel));
       const projectile = bs.add
         .rectangle(hand.x, hand.y, 30, 6, projectileColor)
         .setDepth(5);
 
-      bs.tweens.add({
-        targets: projectile,
-        x: target.x,
-        duration: 300,
-        ease: "Linear",
-        onComplete: () => {
-          if (!bs.scene.isActive()) return;
-          projectile.destroy();
-          bs.createImpactEffect(target.x, target.y + 120, projectileColor);
+      const traj = bs.effects?.launchFreeProjectile({
+        isPlayer,
+        attacker,
+        target,
+        origin: hand,
+        direction: dir,
+        maxDistance: 960,
+        radius: 16,
+        damage: dmg,
+        duration: 280,
+        damageMode: "direct",
+        moveTag: "jotaro_star_finger_ki",
+        impactColor: projectileColor,
+        createVisual: (t) => {
+          projectile.setRotation(spriteAngleForDirection(t.dx, t.dy, dir < 0));
+          return projectile;
+        },
+        onHit: () => {
           if (bs.cache.audio.exists("sfx_hit"))
             if (bs.soundManager) bs.soundManager.playPunchImpact(false);
-          bs.takeDamage(
-            !isPlayer,
-            Math.floor(12 * bs.getDamageMultiplier(transLevel)),
-          );
-
-          bs.time.delayedCall(200, () => {
-            if (bs.scene.isActive()) {
-              bs.playFighterAnimation(attacker, transLevel, "idle");
-              bs.setActionState(isPlayer, false);
-            }
+        },
+        onComplete: () => {
+          bs.time.delayedCall(120, () => {
+            if (bs.scene.isActive()) bs.finishKiRecovery(isPlayer, transLevel);
           });
         },
       });
+      if (!traj) {
+        projectile.destroy();
+        bs.finishKiRecovery(isPlayer, transLevel);
+      }
     }
 
     return null as any;
@@ -81,15 +87,12 @@ export class JotaroFighter extends Fighter {
     const bs = scene as any;
     const transLevel = transformLevel;
 
-    // specialStarFinger
+    // specialStarFinger (Stand ray with locked aerial/horizontal trajectory)
     const dmg = Math.floor(45 * bs.getDamageMultiplier(transLevel));
-
-    // Keep the actual release drawing and use its fingertip, not the normal punch.
     const release = attacker.anims.currentAnim?.key.endsWith("_castrelease");
     if (!release) bs.playFighterAnimation(attacker, transLevel, "punch");
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
-    // Stand aura
     const aura = bs.add
       .circle(attacker.x, attacker.y + 120, 60, 0x8a2be2)
       .setDepth(8)
@@ -101,53 +104,76 @@ export class JotaroFighter extends Fighter {
       scale: 1.5,
       duration: 200,
       yoyo: true,
+      onComplete: () => aura.destroy(),
     });
 
-    // Elongated purple beam
     const hand = bs.getHandPosition(isPlayer);
-    const finger = bs.add.graphics().setName("jotaro-star-finger").setDepth(16);
-    const tip = { length: 0 };
-    const dir = attacker.flipX ? -1 : 1;
-    const length = Math.max(16, (target.x - hand.x) * dir);
-    const drawFinger = () => {
-      const x = hand.x + dir * tip.length;
-      finger.clear();
-      finger.lineStyle(14, 0x8a2be2, .55).lineBetween(hand.x, hand.y, x, hand.y);
-      finger.lineStyle(6, 0xa978ff, .94).lineBetween(hand.x, hand.y, x, hand.y);
-      finger.lineStyle(2, 0xffffff, 1).lineBetween(hand.x, hand.y, x, hand.y);
-    };
-    bs.tweens.add({
-      targets: tip, length, duration: 150, ease: "Power2", onUpdate: drawFinger,
-      onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        const contactX = hand.x + dir * length;
-        bs.createImpactEffect(contactX, hand.y, 0x8a2be2, "beam");
+    const dir = getAttackDirection(attacker);
 
-        // Piercing effect
-        const pierce = bs.add
-          .circle(contactX, hand.y, 30, 0xffffff)
-          .setDepth(20)
-          .setBlendMode(Phaser.BlendModes.ADD);
+    bs.effects?.fireInstantAerialRay({
+      isPlayer,
+      attacker,
+      target,
+      origin: hand,
+      direction: dir,
+      halfHeight: 16,
+      damage: dmg,
+      moveTag: "jotaro_star_finger_50",
+      impactColor: 0x8a2be2,
+      tiltHoldMs: 320,
+      applyDamage: false,
+      skipImpactEffect: true,
+      renderRay: (traj: any, hitCheck: any) => {
+        const finger = bs.add.graphics().setName("jotaro-star-finger").setDepth(16);
+        const endLen = hitCheck.hit
+          ? Math.max(24, Math.hypot(hitCheck.impactX - traj.originX, hitCheck.impactY - traj.originY))
+          : traj.length;
+        const tip = { length: 0 };
+        const drawFinger = () => {
+          const x = traj.originX + traj.dx * tip.length;
+          const y = traj.originY + traj.dy * tip.length;
+          finger.clear();
+          finger.lineStyle(14, 0x8a2be2, 0.55).lineBetween(traj.originX, traj.originY, x, y);
+          finger.lineStyle(6, 0xa978ff, 0.94).lineBetween(traj.originX, traj.originY, x, y);
+          finger.lineStyle(2, 0xffffff, 1).lineBetween(traj.originX, traj.originY, x, y);
+        };
         bs.tweens.add({
-          targets: pierce,
-          scale: 4,
-          alpha: 0,
-          duration: 200,
-          onComplete: () => pierce.destroy(),
-        });
-
-        bs.takeDamage(!isPlayer, dmg);
-
-        if (bs.cache.audio.exists("sfx_hit"))
-          if (bs.soundManager) bs.soundManager.playPunchImpact(false);
-
-        bs.tweens.add({
-          targets: finger,
-          alpha: 0,
+          targets: tip,
+          length: endLen,
           duration: 150,
+          ease: "Power2",
+          onUpdate: drawFinger,
           onComplete: () => {
-            finger.destroy();
-            bs.onSpecialComplete(isPlayer);
+            if (!bs.scene.isActive()) {
+              finger.destroy();
+              return;
+            }
+            if (hitCheck.hit) {
+              bs.createImpactEffect(hitCheck.impactX, hitCheck.impactY, 0x8a2be2, "beam");
+              const pierce = bs.add
+                .circle(hitCheck.impactX, hitCheck.impactY, 30, 0xffffff)
+                .setDepth(20)
+                .setBlendMode(Phaser.BlendModes.ADD);
+              bs.tweens.add({
+                targets: pierce,
+                scale: 4,
+                alpha: 0,
+                duration: 200,
+                onComplete: () => pierce.destroy(),
+              });
+              bs.takeDamage(!isPlayer, dmg);
+              if (bs.cache.audio.exists("sfx_hit"))
+                if (bs.soundManager) bs.soundManager.playPunchImpact(false);
+            }
+            bs.tweens.add({
+              targets: finger,
+              alpha: 0,
+              duration: 150,
+              onComplete: () => {
+                finger.destroy();
+                if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+              },
+            });
           },
         });
       },

@@ -4,6 +4,13 @@ import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
 import { comboSlot } from "../sprites/PlantedCombat";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  spriteAngleForDirection,
+  sweptCircleHitsEnvelope,
+} from "../utils/AerialProjectile";
 import {
   SPIDERMAN_IRON_VFX,
   SPIDERMAN_LIMITS,
@@ -188,24 +195,56 @@ export class SpidermanFighter extends Fighter {
         torso.y + 28,
       );
       const targetCenter = getAttackSocket(defender, [96, 90]);
-      const endY = Phaser.Math.Clamp(
-        targetCenter.y + wave.yOffset * 0.4,
-        startY - SPIDERMAN_LIMITS.kiBlastMaxHomY,
-        startY + SPIDERMAN_LIMITS.kiBlastMaxHomY,
-      );
-      const endX = Phaser.Math.Clamp(
-        startX + facing * SPIDERMAN_LIMITS.kiBlastRange,
-        SPIDERMAN_LIMITS.arenaMinX,
-        SPIDERMAN_LIMITS.arenaMaxX,
-      );
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = isAirborne
+        ? computeProjectileTrajectory(startX, startY, facing, arenaFighterEnvelope(defender), {
+            isAirborne: true,
+            maxDistance: SPIDERMAN_LIMITS.kiBlastRange,
+            groundY: scene.arenaGroundY(),
+            pitchOffsetRad: wave.angleDeg * (Math.PI / 180) * 0.4,
+          })
+        : null;
+      const endY = traj
+        ? traj.endY
+        : Phaser.Math.Clamp(
+            targetCenter.y + wave.yOffset * 0.4,
+            startY - SPIDERMAN_LIMITS.kiBlastMaxHomY,
+            startY + SPIDERMAN_LIMITS.kiBlastMaxHomY,
+          );
+      const endX = traj
+        ? traj.endX
+        : Phaser.Math.Clamp(
+            startX + facing * SPIDERMAN_LIMITS.kiBlastRange,
+            SPIDERMAN_LIMITS.arenaMinX,
+            SPIDERMAN_LIMITS.arenaMaxX,
+          );
+      const aimAngleDeg = traj
+        ? Phaser.Math.RadToDeg(spriteAngleForDirection(traj.dx, traj.dy, facing < 0))
+        : facing * wave.angleDeg;
       const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects && traj) {
+        scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: isIron ? "spiderman_nano_lance_ki" : "spiderman_web_ball_ki" };
+      } else if (scene.effects) {
+        const dx = endX - startX, dy = endY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX, endY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: false, visualAngleRad: Math.atan2(dy, dx),
+          hitApplied: false, moveTag: isIron ? "spiderman_nano_lance_ki" : "spiderman_web_ball_ki",
+        };
+      }
 
       if (this.hasVfx(scene, spec.texture)) {
         const muzzle = scene.add
           .image(startX, startY, spec.texture, spec.muzzleFrame)
           .setName(isIron ? "spiderman-iron-muzzle" : "spiderman-web-muzzle")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(aimAngleDeg)
           .setScale(0.56)
           .setAlpha(0.95)
           .setDepth(attacker.depth + 2);
@@ -227,7 +266,7 @@ export class SpidermanFighter extends Fighter {
           .setName(isIron ? "spiderman-iron-wrist-strand" : "spiderman-web-wrist-strand")
           .setOrigin(facing < 0 ? 1 : 0, 0.5)
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(aimAngleDeg)
           .setDisplaySize(54, isIron ? 18 : 14)
           .setAlpha(0.94)
           .setDepth(attacker.depth + 1);
@@ -247,7 +286,7 @@ export class SpidermanFighter extends Fighter {
           .image(startX, startY, spec.texture, spec.waveFrame)
           .setName(isIron ? "spiderman-iron-bolt" : "spiderman-web-bolt")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(aimAngleDeg)
           .setScale(wave.scale)
           .setAlpha(0.98)
           .setDepth(attacker.depth + 2);
@@ -269,12 +308,14 @@ export class SpidermanFighter extends Fighter {
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !projectile.active || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
-          const sweptHit = spidermanProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
+          const sweptHit = traj
+            ? sweptCircleHitsEnvelope(prevX, prevY, projectile.x, projectile.y, 24, arenaFighterEnvelope(defender)).hit
+            : spidermanProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
           prevX = projectile.x;
           prevY = projectile.y;
           if (sweptHit) {
             hit = true;
-            // Phaser 3.90 safety: tween.stop() defers removal until both coords finish updating.
+            if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
             tween.stop();
             if (this.hasVfx(scene, spec.texture)) {
               const burst = scene.add
@@ -306,8 +347,7 @@ export class SpidermanFighter extends Fighter {
           if (hit) return;
           if (projectile.active) projectile.destroy();
           if (isLastWave && isCurrent() && acting() && this.isAlive(scene, attacker)) {
-            const idle = scene.getAnimKey(this.key, transformLevel, "idle");
-            if (scene.anims.exists(idle)) attacker.play(idle, true);
+            scene.finishKiRecovery(isPlayer, transformLevel);
           }
         },
       });
@@ -319,7 +359,7 @@ export class SpidermanFighter extends Fighter {
 
     scene.time.delayedCall(spec.recoveryMs, () => {
       if (isCurrent() && acting() && this.isAlive(scene, attacker)) {
-        scene.setActionState(isPlayer, false);
+        scene.finishKiRecovery(isPlayer, transformLevel);
       }
     });
 

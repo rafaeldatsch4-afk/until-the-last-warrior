@@ -1,5 +1,6 @@
-import { getAttackSocket } from "../sprites/CombatPoses";
+import { getAttackDirection, getAttackSocket } from "../sprites/CombatPoses";
 import { ROSTER_LANDMARKS } from "../sprites/RosterCombatPolish";
+import { spriteAngleForDirection } from "../utils/AerialProjectile";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -23,98 +24,100 @@ export class SaitamaFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
-      // Saitama Ki: He doesn't have "ki", so he just does a "Normal Punch" that creates a wind pressure blast
+      // Saitama Ki: Pure physical punch wind pressure (no fake KI aura)
       bs.playFighterAnimation(attacker, transLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 15 : 20) * bs.getDamageMultiplier(transLevel));
 
-      // Small dash forward
       bs.tweens.add({
         targets: attacker,
-        x: attacker.x + (attacker.x < target.x ? 20 : -20),
+        x: attacker.x + dir * 20,
         duration: 50,
         yoyo: true,
       });
 
       bs.time.delayedCall(50, () => {
-        if (!bs.scene.isActive()) return;
-        if (bs.soundManager) bs.soundManager.playBeamFire(); // deeper sound for air pressure
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
+        if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
-
         const blastsCount = isComboFinisher ? 5 : 1;
 
         bs.cameras.main.shake(150, 0.02);
 
         for (let i = 0; i < blastsCount; i++) {
           bs.time.delayedCall(i * 80, () => {
-            if (!bs.scene.isActive()) return;
-
+            if (!bs.scene.isActive() || !attacker.active || !target.active) return;
             if (i > 0 && bs.cache.audio.exists("sfx_attack")) {
               if (bs.soundManager) bs.soundManager.playPunchImpact(true);
             }
 
-            // Wind pressure (Giant expanding ellipse)
             const waveY = hand.y + Phaser.Math.Between(-20, 20);
-            const blast = bs.add
-              .ellipse(hand.x, waveY, 40, 60, 0xffffff, 0.7)
-              .setDepth(5);
-            const core = bs.add
-              .ellipse(hand.x, waveY, 20, 30, 0xffffff, 1)
-              .setDepth(6);
-
-            // Wind lines
+            const blast = bs.add.ellipse(hand.x, waveY, 40, 60, 0xffffff, 0.7).setDepth(5);
+            const core = bs.add.ellipse(hand.x, waveY, 20, 30, 0xffffff, 1).setDepth(6);
+            const lineOffsets: number[] = [];
             const lines: Phaser.GameObjects.Rectangle[] = [];
             for (let j = 0; j < 3; j++) {
-              const line = bs.add
-                .rectangle(
-                  hand.x,
-                  waveY + Phaser.Math.Between(-30, 30),
-                  Phaser.Math.Between(40, 80),
-                  Phaser.Math.Between(2, 6),
-                  0xffffff,
-                  0.5,
-                )
-                .setDepth(5);
-              lines.push(line);
+              const ly = Phaser.Math.Between(-30, 30);
+              lineOffsets.push(ly);
+              lines.push(
+                bs.add.rectangle(hand.x, waveY + ly, Phaser.Math.Between(40, 80), Phaser.Math.Between(2, 6), 0xffffff, 0.5).setDepth(5),
+              );
             }
+            const maxScale = i === blastsCount - 1 ? 4.2 : 2.6;
 
-            bs.tweens.add({
-              targets: [blast, core, ...lines],
-              x: target.x + (attacker.x < target.x ? 200 : -200),
-              scale: i === blastsCount - 1 ? 6 : 3, // Last one is HUGE
-              alpha: 0,
-              duration: 200,
+            const traj = bs.effects?.launchFreeProjectile({
+              isPlayer,
+              attacker,
+              target,
+              origin: { x: hand.x, y: waveY },
+              direction: dir,
+              maxDistance: 1050,
+              radius: 36,
+              damage: dmg,
+              duration: 240,
               ease: "Power2",
-              onComplete: () => {
-                blast.destroy();
-                core.destroy();
-                lines.forEach((l: any) => l.destroy());
-                if (!bs.scene.isActive()) return;
-
-                bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
+              pierce: true,
+              moveTag: "saitama_wind_pressure_ki",
+              impactColor: 0xffffff,
+              createVisual: (t) => {
+                const ang = spriteAngleForDirection(t.dx, t.dy, dir < 0);
+                blast.setRotation(ang);
+                core.setRotation(ang);
+                lines.forEach((l) => l.setRotation(ang));
+                return [blast, core, ...lines];
+              },
+              onStep: (x, y, progress, t) => {
+                const s = 1 + (maxScale - 1) * progress;
+                const a = 1 - progress;
+                blast.setPosition(x, y).setScale(s).setAlpha(0.7 * a);
+                core.setPosition(x, y).setScale(s).setAlpha(a);
+                lines.forEach((l, idx) => {
+                  const nx = -t.dy * lineOffsets[idx];
+                  const ny = t.dx * lineOffsets[idx];
+                  l.setPosition(x + nx, y + ny).setScale(s).setAlpha(0.5 * a);
+                });
+              },
+              onHit: () => {
                 bs.cameras.main.shake(100, 0.03);
-
-                bs.takeRangedDamage(
-                  !isPlayer,
-                  Math.floor(
-                    (isComboFinisher ? 15 : 20) *
-                      bs.getDamageMultiplier(transLevel),
-                  ),
-                );
               },
             });
+            if (!traj) {
+              blast.destroy();
+              core.destroy();
+              lines.forEach((l) => l.destroy());
+            }
           });
         }
 
         bs.time.delayedCall(200 + blastsCount * 80, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }

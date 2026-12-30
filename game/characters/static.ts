@@ -1,4 +1,7 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import { envelopeCenter } from "../utils/AerialProjectile";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -21,61 +24,55 @@ export class StaticFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
-      // Ki Blast: Electric Bolt
+      // Ki Blast: Electric Bolt (locked trajectory, no homing after release)
       bs.playFighterAnimation(attacker, transLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 18 : 8) * bs.getDamageMultiplier(transLevel));
       bs.time.delayedCall(50, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
-        const bolt = bs.add.graphics().setDepth(5);
-        bolt.lineStyle(3, 0x00ffff, 1);
-
-        bs.tweens.addCounter({
-          from: 0,
-          to: 1,
-          duration: 200,
-          onUpdate: (tween: any) => {
-            const v = tween.getValue();
-            bolt.clear();
+        bs.effects?.fireInstantAerialRay({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          halfHeight: 12,
+          damage: dmg,
+          moveTag: "static_bolt_ki",
+          impactColor: 0x00ffff,
+          renderRay: (traj: any) => {
+            const bolt = bs.add.graphics().setDepth(5);
             bolt.lineStyle(3, 0x00ffff, 1);
             bolt.beginPath();
-            let curX = hand.x;
-            let curY = hand.y;
-            const targetX = hand.x + (target.x - hand.x) * v;
-            const targetY = hand.y + (target.y + 100 - hand.y) * v;
-
-            bolt.moveTo(curX, curY);
-            for (let i = 1; i <= 4; i++) {
-              const px = hand.x + (targetX - hand.x) * (i / 4);
-              const py = hand.y + (targetY - hand.y) * (i / 4);
-              bolt.lineTo(
-                px + (Math.random() * 10 - 5),
-                py + (Math.random() * 10 - 5),
-              );
+            bolt.moveTo(traj.originX, traj.originY);
+            for (let i = 1; i <= 6; i++) {
+              const frac = i / 6;
+              const px = traj.originX + (traj.endX - traj.originX) * frac;
+              const py = traj.originY + (traj.endY - traj.originY) * frac;
+              const jitter = i === 6 ? 0 : 12;
+              bolt.lineTo(px + (Math.random() - 0.5) * jitter, py + (Math.random() - 0.5) * jitter);
             }
             bolt.strokePath();
+            bs.tweens.add({
+              targets: bolt,
+              alpha: 0,
+              duration: 180,
+              onComplete: () => bolt.destroy(),
+            });
           },
-          onComplete: () => {
-            bolt.destroy();
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, 0x00ffff);
-            bs.takeRangedDamage(
-              !isPlayer,
-              Math.floor(
-                (isComboFinisher ? 18 : 8) * bs.getDamageMultiplier(transLevel),
-              ),
-            );
+        });
 
-            bs.playFighterAnimation(attacker, transLevel, "idle");
-            bs.setActionState(isPlayer, false);
-          },
+        bs.time.delayedCall(180, () => {
+          if (!bs.scene.isActive()) return;
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }
@@ -96,6 +93,7 @@ export class StaticFighter extends Fighter {
 
     // specialElectricDisc
     const dmg = Math.floor(40 * bs.getDamageMultiplier(transLevel));
+    const dir = getAttackDirection(attacker);
 
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
@@ -105,37 +103,43 @@ export class StaticFighter extends Fighter {
       .ellipse(hand.x, hand.y, 50, 15, 0x00ffff, 0.5)
       .setDepth(4);
 
-    bs.tweens.add({
-      targets: [disc, discGlow],
-      x: target.x,
-      y: target.y + 120,
-      angle: 360,
-      duration: 400,
-      ease: "Quad.easeIn",
-      onComplete: () => {
-        disc.destroy();
-        discGlow.destroy();
-        if (!bs.scene.isActive()) return;
-
-        bs.createImpactEffect(target.x, target.y + 120, 0x00ffff, "beam");
-        bs.takeRangedDamage(!isPlayer, dmg);
-
-        // Zaps
+    const traj = bs.effects?.launchFreeProjectile({
+      isPlayer,
+      attacker,
+      target,
+      origin: hand,
+      direction: dir,
+      maxDistance: 1050,
+      radius: 24,
+      damage: dmg,
+      duration: 380,
+      moveTag: "static_electric_disc",
+      impactColor: 0x00ffff,
+      impactType: "beam",
+      createVisual: () => [disc, discGlow],
+      onStep: (x, y, progress) => {
+        disc.setPosition(x, y).setAngle(progress * 720);
+        discGlow.setPosition(x, y).setAngle(progress * 720);
+      },
+      onHit: (ix, iy) => {
         for (let i = 0; i < 8; i++) {
-          const zap = bs.add.graphics().lineStyle(2, 0x00ffff, 1);
+          const zap = bs.add.graphics().lineStyle(2, 0x00ffff, 1).setDepth(6);
           zap.beginPath();
-          zap.moveTo(target.x, target.y + 120);
-          zap.lineTo(
-            target.x + Phaser.Math.Between(-80, 80),
-            target.y + 120 + Phaser.Math.Between(-80, 80),
-          );
+          zap.moveTo(ix, iy);
+          zap.lineTo(ix + Phaser.Math.Between(-80, 80), iy + Phaser.Math.Between(-80, 80));
           zap.strokePath();
           bs.time.delayedCall(100, () => zap.destroy());
         }
-
-        bs.onSpecialComplete(isPlayer);
+      },
+      onComplete: () => {
+        if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
       },
     });
+    if (!traj) {
+      disc.destroy();
+      discGlow.destroy();
+      bs.onSpecialComplete(isPlayer);
+    }
 
     return null as any;
   }
@@ -151,17 +155,19 @@ export class StaticFighter extends Fighter {
     const bs = scene as any;
     const transLevel = transformLevel;
 
-    // specialStaticBurst
+    // specialStaticBurst (preserved as sky-lightning area attack)
     const dmg = Math.floor(85 * bs.getDamageMultiplier(transLevel));
 
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
+    let aborted = false;
     // Zoom in
     bs.cameras.main.zoomTo(1.2, 500, "Cubic.easeInOut", true);
 
     // Charge effect
+    const atkCenter = envelopeCenter(arenaFighterEnvelope(attacker));
     const charge = bs.add
-      .circle(attacker.x, attacker.y + 100, 10, 0x00ffff, 1)
+      .circle(atkCenter.x, atkCenter.y, 10, 0x00ffff, 1)
       .setDepth(5);
     bs.tweens.add({
       targets: charge,
@@ -172,15 +178,16 @@ export class StaticFighter extends Fighter {
       repeat: 1,
     });
 
-    bs.time.delayedCall(1200, () => {
-      if (!bs.scene.isActive()) return;
+    const t1 = bs.time.delayedCall(1200, () => {
+      if (aborted || !bs.scene.isActive()) return;
       charge.destroy();
+      const center = envelopeCenter(arenaFighterEnvelope(target));
 
       // Huge electric beams from sky
       for (let i = 0; i < 5; i++) {
-        const rx = target.x + (i - 2) * 40;
+        const rx = center.x + (i - 2) * 40;
         const beam = bs.add
-          .rectangle(rx, target.y - 300, 10, 600, 0x00ffff)
+          .rectangle(rx, center.y - 420, 10, 600, 0x00ffff)
           .setOrigin(0.5, 0)
           .setDepth(10)
           .setAlpha(0.8);
@@ -193,14 +200,27 @@ export class StaticFighter extends Fighter {
         });
       }
 
-      bs.createImpactEffect(target.x, target.y + 120, 0xffffff, "beam");
+      bs.createImpactEffect(center.x, center.y, 0xffffff, "beam");
       bs.takeRangedDamage(!isPlayer, dmg);
 
-      bs.time.delayedCall(500, () => {
-        if (!bs.scene.isActive()) return;
+      const t2 = bs.time.delayedCall(500, () => {
+        if (aborted || !bs.scene.isActive()) return;
+        bs.registerSpecialAbort(isPlayer, null);
         bs.cameras.main.zoomTo(1, 500, "Cubic.easeInOut", true);
         bs.onSpecialComplete(isPlayer);
       });
+      bs.registerSpecialAbort(isPlayer, () => {
+        aborted = true;
+        t2.remove(false);
+        bs.cameras.main.zoomTo(1, 150, "Cubic.easeOut", true);
+      });
+    });
+
+    bs.registerSpecialAbort(isPlayer, () => {
+      aborted = true;
+      t1.remove(false);
+      if (charge.active) charge.destroy();
+      bs.cameras.main.zoomTo(1, 150, "Cubic.easeOut", true);
     });
 
     return null as any;

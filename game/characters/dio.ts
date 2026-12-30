@@ -5,6 +5,8 @@ import type BattleScene from "../scenes/BattleScene";
 import { DIO_ALARM_DAMAGE, DIO_ALARM_ADVANCE_MS, DIO_ALARM_RANGE, dioAlarmMotion, dioAlarmHits, DIO_TIME_STOP_MS } from "../utils/DioTimeStop";
 import { dioRollerHits, dioRollerMotion, DIO_ROLLER_IMPACT_MS, DIO_ROLLER_RECOVERY_MS } from "../utils/DioRollerMotion";
 import { DIO_CARRY_DENSITY } from "../sprites/DioWorldCarryArt";
+import { getAttackDirection } from "../sprites/CombatPoses";
+import { spriteAngleForDirection } from "../utils/AerialProjectile";
 import gripByFrame from "../assets/powers/dio-world-grips.json";
 
 const GOLD = 0xfac454;
@@ -161,40 +163,57 @@ export class DioFighter extends Fighter {
   }
 
   private knives(scene: BattleScene, p: AttackParams, count: number, damage: number, range: number) {
-    const hand = scene.getHandPosition(p.isPlayer);
-    const facing = p.attacker.flipX ? -1 : 1;
-    const objects: Phaser.GameObjects.Graphics[] = [];
+    const facing = getAttackDirection(p.attacker);
+    const dmg = Math.floor(damage * scene.getDamageMultiplier(p.transformLevel, p.isPlayer));
     let hit = false;
     let last = 0;
     for (let i = 0; i < count; i++) {
       const spread = i - (count - 1) / 2;
       const delay = i * (count > 3 ? 28 : 41);
-      const knife = scene.add.graphics().setPosition(hand.x, hand.y + spread * 9)
-        .setDepth(9).setScale(facing, 1).setVisible(delay === 0);
-      knife.fillStyle(0x262235).fillTriangle(-13, -3, 16, 0, -9, 4);
-      knife.fillStyle(KNIFE).fillTriangle(-11, -2, 15, 0, -7, 2);
-      knife.fillStyle(GOLD).fillRect(-16, -3, 6, 6);
-      objects.push(knife);
-      scene.tweens.add({
-        targets: knife, x: hand.x + facing * (range - Math.abs(spread) * 13),
-        y: hand.y + spread * 26, delay, duration: 315, ease: "Linear",
-        onStart: () => knife.setVisible(true),
-        onUpdate: () => {
-          if (hit || !knife.visible || !p.defender.active || !scene.scene.isActive() || scene.isBattleOver) return;
-          const crossed = (p.defender.x - knife.x) * facing;
-          if (crossed >= -31 && crossed <= 27 && Math.abs(p.defender.y + 85 - knife.y) <= 85) {
-            hit = true;
-            const absorbed = scene.takeRangedDamage(!p.isPlayer, Math.floor(damage * scene.getDamageMultiplier(p.transformLevel, p.isPlayer)));
-            if (!absorbed) scene.createImpactEffect(knife.x, knife.y, KNIFE);
-          }
-        },
-        onComplete: () => knife.destroy(),
-      });
       last = Math.max(last, delay);
+      const fireKnife = () => {
+        if (!scene.scene.isActive() || scene.isBattleOver || !p.attacker.active || !p.defender.active) return;
+        const hand = scene.getHandPosition(p.isPlayer);
+        const knife = scene.add.graphics().setPosition(hand.x, hand.y + spread * 9)
+          .setDepth(9).setScale(facing, 1);
+        knife.fillStyle(0x262235).fillTriangle(-13, -3, 16, 0, -9, 4);
+        knife.fillStyle(KNIFE).fillTriangle(-11, -2, 15, 0, -7, 2);
+        knife.fillStyle(GOLD).fillRect(-16, -3, 6, 6);
+        const traj = scene.effects?.launchFreeProjectile({
+          isPlayer: p.isPlayer,
+          attacker: p.attacker,
+          target: p.defender,
+          origin: { x: hand.x, y: hand.y + spread * 9 },
+          direction: facing,
+          maxDistance: Math.max(120, range - Math.abs(spread) * 13),
+          radius: 15,
+          damage: dmg,
+          duration: 315,
+          pitchOffsetRad: spread * 0.045,
+          moveTag: count === 1 ? "dio_knife_ki" : count <= 3 ? "dio_knives_50" : "dio_knives_100",
+          impactColor: KNIFE,
+          applyDamage: false,
+          skipImpactEffect: true,
+          createVisual: (t) => {
+            knife.setRotation(spriteAngleForDirection(t.dx, t.dy, facing < 0));
+            return knife;
+          },
+          onHit: (ix, iy) => {
+            if (hit) return;
+            hit = true;
+            const absorbed = scene.takeRangedDamage(!p.isPlayer, dmg);
+            if (!absorbed) scene.createImpactEffect(ix, iy, KNIFE);
+          },
+        });
+        if (!traj) knife.destroy();
+      };
+      if (delay === 0) fireKnife();
+      else scene.time.delayedCall(delay, fireKnife);
     }
     scene.time.delayedCall(345 + last, () => {
-      objects.forEach(o => { if (o.active) o.destroy(); });
-      if (scene.scene.isActive() && !scene.isBattleOver) scene.onSpecialComplete(p.isPlayer);
+      if (!scene.scene.isActive() || scene.isBattleOver) return;
+      if (count === 1) scene.finishKiRecovery(p.isPlayer, p.transformLevel);
+      else scene.onSpecialComplete(p.isPlayer);
     });
     scene.soundManager?.playSwordSlash(count > 1);
   }

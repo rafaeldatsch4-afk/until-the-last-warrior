@@ -2335,9 +2335,27 @@ export default class BattleScene extends Phaser.Scene {
     const sprite = isPlayer ? this.player : this.enemy;
     if (sprite?.active && sprite.rotation !== 0) sprite.setRotation(0);
     if (!keepAerialState) {
+      try { this.effects?.cancelProjectilesFor(isPlayer); } catch {}
       if (isPlayer) this.p1SuperActive = false;
       else this.p2SuperActive = false;
     }
+  }
+
+  public finishKiRecovery(isPlayer: boolean, level: number) {
+    const sprite = isPlayer ? this.player : this.enemy;
+    const aerial = isPlayer ? this.p1Aerial : this.p2Aerial;
+    if (sprite?.active) {
+      if (sprite.rotation !== 0) sprite.setRotation(0);
+      if (isAirborneState(aerial)) {
+        const fallAnim = this.getSpriteAnimKey(sprite, level, "fall");
+        if (this.anims.exists(fallAnim)) {
+          sprite.play(fallAnim, true);
+        }
+      } else {
+        this.playFighterAnimation(sprite, level, "idle");
+      }
+    }
+    this.setActionState(isPlayer, false);
   }
 
   private drawAerialHoverRing(

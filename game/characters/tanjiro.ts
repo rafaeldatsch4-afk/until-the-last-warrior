@@ -4,6 +4,13 @@ import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
 import { comboSlot } from "../sprites/PlantedCombat";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  spriteAngleForDirection,
+  sweptCircleHitsEnvelope,
+} from "../utils/AerialProjectile";
 import {
   TANJIRO_HINOKAMI_VFX,
   TANJIRO_LIMITS,
@@ -175,17 +182,49 @@ export class TanjiroFighter extends Fighter {
         torso.y + 34,
       );
       const targetCenter = getAttackSocket(defender, [96, 92]);
-      const endY = Phaser.Math.Clamp(
-        targetCenter.y + wave.yOffset * 0.4,
-        startY - TANJIRO_LIMITS.kiBlastMaxHomY,
-        startY + TANJIRO_LIMITS.kiBlastMaxHomY,
-      );
-      const endX = Phaser.Math.Clamp(
-        startX + facing * TANJIRO_LIMITS.kiBlastRange,
-        TANJIRO_LIMITS.arenaMinX,
-        TANJIRO_LIMITS.arenaMaxX,
-      );
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = isAirborne
+        ? computeProjectileTrajectory(startX, startY, facing, arenaFighterEnvelope(defender), {
+            isAirborne: true,
+            maxDistance: TANJIRO_LIMITS.kiBlastRange,
+            groundY: scene.arenaGroundY(),
+            pitchOffsetRad: wave.angleDeg * (Math.PI / 180) * 0.4,
+          })
+        : null;
+      const endY = traj
+        ? traj.endY
+        : Phaser.Math.Clamp(
+            targetCenter.y + wave.yOffset * 0.4,
+            startY - TANJIRO_LIMITS.kiBlastMaxHomY,
+            startY + TANJIRO_LIMITS.kiBlastMaxHomY,
+          );
+      const endX = traj
+        ? traj.endX
+        : Phaser.Math.Clamp(
+            startX + facing * TANJIRO_LIMITS.kiBlastRange,
+            TANJIRO_LIMITS.arenaMinX,
+            TANJIRO_LIMITS.arenaMaxX,
+          );
+      const aimAngleDeg = traj
+        ? Phaser.Math.RadToDeg(spriteAngleForDirection(traj.dx, traj.dy, facing < 0))
+        : facing * wave.angleDeg;
       const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects && traj) {
+        scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: isSolar ? "tanjiro_hinokami_ki" : "tanjiro_water_ki" };
+      } else if (scene.effects) {
+        const dx = endX - startX, dy = endY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX, endY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: false, visualAngleRad: Math.atan2(dy, dx),
+          hitApplied: false, moveTag: isSolar ? "tanjiro_hinokami_ki" : "tanjiro_water_ki",
+        };
+      }
 
       // Brief blade flash strictly at the sword arc when releasing the wave
       if (this.hasVfx(scene, spec.texture)) {
@@ -193,13 +232,14 @@ export class TanjiroFighter extends Fighter {
           .image(startX - facing * 8, startY, spec.texture, spec.muzzleFrame)
           .setName(isSolar ? "tanjiro-solar-ki-muzzle" : "tanjiro-water-ki-muzzle")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(aimAngleDeg)
           .setScale(0.76)
           .setAlpha(0.92)
           .setDepth(attacker.depth + 2);
         scene.tweens.add({
           targets: muzzle,
-          x: muzzle.x + facing * 18,
+          x: muzzle.x + (traj ? traj.dx : facing) * 18,
+          y: muzzle.y + (traj ? traj.dy : 0) * 18,
           scale: 1.02,
           alpha: 0,
           duration: 130,
@@ -214,7 +254,7 @@ export class TanjiroFighter extends Fighter {
           .image(startX, startY, spec.texture, spec.waveFrame)
           .setName(isSolar ? "tanjiro-solar-wave" : "tanjiro-water-wave")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(aimAngleDeg)
           .setScale(wave.scale)
           .setAlpha(0.97)
           .setDepth(attacker.depth + 2);
@@ -226,6 +266,8 @@ export class TanjiroFighter extends Fighter {
 
       let hit = false;
       let trailTick = 0;
+      let prevX = startX;
+      let prevY = startY;
       scene.tweens.add({
         targets: projectile,
         x: endX,
@@ -237,7 +279,7 @@ export class TanjiroFighter extends Fighter {
           trailTick++;
           if (trailTick % 3 === 0) {
             const p = scene.add
-              .circle(projectile.x - facing * 18, projectile.y + (Math.random() * 14 - 7), isSolar ? 4 : 3.5, spec.color, 0.55)
+              .circle(projectile.x - (traj ? traj.dx : facing) * 18, projectile.y + (Math.random() * 14 - 7), isSolar ? 4 : 3.5, spec.color, 0.55)
               .setDepth(attacker.depth + 1);
             scene.tweens.add({
               targets: p,
@@ -249,8 +291,14 @@ export class TanjiroFighter extends Fighter {
           }
           if (hit || !this.isAlive(scene, defender)) return;
           const nowTarget = getAttackSocket(defender, [96, 92]);
-          if (!tanjiroKiProjectileHits(projectile.x, projectile.y, nowTarget.x, nowTarget.y, 60, 78)) return;
+          const hitNow = traj
+            ? sweptCircleHitsEnvelope(prevX, prevY, projectile.x, projectile.y, 28, arenaFighterEnvelope(defender)).hit
+            : tanjiroKiProjectileHits(projectile.x, projectile.y, nowTarget.x, nowTarget.y, 60, 78);
+          prevX = projectile.x;
+          prevY = projectile.y;
+          if (!hitNow) return;
           hit = true;
+          if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
           if (this.hasVfx(scene, spec.texture)) {
             const burst = scene.add
               .image(nowTarget.x, nowTarget.y, spec.texture, spec.impactFrame)
@@ -299,12 +347,7 @@ export class TanjiroFighter extends Fighter {
     scene.time.delayedCall(spec.recoverMs, () => {
       if (!isCurrent() || !this.isAlive(scene, attacker)) return;
       if (acting()) {
-        scene.setActionState(isPlayer, false);
-      }
-      // Return softly to idle only if no buffered follow-up action immediately took over
-      if (!acting() && attacker.anims.currentAnim?.key === cutAnim) {
-        const idle = scene.getAnimKey(this.key, transformLevel, "idle");
-        if (scene.anims.exists(idle)) attacker.play(idle);
+        scene.finishKiRecovery(isPlayer, transformLevel);
       }
     });
 

@@ -28,9 +28,11 @@ export class VegetaFighter extends Fighter {
       // Vegeta Ki: Continuous energy bullets (Lucora Gun)
       bs.playFighterAnimation(attacker, transformLevel, "punch");
       const blastCount = isComboFinisher ? 8 : 4;
+      const dir = attacker.flipX ? -1 : 1;
+      const dmg = Math.floor(4 * bs.getDamageMultiplier(transformLevel));
       for (let i = 0; i < blastCount; i++) {
         bs.time.delayedCall(i * 50, () => {
-          if (!bs.scene.isActive()) return;
+          if (!bs.scene.isActive() || !attacker.active || !target.active) return;
           if (bs.soundManager) bs.soundManager.playBeamFire();
           const hand = bs.getHandPosition(isPlayer);
           const py = hand.y + (Math.random() * 30 - 15);
@@ -45,16 +47,26 @@ export class VegetaFighter extends Fighter {
             .setAlpha(0.6)
             .setBlendMode(Phaser.BlendModes.ADD);
 
-          bs.tweens.add({
-            targets: [blast, blastGlow],
-            x: target.x,
-            duration: 150,
-            onUpdate: () => {
-              if (!bs.scene.isActive()) return;
-              // Leave trail
+          const traj = bs.effects?.launchFreeProjectile({
+            isPlayer,
+            attacker,
+            target,
+            origin: { x: hand.x, y: py },
+            direction: dir,
+            maxDistance: 980,
+            radius: 14,
+            damage: dmg,
+            duration: 210,
+            pitchOffsetRad: (Math.random() - 0.5) * 0.05,
+            moveTag: "vegeta_ki",
+            impactColor: 0xffff00,
+            createVisual: () => [blast, blastGlow],
+            onStep: (x, y) => {
+              blast.setPosition(x, y);
+              blastGlow.setPosition(x, y);
               if (Math.random() > 0.5) {
                 const trail = bs.add
-                  .circle(blast.x, blast.y, 4, 0xffff00)
+                  .circle(x, y, 4, 0xffff00)
                   .setBlendMode(Phaser.BlendModes.ADD)
                   .setDepth(4);
                 bs.tweens.add({
@@ -66,27 +78,16 @@ export class VegetaFighter extends Fighter {
                 });
               }
             },
-            onComplete: () => {
-              blast.destroy();
-              blastGlow.destroy();
-              if (!bs.scene.isActive()) return;
-              bs.createImpactEffect(
-                target.x,
-                target.y + 120 + (Math.random() * 40 - 20),
-                0xffff00,
-              );
-              bs.takeRangedDamage(
-                !isPlayer,
-                Math.floor(4 * bs.getDamageMultiplier(transformLevel)),
-              );
-            },
           });
+          if (!traj) {
+            blast.destroy();
+            blastGlow.destroy();
+          }
         });
       }
       bs.time.delayedCall(blastCount * 50 + 200, () => {
         if (!bs.scene.isActive()) return;
-        bs.playFighterAnimation(attacker, transformLevel, "idle");
-        bs.setActionState(isPlayer, false);
+        bs.finishKiRecovery(isPlayer, transformLevel);
       });
     }
 

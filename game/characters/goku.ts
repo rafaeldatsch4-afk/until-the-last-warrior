@@ -28,36 +28,35 @@ export class GokuFighter extends Fighter {
       // Goku Ki: Rapid small blasts
       bs.playFighterAnimation(attacker, transformLevel, "punch");
       const blastCount = isComboFinisher ? 5 : 3;
+      const dir = attacker.flipX ? -1 : 1;
+      const dmg = Math.floor(5 * bs.getDamageMultiplier(transformLevel));
       for (let i = 0; i < blastCount; i++) {
         bs.time.delayedCall(i * 80, () => {
-          if (!bs.scene.isActive()) return;
+          if (!bs.scene.isActive() || !attacker.active || !target.active) return;
           if (bs.soundManager) bs.soundManager.playBeamFire();
           const hand = bs.getHandPosition(isPlayer);
           const blast = bs.add.circle(hand.x, hand.y, 8, 0x00ffff).setDepth(5);
-          bs.tweens.add({
-            targets: blast,
-            x: target.x,
-            duration: 150,
-            onComplete: () => {
-              blast.destroy();
-              if (!bs.scene.isActive()) return;
-              bs.createImpactEffect(
-                target.x,
-                target.y + 120 + (Math.random() * 20 - 10),
-                0x00ffff,
-              );
-              bs.takeRangedDamage(
-                !isPlayer,
-                Math.floor(5 * bs.getDamageMultiplier(transformLevel)),
-              );
-            },
+          const traj = bs.effects?.launchFreeProjectile({
+            isPlayer,
+            attacker,
+            target,
+            origin: hand,
+            direction: dir,
+            maxDistance: 980,
+            radius: 14,
+            damage: dmg,
+            duration: 210,
+            pitchOffsetRad: blastCount > 1 ? (i - (blastCount - 1) * 0.5) * 0.025 : 0,
+            moveTag: "goku_ki",
+            impactColor: 0x00ffff,
+            createVisual: () => blast,
           });
+          if (!traj) blast.destroy();
         });
       }
       bs.time.delayedCall(blastCount * 80 + 200, () => {
         if (!bs.scene.isActive()) return;
-        bs.playFighterAnimation(attacker, transformLevel, "idle");
-        bs.setActionState(isPlayer, false);
+        bs.finishKiRecovery(isPlayer, transformLevel);
       });
     }
 

@@ -173,8 +173,14 @@ export const AERIAL_SPECIAL_CATALOG: Readonly<Record<string, FighterAerialEntry>
         : { mode: "ground_only" },
   },
   dio: {
-    special: { mode: "suspend", maxSuspendMs: 2400, recoveryMs: 190 },
-    superMove: { mode: "ground_only" },
+    special: (level) =>
+      level === 0
+        ? { mode: "fall_cast", maxSuspendMs: 1800, recoveryMs: 165 }
+        : { mode: "suspend", maxSuspendMs: 2400, recoveryMs: 190 },
+    superMove: (level) =>
+      level === 0
+        ? { mode: "fall_cast", maxSuspendMs: 2000, recoveryMs: 180 }
+        : { mode: "ground_only" },
   },
   jotaro: {
     special: { mode: "fall_cast", maxSuspendMs: 1700, recoveryMs: 165 },
@@ -182,7 +188,7 @@ export const AERIAL_SPECIAL_CATALOG: Readonly<Record<string, FighterAerialEntry>
   },
   optimus: {
     special: { mode: "fall_cast", maxSuspendMs: 1800, recoveryMs: 170 },
-    superMove: { mode: "ground_only" },
+    superMove: { mode: "suspend", maxSuspendMs: 3200, recoveryMs: 210 },
   },
   saitama: {
     special: { mode: "air_dash", maxSuspendMs: 1700, recoveryMs: 170 },

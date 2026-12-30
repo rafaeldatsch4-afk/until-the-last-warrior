@@ -1,4 +1,6 @@
 import { getAttackDirection } from "../sprites/CombatPoses";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import { envelopeCenter } from "../utils/AerialProjectile";
 import Phaser from "phaser";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
@@ -22,8 +24,6 @@ export class FrierenFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker ? attacker.x : isPlayer ? bs.player.x : bs.enemy.x;
-    const startY = attacker ? attacker.y : isPlayer ? bs.player.y : bs.enemy.y;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
@@ -31,39 +31,41 @@ export class FrierenFighter extends Fighter {
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
       bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
-        const beam = bs.add
-          .rectangle(
-            hand.x,
-            hand.y,
-            Math.abs(target.x - attacker.x),
-            4,
-            0xffffff,
-          )
-          .setOrigin(getAttackDirection(attacker) > 0 ? 0 : 1, 0.5)
-          .setDepth(5);
-        bs.tweens.add({
-          targets: beam,
-          alpha: 0,
-          duration: 150,
-          onComplete: () => beam.destroy(),
+        const dir = getAttackDirection(attacker);
+        const dmg = Math.floor((isComboFinisher ? 20 : 12) * bs.getDamageMultiplier(transLevel));
+        bs.effects?.fireInstantAerialRay({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          halfHeight: 12,
+          damage: dmg,
+          moveTag: "frieren_zoltraak_ki",
+          impactColor: 0xffffff,
+          renderRay: (traj: any) => {
+            const g = bs.add.graphics().setDepth(5);
+            g.lineStyle(4, 0xffffff, 1);
+            g.beginPath();
+            g.moveTo(traj.originX, traj.originY);
+            g.lineTo(traj.endX, traj.endY);
+            g.strokePath();
+            bs.tweens.add({
+              targets: g,
+              alpha: 0,
+              duration: 150,
+              onComplete: () => g.destroy(),
+            });
+          },
         });
-
-        bs.createImpactEffect(target.x, target.y + 120, 0xffffff);
-        bs.takeRangedDamage(
-          !isPlayer,
-          Math.floor(
-            (isComboFinisher ? 20 : 12) * bs.getDamageMultiplier(transLevel),
-          ),
-        );
 
         bs.time.delayedCall(250, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }
@@ -74,8 +76,6 @@ export class FrierenFighter extends Fighter {
   performSpecial(params: AttackParams): AttackResult {
     const {
       scene,
-      attacker,
-      defender: target,
       isPlayer,
       transformLevel,
     } = params;
@@ -92,7 +92,6 @@ export class FrierenFighter extends Fighter {
   performSuper(params: AttackParams): AttackResult {
     const {
       scene,
-      attacker,
       defender: target,
       isPlayer,
       transformLevel,
@@ -100,22 +99,23 @@ export class FrierenFighter extends Fighter {
     const bs = scene as any;
     const transLevel = transformLevel;
 
-    // specialBlackHole
+    // specialBlackHole (preserved as area singularity, not converted to projectile)
     const dmg = Math.floor(115 * bs.getDamageMultiplier(transLevel));
+    const center = envelopeCenter(arenaFighterEnvelope(target));
 
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
     // Create black hole on target
     const hole = bs.add
-      .circle(target.x, target.y + 120, 5, 0x000000)
+      .circle(center.x, center.y, 5, 0x000000)
       .setDepth(15);
     const ring = bs.add
-      .circle(target.x, target.y + 120, 10, 0x9b59b6)
+      .circle(center.x, center.y, 10, 0x9b59b6)
       .setDepth(14)
       .setStrokeStyle(6, 0x9b59b6)
       .setBlendMode(Phaser.BlendModes.ADD);
     const aura = bs.add
-      .circle(target.x, target.y + 120, 15, 0x9b59b6)
+      .circle(center.x, center.y, 15, 0x9b59b6)
       .setDepth(13)
       .setAlpha(0.5)
       .setBlendMode(Phaser.BlendModes.ADD);
@@ -125,8 +125,8 @@ export class FrierenFighter extends Fighter {
     try {
       suckParticles = bs.add
         .particles(0, 0, "particle", {
-          x: target.x,
-          y: target.y + 120,
+          x: center.x,
+          y: center.y,
           speed: { min: -300, max: -100 }, // Negative speed pulls them in
           scale: { start: 1.5, end: 0 },
           blendMode: "ADD",
@@ -150,7 +150,14 @@ export class FrierenFighter extends Fighter {
       duration: 800,
       ease: "Sine.easeOut",
       onComplete: () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !target.active) {
+          hole.destroy();
+          ring.destroy();
+          aura.destroy();
+          try { suckParticles?.destroy(); } catch {}
+          if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+          return;
+        }
 
         // Suck effect on target
         bs.tweens.add({
@@ -176,14 +183,15 @@ export class FrierenFighter extends Fighter {
               } catch (e) {}
             }
 
-            // Massive explosion
+            const hitPt = target.active ? envelopeCenter(arenaFighterEnvelope(target)) : center;
 
+            // Massive explosion
             const explosion = bs.add
-              .circle(target.x, target.y + 120, 10, 0x9b59b6)
+              .circle(hitPt.x, hitPt.y, 10, 0x9b59b6)
               .setDepth(20)
               .setBlendMode(Phaser.BlendModes.ADD);
             const explosionCore = bs.add
-              .circle(target.x, target.y + 120, 5, 0xffffff)
+              .circle(hitPt.x, hitPt.y, 5, 0xffffff)
               .setDepth(21)
               .setBlendMode(Phaser.BlendModes.ADD);
 
@@ -198,7 +206,7 @@ export class FrierenFighter extends Fighter {
               },
             });
 
-            bs.createImpactEffect(target.x, target.y + 120, 0x9b59b6, "beam");
+            bs.createImpactEffect(hitPt.x, hitPt.y, 0x9b59b6, "beam");
             bs.takeRangedDamage(!isPlayer, dmg);
 
             bs.tweens.add({

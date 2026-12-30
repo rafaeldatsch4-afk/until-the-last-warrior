@@ -4,6 +4,14 @@ import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
 import { comboSlot } from "../sprites/PlantedCombat";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import { beamSegmentIntersectsEnvelope, computeBeamTrajectory } from "../utils/AerialHitbox";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  spriteAngleForDirection,
+  sweptCircleHitsEnvelope,
+} from "../utils/AerialProjectile";
 import {
   KASHIMO_AMBER_VFX,
   KASHIMO_LIGHTNING_VFX,
@@ -221,24 +229,54 @@ export class KashimoFighter extends Fighter {
         torso.y + 34,
       );
       const targetCenter = getAttackSocket(defender, [96, 90]);
-      const endY = Phaser.Math.Clamp(
-        targetCenter.y + wave.yOffset * 0.4,
-        startY - KASHIMO_LIMITS.kiBlastMaxHomY,
-        startY + KASHIMO_LIMITS.kiBlastMaxHomY,
-      );
-      const endX = Phaser.Math.Clamp(
-        startX + facing * KASHIMO_LIMITS.kiBlastRange,
-        KASHIMO_LIMITS.arenaMinX,
-        KASHIMO_LIMITS.arenaMaxX,
-      );
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = isAirborne
+        ? computeProjectileTrajectory(startX, startY, facing, arenaFighterEnvelope(defender), {
+            isAirborne: true,
+            maxDistance: KASHIMO_LIMITS.kiBlastRange,
+            groundY: scene.arenaGroundY(),
+            pitchOffsetRad: wave.angleDeg * (Math.PI / 180) * 0.4,
+          })
+        : null;
+      const endY = traj
+        ? traj.endY
+        : Phaser.Math.Clamp(
+            targetCenter.y + wave.yOffset * 0.4,
+            startY - KASHIMO_LIMITS.kiBlastMaxHomY,
+            startY + KASHIMO_LIMITS.kiBlastMaxHomY,
+          );
+      const endX = traj
+        ? traj.endX
+        : Phaser.Math.Clamp(
+            startX + facing * KASHIMO_LIMITS.kiBlastRange,
+            KASHIMO_LIMITS.arenaMinX,
+            KASHIMO_LIMITS.arenaMaxX,
+          );
+      const angleRad = traj ? spriteAngleForDirection(traj.dx, traj.dy, facing < 0) : 0;
       const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects && traj) {
+        scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: isAmber ? "kashimo_amber_ki" : "kashimo_base_ki" };
+      } else if (scene.effects) {
+        const dx = endX - startX, dy = endY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX, endY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: false, visualAngleRad: Math.atan2(dy, dx),
+          hitApplied: false, moveTag: isAmber ? "kashimo_amber_ki" : "kashimo_base_ki",
+        };
+      }
 
       if (this.hasVfx(scene, spec.texture)) {
         const muzzle = scene.add
           .image(startX - facing * 6, startY, spec.texture, spec.muzzleFrame)
           .setName(isAmber ? "kashimo-amber-ki-muzzle" : "kashimo-bolt-ki-muzzle")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(facing * wave.angleDeg + Phaser.Math.RadToDeg(angleRad))
           .setScale(0.62)
           .setAlpha(0.92)
           .setDepth(attacker.depth + 2);
@@ -258,7 +296,7 @@ export class KashimoFighter extends Fighter {
           .image(startX, startY, spec.texture, spec.waveFrame)
           .setName(isAmber ? "kashimo-em-wave" : "kashimo-ki-bolt")
           .setFlipX(facing < 0)
-          .setAngle(facing * wave.angleDeg)
+          .setAngle(facing * wave.angleDeg + Phaser.Math.RadToDeg(angleRad))
           .setScale(wave.scale)
           .setAlpha(0.98)
           .setDepth(attacker.depth + 2);
@@ -267,6 +305,8 @@ export class KashimoFighter extends Fighter {
       }
 
       let hit = false;
+      let prevX = startX;
+      let prevY = startY;
       scene.tweens.add({
         targets: projectile,
         x: endX,
@@ -276,9 +316,14 @@ export class KashimoFighter extends Fighter {
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
-          if (kashimoProjectileHits(projectile.x, projectile.y, dc.x, dc.y)) {
+          const hitNow = traj
+            ? sweptCircleHitsEnvelope(prevX, prevY, projectile.x, projectile.y, 24, arenaFighterEnvelope(defender)).hit
+            : kashimoProjectileHits(projectile.x, projectile.y, dc.x, dc.y);
+          prevX = projectile.x;
+          prevY = projectile.y;
+          if (hitNow) {
             hit = true;
-            // stop() defers tween removal until Phaser has updated both coordinates.
+            if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
             tween.stop();
             if (this.hasVfx(scene, spec.texture)) {
               const burst = scene.add
@@ -309,8 +354,7 @@ export class KashimoFighter extends Fighter {
           if (hit) return;
           projectile.destroy();
           if (isLastWave && isCurrent() && acting() && this.isAlive(scene, attacker)) {
-            const idle = scene.getAnimKey(this.key, transformLevel, "idle");
-            if (scene.anims.exists(idle)) attacker.play(idle, true);
+            scene.finishKiRecovery(isPlayer, transformLevel);
           }
         },
       });
@@ -322,7 +366,7 @@ export class KashimoFighter extends Fighter {
 
     scene.time.delayedCall(spec.recoveryMs, () => {
       if (isCurrent() && acting() && this.isAlive(scene, attacker)) {
-        scene.setActionState(isPlayer, false);
+        scene.finishKiRecovery(isPlayer, transformLevel);
       }
     });
 
@@ -417,41 +461,61 @@ export class KashimoFighter extends Fighter {
       if (!this.isAlive(scene, attacker)) return cleanup();
       scene.soundManager?.playBeamFire();
       const origin = this.torsoCenter(attacker);
-      const endX = Phaser.Math.Clamp(origin.x + facing * KASHIMO_LIMITS.emWaveReach, KASHIMO_LIMITS.arenaMinX, KASHIMO_LIMITS.arenaMaxX);
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = computeProjectileTrajectory(origin.x, origin.y, facing, arenaFighterEnvelope(defender), {
+        isAirborne,
+        maxDistance: KASHIMO_LIMITS.emWaveReach,
+        groundY: scene.arenaGroundY(),
+      });
+      const angleDeg = Phaser.Math.RadToDeg(spriteAngleForDirection(traj.dx, traj.dy, facing < 0));
       const dmg = Math.floor(KASHIMO_LIMITS.emWaveDamage * scene.getDamageMultiplier(1));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects) scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: "kashimo_amber_emwave" };
 
       if (this.hasVfx(scene, KASHIMO_AMBER_VFX)) {
         const cone = scene.add
-          .image(origin.x + facing * 66, origin.y, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.sonicRoar3)
+          .image(origin.x + traj.dx * 66, origin.y + traj.dy * 66, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.sonicRoar3)
           .setName("kashimo-sonic-cone")
           .setFlipX(facing < 0)
+          .setAngle(angleDeg)
           .setDepth(attacker.depth + 3)
           .setScale(0.95);
         activeObjects.push(cone);
-        scene.tweens.add({ targets: cone, x: cone.x + facing * 48, scale: 1.45, alpha: 0, duration: 240, onComplete: () => cone.destroy() });
+        scene.tweens.add({ targets: cone, x: cone.x + traj.dx * 48, y: cone.y + traj.dy * 48, scale: 1.45, alpha: 0, duration: 240, onComplete: () => cone.destroy() });
 
+        const waveStartX = origin.x + traj.dx * 28;
+        const waveStartY = origin.y + traj.dy * 28;
         const wave = scene.add
-          .image(origin.x + facing * 28, origin.y, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.emWave)
+          .image(waveStartX, waveStartY, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.emWave)
           .setName("kashimo-em-super")
           .setFlipX(facing < 0)
+          .setAngle(angleDeg)
           .setDepth(attacker.depth + 4)
           .setScale(1.38);
         activeObjects.push(wave);
 
         let hit = false;
+        let prevX = waveStartX;
+        let prevY = waveStartY;
         scene.tweens.add({
           targets: wave,
-          x: endX,
+          x: traj.endX,
+          y: traj.endY,
           duration: 300,
           ease: "Quad.Out",
           onUpdate: () => {
             if (hit || !this.isAlive(scene, attacker)) return;
-            const dc = this.torsoCenter(defender);
-            if (kashimoProjectileHits(wave.x, wave.y, dc.x, dc.y, 70, 84)) {
+            const check = sweptCircleHitsEnvelope(prevX, prevY, wave.x, wave.y, 44, arenaFighterEnvelope(defender));
+            prevX = wave.x;
+            prevY = wave.y;
+            if (check.hit) {
               hit = true;
+              if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
               if (authoritative) scene.takeRangedDamage(!isPlayer, dmg);
               const nova = scene.add
-                .image(dc.x, dc.y, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.amberBurst1)
+                .image(check.impactX, check.impactY, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.amberBurst1)
                 .setDepth(defender.depth + 4)
                 .setScale(1.1);
               activeObjects.push(nova);
@@ -564,26 +628,47 @@ export class KashimoFighter extends Fighter {
       if (!this.isAlive(scene, attacker)) return cleanup();
       scene.soundManager?.playBeamFire();
       const origin = this.torsoCenter(attacker);
-      const beamY = origin.y - 6;
+      const beamOrigin = { x: origin.x + facing * 24, y: origin.y - 6 };
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = computeBeamTrajectory(beamOrigin.x, beamOrigin.y, facing, arenaFighterEnvelope(defender), {
+        isAirborne,
+        halfHeight: 42,
+        reach: 120,
+        groundY: scene.arenaGroundY(),
+        targetCenterX: defender.x,
+      });
+      const angleDeg = Phaser.Math.RadToDeg(spriteAngleForDirection(traj.dx, traj.dy, facing < 0));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects) scene.effects.lastBeamBySide[side] = { ...traj, hitApplied: false, moveTag: "kashimo_amber_narukami" };
+      if (traj.isDiagonal && attacker.active) {
+        attacker.setRotation(facing * Math.min(0.28, traj.bodyTiltRad));
+      }
 
       if (this.hasVfx(scene, KASHIMO_AMBER_VFX)) {
         const beam = scene.add
-          .image(origin.x + facing * 190, beamY, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.railgunBeam)
+          .image(beamOrigin.x + traj.dx * 170, beamOrigin.y + traj.dy * 170, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.railgunBeam)
           .setName("kashimo-railgun-beam")
           .setFlipX(facing < 0)
+          .setAngle(angleDeg)
           .setDepth(attacker.depth + 3)
           .setScale(2.4, 1.35);
+        const headStart = Math.min(traj.length, 240);
+        const headEnd = Math.min(traj.length, 540);
         const head = scene.add
-          .image(origin.x + facing * 260, beamY, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.railgunHead)
+          .image(beamOrigin.x + traj.dx * headStart, beamOrigin.y + traj.dy * headStart, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.railgunHead)
           .setName("kashimo-railgun-head")
           .setFlipX(facing < 0)
+          .setAngle(angleDeg)
           .setDepth(attacker.depth + 4)
           .setScale(1.6);
         activeObjects.push(beam, head);
 
         scene.tweens.add({
           targets: head,
-          x: Phaser.Math.Clamp(origin.x + facing * 520, KASHIMO_LIMITS.arenaMinX, KASHIMO_LIMITS.arenaMaxX),
+          x: beamOrigin.x + traj.dx * headEnd,
+          y: beamOrigin.y + traj.dy * headEnd,
           duration: 500,
           ease: "Quad.Out",
         });
@@ -605,12 +690,15 @@ export class KashimoFighter extends Fighter {
       [80, 220, 380].forEach((offset, idx) => {
         scene.time.delayedCall(offset, () => {
           if (!this.isAlive(scene, attacker)) return;
-          const dc = this.torsoCenter(defender);
-          if (kashimoStrikeHits(attacker.x, attacker.y, defender.x, defender.y, facing, KASHIMO_LIMITS.narukamiRange)) {
+          const check = beamSegmentIntersectsEnvelope(
+            traj.originX, traj.originY, traj.dx, traj.dy, 42, 0, traj.length, arenaFighterEnvelope(defender),
+          );
+          if (check.hit) {
+            if (scene.effects?.lastBeamBySide[side]) scene.effects.lastBeamBySide[side]!.hitApplied = true;
             if (authoritative) scene.takeRangedDamage(!isPlayer, idx === 2 ? hitDmg + 9 : hitDmg);
             if (this.hasVfx(scene, KASHIMO_AMBER_VFX)) {
               const nova = scene.add
-                .image(dc.x, dc.y, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.plasmaNova)
+                .image(check.impactX, check.impactY, KASHIMO_AMBER_VFX, KASHIMO_VFX_FRAMES.amber.plasmaNova)
                 .setName("kashimo-plasma-nova")
                 .setDepth(defender.depth + 5)
                 .setScale(idx === 2 ? 1.7 : 1.15);
@@ -623,6 +711,7 @@ export class KashimoFighter extends Fighter {
     });
 
     scene.time.delayedCall(1040, () => {
+      if (attacker.active && attacker.rotation !== 0) attacker.setRotation(0);
       cleanup();
       if (this.isAlive(scene, attacker)) scene.onSpecialComplete(isPlayer);
     });

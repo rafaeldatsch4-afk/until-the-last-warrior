@@ -4,6 +4,12 @@ import type { AttackParams, AttackResult } from "./base/FighterTypes";
 import type BattleScene from "../scenes/BattleScene";
 import { getAttackSocket } from "../sprites/CombatPoses";
 import { comboSlot } from "../sprites/PlantedCombat";
+import { arenaFighterEnvelope } from "../battle/FighterFootprint";
+import {
+  computeProjectileTrajectory,
+  isFighterAirborneForAim,
+  sweptCircleHitsEnvelope,
+} from "../utils/AerialProjectile";
 import {
   BATMAN_GADGET_VFX,
   BATMAN_KNIGHT_VFX,
@@ -207,17 +213,46 @@ export class BatmanFighter extends Fighter {
         torso.y + 34,
       );
       const targetCenter = getAttackSocket(defender, [96, 90]);
-      const endY = Phaser.Math.Clamp(
-        targetCenter.y + wave.yOffset * 0.4,
-        startY - BATMAN_LIMITS.kiBlastMaxHomY,
-        startY + BATMAN_LIMITS.kiBlastMaxHomY,
-      );
-      const endX = Phaser.Math.Clamp(
-        startX + facing * BATMAN_LIMITS.kiBlastRange,
-        BATMAN_LIMITS.arenaMinX,
-        BATMAN_LIMITS.arenaMaxX,
-      );
+      const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+      const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+      const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
+      const traj = isAirborne
+        ? computeProjectileTrajectory(startX, startY, facing, arenaFighterEnvelope(defender), {
+            isAirborne: true,
+            maxDistance: BATMAN_LIMITS.kiBlastRange,
+            groundY: scene.arenaGroundY(),
+            pitchOffsetRad: wave.angleDeg * (Math.PI / 180) * 0.4,
+          })
+        : null;
+      const endY = traj
+        ? traj.endY
+        : Phaser.Math.Clamp(
+            targetCenter.y + wave.yOffset * 0.4,
+            startY - BATMAN_LIMITS.kiBlastMaxHomY,
+            startY + BATMAN_LIMITS.kiBlastMaxHomY,
+          );
+      const endX = traj
+        ? traj.endX
+        : Phaser.Math.Clamp(
+            startX + facing * BATMAN_LIMITS.kiBlastRange,
+            BATMAN_LIMITS.arenaMinX,
+            BATMAN_LIMITS.arenaMaxX,
+          );
       const dmg = Math.floor(wave.damage * scene.getDamageMultiplier(transformLevel));
+      const side = isPlayer ? 0 : 1;
+      if (scene.effects && traj) {
+        scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: isArmored ? "batman_plasma_batarang_ki" : "batman_batarang_ki" };
+      } else if (scene.effects) {
+        const dx = endX - startX, dy = endY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        scene.effects.lastProjectileBySide[side] = {
+          originX: startX, originY: startY, endX, endY,
+          dx: dx / dist, dy: dy / dist, distance: dist,
+          pitchRad: Math.atan2(dy, Math.abs(dx)), bodyTiltRad: 0,
+          direction: facing, isDiagonal: false, visualAngleRad: Math.atan2(dy, dx),
+          hitApplied: false, moveTag: isArmored ? "batman_plasma_batarang_ki" : "batman_batarang_ki",
+        };
+      }
 
       if (this.hasVfx(scene, spec.texture)) {
         const muzzle = scene.add
@@ -265,12 +300,14 @@ export class BatmanFighter extends Fighter {
         onUpdate: (tween: Phaser.Tweens.Tween) => {
           if (hit || !projectile.active || !this.isAlive(scene, attacker)) return;
           const dc = this.torsoCenter(defender);
-          const sweptHit = batmanProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
+          const sweptHit = traj
+            ? sweptCircleHitsEnvelope(prevX, prevY, projectile.x, projectile.y, 24, arenaFighterEnvelope(defender)).hit
+            : batmanProjectileHitsSweep(prevX, prevY, projectile.x, projectile.y, dc.x, dc.y);
           prevX = projectile.x;
           prevY = projectile.y;
           if (sweptHit) {
             hit = true;
-            // Phaser 3.90 safety: tween.stop() defers removal until all tweened properties update.
+            if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
             tween.stop();
             if (this.hasVfx(scene, spec.texture)) {
               const burst = scene.add
@@ -302,8 +339,7 @@ export class BatmanFighter extends Fighter {
           if (hit) return;
           if (projectile.active) projectile.destroy();
           if (isLastWave && isCurrent() && acting() && this.isAlive(scene, attacker)) {
-            const idle = scene.getAnimKey(this.key, transformLevel, "idle");
-            if (scene.anims.exists(idle)) attacker.play(idle, true);
+            scene.finishKiRecovery(isPlayer, transformLevel);
           }
         },
       });
@@ -315,7 +351,7 @@ export class BatmanFighter extends Fighter {
 
     scene.time.delayedCall(spec.recoveryMs, () => {
       if (isCurrent() && acting() && this.isAlive(scene, attacker)) {
-        scene.setActionState(isPlayer, false);
+        scene.finishKiRecovery(isPlayer, transformLevel);
       }
     });
 
@@ -384,8 +420,20 @@ export class BatmanFighter extends Fighter {
         if (!this.isAlive(scene, attacker)) return cleanup();
         scene.soundManager?.playBeamFire();
         const origin = getAttackSocket(attacker);
+        const aerialState = isPlayer ? scene.p1Aerial : scene.p2Aerial;
+        const startPosY = isPlayer ? scene.p1StartPos.y : scene.p2StartPos.y;
+        const isAirborne = isFighterAirborneForAim(aerialState, attacker.y, startPosY);
         const dc = this.torsoCenter(defender);
-        const targetY = dc.y + (i - 1.5) * 18;
+        const traj = computeProjectileTrajectory(origin.x + facing * 10, origin.y, facing, arenaFighterEnvelope(defender), {
+          isAirborne,
+          maxDistance: BATMAN_LIMITS.kiBlastRange,
+          groundY: scene.arenaGroundY(),
+          pitchOffsetRad: (i - 1.5) * 0.035,
+        });
+        const destX = isAirborne ? traj.endX : dc.x + facing * 24;
+        const destY = isAirborne ? traj.endY : dc.y + (i - 1.5) * 18;
+        const side = isPlayer ? 0 : 1;
+        if (scene.effects) scene.effects.lastProjectileBySide[side] = { ...traj, hitApplied: false, moveTag: isArmored ? "batman_emp_storm" : "batman_barrage" };
         const proj = hasTex
           ? scene.add
               .image(origin.x + facing * 10, origin.y, vfxKey, bladeFrame)
@@ -400,19 +448,22 @@ export class BatmanFighter extends Fighter {
         let prevY = proj.y;
         scene.tweens.add({
           targets: proj,
-          x: dc.x + facing * 24,
-          y: targetY,
+          x: destX,
+          y: destY,
           angle: facing * 1080,
           duration: 240,
           ease: "Quad.Out",
           onUpdate: (tween: Phaser.Tweens.Tween) => {
             if (hit || !proj.active || !this.isAlive(scene, attacker)) return;
             const cur = this.torsoCenter(defender);
-            const sweptHit = batmanProjectileHitsSweep(prevX, prevY, proj.x, proj.y, cur.x, cur.y, 58, 78);
+            const sweptHit = isAirborne
+              ? sweptCircleHitsEnvelope(prevX, prevY, proj.x, proj.y, 26, arenaFighterEnvelope(defender)).hit
+              : batmanProjectileHitsSweep(prevX, prevY, proj.x, proj.y, cur.x, cur.y, 58, 78);
             prevX = proj.x;
             prevY = proj.y;
             if (sweptHit) {
               hit = true;
+              if (scene.effects?.lastProjectileBySide[side]) scene.effects.lastProjectileBySide[side]!.hitApplied = true;
               tween.stop();
               scene.soundManager?.playPunchImpact(i === count - 1);
               if (hasTex) {
@@ -441,7 +492,6 @@ export class BatmanFighter extends Fighter {
     scene.time.delayedCall(count * 95 + 390, () => {
       cleanup();
       if (this.isAlive(scene, attacker)) {
-        scene.playFighterAnimation(attacker, transformLevel, "idle");
         scene.onSpecialComplete(isPlayer);
       }
     });

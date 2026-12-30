@@ -72,8 +72,7 @@ export class NarutoFighter extends Fighter {
               x: startX,
               duration: 200,
               onComplete: () => {
-                bs.playFighterAnimation(attacker, transLevel, "idle");
-                bs.setActionState(isPlayer, false);
+                bs.finishKiRecovery(isPlayer, transLevel);
               },
             });
           });
@@ -327,81 +326,91 @@ export class NarutoFighter extends Fighter {
       duration: 600,
       ease: "Sine.easeIn",
       onComplete: () => {
-        if (!bs.scene.isActive()) return;
-        attacker.y += 20; // Lower hand
+        if (!bs.scene.isActive() || !attacker.active || !target.active) {
+          shuriken.destroy();
+          try { wind?.destroy(); } catch {}
+          if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+          return;
+        }
+        const launchOrigin = bs.getHandPosition(isPlayer);
+        const dir = attacker.flipX ? -1 : 1;
 
-        // Throw
-        bs.tweens.add({
-          targets: shuriken,
-          x: target.x,
-          y: target.y + 120,
-          rotation: Math.PI * 30, // Keep spinning
-          duration: 250,
-          ease: "Power2",
-          onComplete: () => {
-            if (!bs.scene.isActive()) return;
-
-            if (wind) {
-              try {
-                if (wind.stop) wind.stop();
-              } catch (e) {}
-            }
-
-            // Massive explosion sphere
-
-            if (bs.soundManager) bs.soundManager.playExplosion(true);
-
-            const explosion = bs.add
-              .circle(target.x, target.y + 120, 10, color)
-              .setDepth(20)
+        const spawnWindExplosion = (ex: number, ey: number) => {
+          if (bs.soundManager) bs.soundManager.playExplosion(true);
+          const explosion = bs.add
+            .circle(ex, ey, 10, color)
+            .setDepth(20)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          const explosionCore = bs.add
+            .circle(ex, ey, 5, 0xffffff)
+            .setDepth(21)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          for (let i = 0; i < 15; i++) {
+            const slash = bs.add
+              .rectangle(
+                ex + Phaser.Math.Between(-100, 100),
+                ey + Phaser.Math.Between(-100, 100),
+                120,
+                4,
+                0xffffff,
+              )
+              .setDepth(22)
+              .setRotation(Phaser.Math.Between(0, 360))
               .setBlendMode(Phaser.BlendModes.ADD);
-            const explosionCore = bs.add
-              .circle(target.x, target.y + 120, 5, 0xffffff)
-              .setDepth(21)
-              .setBlendMode(Phaser.BlendModes.ADD);
-
-            // Wind slashes inside explosion
-            for (let i = 0; i < 15; i++) {
-              const slash = bs.add
-                .rectangle(
-                  target.x + Phaser.Math.Between(-100, 100),
-                  target.y + 120 + Phaser.Math.Between(-100, 100),
-                  120,
-                  4,
-                  0xffffff,
-                )
-                .setDepth(22)
-                .setRotation(Phaser.Math.Between(0, 360))
-                .setBlendMode(Phaser.BlendModes.ADD);
-              bs.tweens.add({
-                targets: slash,
-                scaleX: 4,
-                alpha: 0,
-                duration: 300,
-                delay: i * 20,
-                onComplete: () => slash.destroy(),
-              });
-            }
-
             bs.tweens.add({
-              targets: [explosion, explosionCore],
-              scale: scaleTarget * 20,
+              targets: slash,
+              scaleX: 4,
               alpha: 0,
-              duration: 1000,
-              onComplete: () => {
-                explosion.destroy();
-                explosionCore.destroy();
-              },
+              duration: 300,
+              delay: i * 20,
+              onComplete: () => slash.destroy(),
             });
+          }
+          bs.tweens.add({
+            targets: [explosion, explosionCore],
+            scale: scaleTarget * 20,
+            alpha: 0,
+            duration: 1000,
+            onComplete: () => {
+              explosion.destroy();
+              explosionCore.destroy();
+            },
+          });
+        };
 
-            bs.createImpactEffect(target.x, target.y + 120, color, "beam");
-            bs.takeRangedDamage(!isPlayer, dmg);
-            shuriken.destroy();
-            bs.time.delayedCall(400, () => wind.destroy());
-
-            bs.onSpecialComplete(isPlayer);
+        const traj = bs.effects?.launchFreeProjectile({
+          isPlayer,
+          attacker,
+          target,
+          origin: launchOrigin,
+          direction: dir,
+          maxDistance: 1080,
+          radius: 44,
+          damage: dmg,
+          duration: 320,
+          ease: "Power2",
+          moveTag: "naruto_rasenshuriken",
+          impactColor: color,
+          impactType: "beam",
+          createVisual: () => shuriken,
+          onStep: (_x, _y, progress) => {
+            shuriken.setRotation(Math.PI * 15 + progress * Math.PI * 15);
+          },
+          onHit: (ix, iy) => spawnWindExplosion(ix, iy),
+          onMissOrEnd: (ex, ey) => spawnWindExplosion(ex, ey),
+          onComplete: () => {
+            try { wind?.stop?.(); } catch {}
+            bs.time.delayedCall(400, () => {
+              try { wind?.destroy(); } catch {}
+            });
+            if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
           },
         });
+        if (!traj) {
+          shuriken.destroy();
+          try { wind?.destroy(); } catch {}
+          bs.onSpecialComplete(isPlayer);
+        }
       },
     });
 

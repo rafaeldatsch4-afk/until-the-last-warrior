@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { getAttackDirection } from "../sprites/CombatPoses";
 import { Fighter } from "./base/Fighter";
 import { AttackParams, AttackResult } from "./base/FighterTypes";
 
@@ -19,49 +20,44 @@ export class LeonardoFighter extends Fighter {
       transformLevel,
     } = params;
     const bs = scene as any;
-    const startX = attacker.x;
-    const startY = attacker.y;
     const transLevel = transformLevel;
 
     if (attackType === "melee") {
       bs.playPlantedMelee(isPlayer, transformLevel, params.comboCount);
     } else {
       bs.playFighterAnimation(attacker, transLevel, "punch");
+      const dir = getAttackDirection(attacker);
+      const dmg = Math.floor((isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel));
       bs.time.delayedCall(100, () => {
-        if (!bs.scene.isActive()) return;
+        if (!bs.scene.isActive() || !attacker.active || !target.active) return;
         if (bs.soundManager) bs.soundManager.playBeamFire();
 
         const hand = bs.getHandPosition(isPlayer);
         const shuriken = bs.add
           .star(hand.x, hand.y, 4, 4, 8, 0x00ff00)
           .setDepth(5);
-        bs.tweens.add({
-          targets: shuriken,
-          rotation: isPlayer ? Math.PI * 4 : -Math.PI * 4,
-          duration: 200,
-        });
-
-        bs.tweens.add({
-          targets: shuriken,
-          x: target.x,
-          duration: 150,
-          onComplete: () => {
-            shuriken.destroy();
-            if (!bs.scene.isActive()) return;
-            bs.createImpactEffect(target.x, target.y + 120, 0x00ff00);
-            bs.takeRangedDamage(
-              !isPlayer,
-              Math.floor(
-                (isComboFinisher ? 15 : 8) * bs.getDamageMultiplier(transLevel),
-              ),
-            );
+        const traj = bs.effects?.launchFreeProjectile({
+          isPlayer,
+          attacker,
+          target,
+          origin: hand,
+          direction: dir,
+          maxDistance: 980,
+          radius: 14,
+          damage: dmg,
+          duration: 210,
+          moveTag: "leonardo_shuriken_ki",
+          impactColor: 0x00ff00,
+          createVisual: () => shuriken,
+          onStep: (_x, _y, progress) => {
+            shuriken.setRotation(dir * progress * Math.PI * 6);
           },
         });
+        if (!traj) shuriken.destroy();
 
         bs.time.delayedCall(300, () => {
           if (!bs.scene.isActive()) return;
-          bs.playFighterAnimation(attacker, transLevel, "idle");
-          bs.setActionState(isPlayer, false);
+          bs.finishKiRecovery(isPlayer, transLevel);
         });
       });
     }
