@@ -41,7 +41,13 @@ export function getAttackSocket(sprite: CombatSprite, override?: Point): { x: nu
     : motions?.punch);
   const sourceHands = sprite.texture.customFrameHands
     ?? (guardianHands as unknown as Record<string, readonly Point[]>)[sprite.texture.key];
-  const point: Point = override ?? aerialGokuPoint ?? motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
+  const genkiPosePoint: Point | undefined =
+    sprite.texture.key === "goku_genki" ? [95, 58]
+    : sprite.texture.key === "goku_ssj_genki" ? [95, 57]
+    : sprite.texture.key === "goku_ui_genki" ? [95, 57]
+    : (frame === 12 && (sprite.texture.key === "goku" || sprite.texture.key === "goku_ssj" || sprite.texture.key === "goku_ui")) ? [95, 58]
+    : undefined;
+  const point: Point = override ?? aerialGokuPoint ?? genkiPosePoint ?? motionPoint ?? (profile ? sourceHands?.[frame] : undefined) ?? (profile
     ? (frame === 11 ? profile.cast : profile.hand)
     : sprite.texture.key.startsWith("spiderman") ? [138, 86]
     : sprite.texture.key.startsWith("batman") ? [134, 90]

@@ -22,3 +22,28 @@ export function flySpiritBomb(start: Point, push: Point, end: Point, progress: n
     y: u * u * start.y + 2 * u * t * push.y + t * t * end.y,
   };
 }
+
+export type BoxEnvelope = { left: number; right: number; top: number; bottom: number };
+
+export function normalizeSpiritBombBodyHeight(measuredHeight: number, scaleY: number): number {
+  const absScale = Math.abs(scaleY || 3) || 3;
+  const min = 55 * absScale;
+  const max = 74 * absScale;
+  if (!Number.isFinite(measuredHeight) || measuredHeight <= 0) return 66 * absScale;
+  return Math.max(min, Math.min(max, measuredHeight));
+}
+
+export function computeSpiritBombTargetPoint(targetEnv: BoxEnvelope, groundY: number, radius: number): Point {
+  const x = (targetEnv.left + targetEnv.right) / 2;
+  const centerY = (targetEnv.top + targetEnv.bottom) / 2;
+  return { x, y: Math.min(centerY, groundY - radius * .74) };
+}
+
+export function spiritBombOverlapsTarget(orbCenter: Point, radius: number, targetEnv: BoxEnvelope): boolean {
+  const closestX = Math.max(targetEnv.left, Math.min(orbCenter.x, targetEnv.right));
+  const closestY = Math.max(targetEnv.top, Math.min(orbCenter.y, targetEnv.bottom));
+  const dx = orbCenter.x - closestX;
+  const dy = orbCenter.y - closestY;
+  const effectiveRadius = radius * 1.15;
+  return dx * dx + dy * dy <= effectiveRadius * effectiveRadius;
+}

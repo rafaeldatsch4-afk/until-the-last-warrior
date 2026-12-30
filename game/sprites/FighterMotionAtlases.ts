@@ -36,7 +36,7 @@ function loadMotionImage(url: string): Promise<HTMLImageElement | null> {
   const pending = pendingImages.get(url);
   if (pending) return pending;
 
-  const request = new Promise<HTMLImageElement | null>((resolve) => {
+  const attempt = () => new Promise<HTMLImageElement | null>((resolve) => {
     const image = new Image();
     const timeout = window.setTimeout(() => {
       image.removeAttribute('src');
@@ -51,6 +51,12 @@ function loadMotionImage(url: string): Promise<HTMLImageElement | null> {
       resolve(null);
     };
     image.src = url;
+  });
+
+  const request = attempt().then(async (first) => {
+    if (first) return first;
+    await new Promise((r) => window.setTimeout(r, 500));
+    return attempt();
   }).finally(() => pendingImages.delete(url));
   pendingImages.set(url, request);
   return request;
