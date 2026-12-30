@@ -5,7 +5,13 @@ import { SpecialEffects } from "./vfx/SpecialEffects";
 import Phaser from "phaser";
 import { triggerVibration } from "../utils/haptics";
 import { arenaFighterEnvelope } from "./FighterFootprint";
-import { horizontalBeamIntersectsEnvelope, horizontalBeamTargetDistance } from "../utils/AerialHitbox";
+import {
+  beamSegmentIntersectsEnvelope,
+  computeAerialBeamPitch,
+  computeBeamTrajectory,
+  type BeamTrajectory,
+} from "../utils/AerialHitbox";
+import { isAirborneState } from "../systems/AerialCombat";
 import type BattleScene from "../scenes/BattleScene";
 
 export interface DamageTextOptions {
@@ -16,6 +22,12 @@ export interface DamageTextOptions {
   duration?: number;
   yOffset?: number;
   scaleStart?: number;
+}
+
+export interface ActiveBeamDebugInfo extends BeamTrajectory {
+  hitApplied: boolean;
+  impactX?: number;
+  impactY?: number;
 }
 
 export class BattleEffects {
@@ -33,6 +45,7 @@ export class BattleEffects {
   private activeTweens: Set<Phaser.Tweens.Tween> = new Set();
   private activeBeams = new Set<() => void>();
   private activeBeamsBySide: [Set<() => void>, Set<() => void>] = [new Set(), new Set()];
+  public lastBeamBySide: [ActiveBeamDebugInfo | null, ActiveBeamDebugInfo | null] = [null, null];
 
   constructor(scene: BattleScene) {
     this.scene = scene;
@@ -538,19 +551,38 @@ export class BattleEffects {
       if (this.scene.scene.isActive()) this.scene.onSpecialComplete(isPlayer);
       return;
     }
-    const hand = getPowerOrigin(attacker, fighter, !!options.isSuper);
+
+    const attackerAerial = isPlayer ? this.scene.p1Aerial : this.scene.p2Aerial;
+    const floorY = isPlayer ? this.scene.p1StartPos.y : this.scene.p2StartPos.y;
+    const isAirborne = isAirborneState(attackerAerial) && attacker.y < floorY - 24;
     const dir = getAttackDirection(attacker);
     const targetEnvInitial = arenaFighterEnvelope(target);
-    const initialPlan = horizontalBeamTargetDistance(
-      hand.x,
-      hand.y,
+
+    // 1. Mira travada uma única vez no disparo (sem perseguição após lançar).
+    const hand0 = getPowerOrigin(attacker, fighter, !!options.isSuper);
+    const aim = computeAerialBeamPitch(hand0.x, hand0.y, dir, targetEnvInitial, isAirborne);
+    let appliedTilt = false;
+    if (aim.isDiagonal) {
+      // Phaser gira em radianos no sentido horário; com dir=+1 inclina para baixo à direita (+tilt),
+      // e com dir=-1 inclina para baixo à esquerda (-tilt).
+      attacker.setRotation(dir * aim.bodyTiltRad);
+      appliedTilt = true;
+    }
+
+    // 2. Recalcula a palma já com a rotação real aplicada ao tronco/braços.
+    const hand = getPowerOrigin(attacker, fighter, !!options.isSuper);
+    const trajectory = computeBeamTrajectory(hand.x, hand.y, dir, targetEnvInitial, {
+      isAirborne,
       halfHeight,
-      dir,
-      targetEnvInitial,
-      options.reach ?? 50,
-      target.x,
-    );
-    const distance = initialPlan.length;
+      reach: options.reach ?? 50,
+      groundY: this.scene.arenaGroundY(),
+      targetCenterX: target.x,
+      forcedPitchRad: aim.isDiagonal ? aim.pitchRad : 0,
+    });
+    const distance = trajectory.length;
+    const debugInfo: ActiveBeamDebugInfo = { ...trajectory, hitApplied: false };
+    this.lastBeamBySide[side] = debugInfo;
+
     const low = !!this.scene.gameState?.settings?.lowPerformanceMode;
     const started = this.scene.time.now;
     const ink = this.scene.add.graphics().setName("power-beam:" + fighter).setDepth(12);
@@ -570,14 +602,16 @@ export class BattleEffects {
       const curKey = attacker.anims.currentAnim?.key ?? "";
       if (followGokuPalms && (curKey.endsWith("_castrelease") || curKey.endsWith("_aircastrelease"))) {
         beamOrigin = getPowerOrigin(attacker, fighter, false);
+        debugInfo.originX = beamOrigin.x;
+        debugInfo.originY = beamOrigin.y;
       }
-      // Keep the endpoint on its original path as the opening follows the
-      // current cel. Contact uses swept height-aware bounds against target envelope.
-      const length = followGokuPalms
-        ? Math.max(0, progress.length - dir * (beamOrigin.x - hand.x))
-        : progress.length;
+      // Mantém a extremidade frontal na mesma reta travada quando o quadro troca durante o release.
+      const shiftAlong = followGokuPalms
+        ? (beamOrigin.x - hand.x) * trajectory.dx + (beamOrigin.y - hand.y) * trajectory.dy
+        : 0;
+      const length = Math.max(0, progress.length - shiftAlong);
       drawPowerBeam(ink, {...beamOrigin, length, halfHeight,
-        direction:dir, age:this.scene.time.now-started, opacity:progress.opacity,
+        direction:dir, pitch:trajectory.pitchRad, age:this.scene.time.now-started, opacity:progress.opacity,
         color, low, fighter, super:!!options.isSuper});
     };
 
@@ -586,6 +620,9 @@ export class BattleEffects {
       this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
       this.activeBeams.delete(cancel);
       this.activeBeamsBySide[side].delete(cancel);
+      if (appliedTilt && attacker.active) {
+        attacker.setRotation(0);
+      }
       if (ink.active) ink.destroy();
       options.onCleanup?.();
     };
@@ -600,15 +637,32 @@ export class BattleEffects {
 
     const tryApplyBeamHit = (currentLen: number) => {
       if (hitApplied || cancelled || !this.scene.scene.isActive() || this.scene.isBattleOver || !target.active) return;
+      const shiftAlong = followGokuPalms
+        ? (beamOrigin.x - hand.x) * trajectory.dx + (beamOrigin.y - hand.y) * trajectory.dy
+        : 0;
+      const visibleLen = Math.max(0, currentLen - shiftAlong);
       const targetEnv = arenaFighterEnvelope(target);
-      if (!horizontalBeamIntersectsEnvelope(beamOrigin.x, beamOrigin.y, halfHeight, dir, prevLength, currentLen, targetEnv)) {
-        prevLength = currentLen;
+      const check = beamSegmentIntersectsEnvelope(
+        beamOrigin.x,
+        beamOrigin.y,
+        trajectory.dx,
+        trajectory.dy,
+        halfHeight,
+        prevLength,
+        visibleLen,
+        targetEnv,
+      );
+      if (!check.hit) {
+        prevLength = visibleLen;
         return;
       }
       hitApplied = true;
-      prevLength = currentLen;
+      debugInfo.hitApplied = true;
+      debugInfo.impactX = check.impactX;
+      debugInfo.impactY = check.impactY;
+      prevLength = visibleLen;
       intercepted = this.scene.takeRangedDamage(!isPlayer, damage);
-      if (!intercepted) this.createImpactEffect(target.x, beamOrigin.y, color, "beam", damage);
+      if (!intercepted) this.createImpactEffect(check.impactX, check.impactY, color, "beam", damage);
     };
 
     this.scene.soundManager?.playBeamFire();

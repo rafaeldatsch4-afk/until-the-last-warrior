@@ -8,7 +8,7 @@ import { plantedClips } from "./PlantedCombat";
 import { kiChargeProfile } from "./KiChargeProfiles";
 import { createRasterMotionAtlas } from "./RasterMotionAtlas";
 import { previewMotionResolution } from "../creator/PreviewResolution";
-import { GOKU_AERIAL_FALLBACK_CLIPS, GOKU_AERIAL_FORMS, GOKU_AERIAL_SHEET_CLIPS, GOKU_AERIAL_TEXTURES, gokuAerialCastKey } from "../utils/GokuAerialArt";
+import { GOKU_AERIAL_FALLBACK_CLIPS, GOKU_AERIAL_FORMS, GOKU_AERIAL_SHEET_CLIPS, GOKU_AERIAL_SHEET_FRAMES, GOKU_AERIAL_TEXTURES, gokuAerialCastKey } from "../utils/GokuAerialArt";
 type AnimationScene = Pick<Phaser.Scene, "textures" | "anims">;
 
 /** Shared by preload and creator saves so new fighters work before a page reload. */
@@ -89,7 +89,22 @@ export function registerFighterAnimations(
           : createRasterMotionAtlas(scene, tex, preview ? previewMotionResolution(
             (tex as Phaser.Textures.Texture & { customArtResolution?: number }).customArtResolution,
           ) : 1);
-    if (!atlas) return;
+    if (!atlas) {
+      const motionOnlySuffixes = [
+        "combo1", "combo2", "combo3", "genkirelease",
+        "castwindup", "castrelease", "castrecovery",
+        "chargestart", "chargerecovery", "guardrecovery", "roller",
+      ];
+      for (const suffix of motionOnlySuffixes) {
+        const animKey = `${baseKey}_${suffix}`;
+        if (!scene.anims.exists(animKey)) continue;
+        const firstTexKey = scene.anims.get(animKey)?.frames?.[0]?.textureKey;
+        if (firstTexKey && !scene.textures.exists(firstTexKey)) {
+          scene.anims.remove(animKey);
+        }
+      }
+      return;
+    }
 
     // These cels exist only for the four dedicated guardian sheets. The
     // transformation holds its final anticipation pose until the form swaps.
@@ -393,10 +408,12 @@ export function registerFighterAnimations(
       const sheetKey = GOKU_AERIAL_TEXTURES[form];
       if (scene.textures.exists(sheetKey)) {
         const sheet = scene.textures.get(sheetKey);
-        for (const phase of ["windup", "release", "recovery"] as const) {
-          createTimedAnimation(gokuAerialCastKey(form, phase), sheet, GOKU_AERIAL_SHEET_CLIPS[phase]);
+        if (GOKU_AERIAL_SHEET_FRAMES.every((f) => sheet.has(f))) {
+          for (const phase of ["windup", "release", "recovery"] as const) {
+            createTimedAnimation(gokuAerialCastKey(form, phase), sheet, GOKU_AERIAL_SHEET_CLIPS[phase]);
+          }
+          continue;
         }
-        continue;
       }
       const motionKey = motionTextureKey(form);
       if (!scene.textures.exists(motionKey)) continue;

@@ -25,7 +25,15 @@ function measure(frame:Phaser.Textures.Frame):Art {
       const c=scratch;
       if(c){
         c.clearRect(0,0,96,64);
-        c.drawImage(frame.source.image as CanvasImageSource,frame.cutX,frame.cutY,frame.cutWidth,frame.cutHeight,0,0,96,64);
+        const img = frame.source.image as HTMLImageElement | HTMLCanvasElement;
+        const imgW = (img as HTMLImageElement).naturalWidth || img.width || frame.source.width;
+        const imgH = (img as HTMLImageElement).naturalHeight || img.height || frame.source.height;
+        const useUv = imgW !== frame.realWidth || imgH !== frame.realHeight;
+        const sx = useUv ? Math.round(frame.u0 * imgW) : frame.cutX;
+        const sy = useUv ? Math.round(frame.v0 * imgH) : frame.cutY;
+        const sw = useUv ? Math.max(1, Math.round((frame.u1 - frame.u0) * imgW)) : frame.cutWidth;
+        const sh = useUv ? Math.max(1, Math.round((frame.v1 - frame.v0) * imgH)) : frame.cutHeight;
+        c.drawImage(img,sx,sy,sw,sh,0,0,96,64);
         const p=c.getImageData(0,0,96,64).data;
         let l=96,r=-1,t=64,b=-1;
         for(let y=0;y<64;y++){

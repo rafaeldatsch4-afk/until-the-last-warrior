@@ -23,6 +23,7 @@ import { standingOriginY } from "../battle/FighterFootprint";
 import { attackSide, hasRosterCombatPolish } from "../sprites/RosterCombatPolish";
 import { getAttackSocket, getAttackDirection, getPowerOrigin } from "../sprites/CombatPoses";
 import { isFighterMotionTexture } from "../sprites/FighterMotionClips";
+import { resolveFormAnimKey, resolvePlantedMeleeAnimKey } from "../utils/FighterFormAnim";
 import { advanceWalkCycle, settleWalkProgress, shouldSettleWalk, WALK_GROUND_Y, type WalkCycle } from "../sprites/WalkCycle";
 import { transitionTo } from "../utils/sceneTransition";
 import { BattleCamera } from "../battle/BattleCamera";
@@ -525,7 +526,7 @@ export default class BattleScene extends Phaser.Scene {
       for (const sprite of [this.player, this.enemy]) {
         if (!sprite?.active) continue;
         const cur = sprite.anims.currentAnim?.key;
-        if (cur && /_(idle|walk)$/.test(cur) && this.anims.exists(cur)) {
+        if (cur && /_(idle|walk|genki)$/.test(cur) && this.anims.exists(cur)) {
           sprite.play(cur, false);
           this.syncStanceGround(sprite);
         }
@@ -2331,6 +2332,8 @@ export default class BattleScene extends Phaser.Scene {
     try { specAbort?.(); } catch {}
     try { this.effects?.cancelBeamsFor(isPlayer); } catch {}
     this.aerialHoverInk[slot]?.clear();
+    const sprite = isPlayer ? this.player : this.enemy;
+    if (sprite?.active && sprite.rotation !== 0) sprite.setRotation(0);
     if (!keepAerialState) {
       if (isPlayer) this.p1SuperActive = false;
       else this.p2SuperActive = false;
@@ -2576,16 +2579,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   getAnimKey(baseKey: string, transLevel: number, animType: string): string {
-    let texKey = baseKey;
-    if (transLevel === 1) texKey = `${baseKey}_ssj`;
-    else if (transLevel === 2) texKey = `${baseKey}_ui`;
-
-    // Fallback to base animation if transformed animation doesn't exist
-    const animKey = `${texKey}_${animType}`;
-    if (this.anims.exists(animKey)) {
-      return animKey;
-    }
-    return `${baseKey}_${animType}`;
+    return resolveFormAnimKey(baseKey, transLevel, animType, (k) => this.anims.exists(k));
   }
 
   private preserveIdleTransition(sprite: Phaser.GameObjects.Sprite): boolean {
@@ -2886,21 +2880,22 @@ export default class BattleScene extends Phaser.Scene {
     const target = isPlayer ? this.enemy : this.player;
     const data = isPlayer ? this.playerData : this.enemyData;
     const slot = comboSlot(combo);
-    const form = this.getAnimKey(data.key, level, "combo" + (slot + 1));
+    const resolved = resolvePlantedMeleeAnimKey(data.key, level, slot, (k) => this.anims.exists(k));
     const fallbackAction = slot === 1 ? "kick" : "punch";
-    const key = this.anims.exists(form) ? form : this.getSpriteAnimKey(attacker, level, fallbackAction);
+    const key = resolved.key;
+    const isAuthoredCombo = resolved.isAuthoredCombo;
     const clip = this.anims.get(key);
     if (!clip) {
       this.setActionState(isPlayer, false);
       return;
     }
-    const impact = clip.frames[key === form || isFighterMotionTexture(clip.frames[0].textureKey) ? comboContactIndex : 2];
+    const impact = clip.frames[isAuthoredCombo || isFighterMotionTexture(clip.frames[0].textureKey) ? comboContactIndex : 2];
     const accessory = data.customData?.part_accessory;
     const stats = strikeProperties(key.replace(/_(combo[1-3]|punch|kick)$/, ""), slot, attacker.scaleX,
       data.key === "custom_999" && accessory === "sword");
     const facing = target.x < attacker.x ? -1 : 1;
     attacker.setFlipX(facing < 0);
-    let resolved = false;
+    let resolvedHit = false;
     const acting = () => isPlayer ? this.p1ActionActive : this.p2ActionActive;
     const eventTicket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
     const events = Phaser.Animations.Events;
@@ -2910,14 +2905,14 @@ export default class BattleScene extends Phaser.Scene {
       attacker.off(events.ANIMATION_STOP, onStop);
     };
     let batmanShoved = false;
-    const batmanFinisher = data.key === "batman" && slot === 2 && key === form;
+    const batmanFinisher = data.key === "batman" && slot === 2 && isAuthoredCombo;
     const onFrame = (animation: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
       if (animation !== clip || !this.scene.isActive() || this.isBattleOver || !acting()) return;
       if (batmanFinisher && frame === clip.frames[5]) {
         this.launchComboBatarang(isPlayer, facing, stats.damage, level, batmanShoved);
       }
-      if (frame !== impact || resolved) return;
-      resolved = true;
+      if (frame !== impact || resolvedHit) return;
+      resolvedHit = true;
       if (!inPlantedReach(target.x - attacker.x, target.y - attacker.y, facing,
         stats.reach)) {
         this.soundManager?.playMeleeWhiff();
@@ -2937,7 +2932,7 @@ export default class BattleScene extends Phaser.Scene {
       if (isOnlineMode(this.gameState.gameMode) && isPlayer !== (this.localPlayerIndex === 1)) return;
       if (stats.implement === "blade") this.soundManager?.playSwordSlash(slot === 2);
       this.takeDamage(!isPlayer, Math.floor(stats.damage * this.getDamageMultiplier(level)),
-        false, false, undefined, key === form ? stats.style : fallbackAction,
+        false, false, undefined, isAuthoredCombo ? stats.style : fallbackAction,
         onHit && (() => onHit(stats.ki)));
       if (!onHit && stats.ki) this.modifyKi(isPlayer, stats.ki);
     };
@@ -4570,6 +4565,7 @@ export default class BattleScene extends Phaser.Scene {
       if (done) return;
       done = true;
       detach();
+      if (attacker.active && attacker.rotation !== 0) attacker.setRotation(0);
     };
     const detach = () => {
       if (this.activeCastAbort[slot] === abort) this.activeCastAbort[slot] = null;
@@ -4593,13 +4589,16 @@ export default class BattleScene extends Phaser.Scene {
         this.p2Aerial = enterAerialExecute(this.p2Aerial, this.p2Aerial.actionToken);
       }
       const ink = this.add.graphics().setName("power-release").setDepth(attacker.depth + 1);
-      const origin = castOrigin();
+      const initialOrigin = castOrigin();
       const phase = {age:0};
       const duration = low ? 270 : 330;
       this.tweens.add({
         targets:phase, age:duration, duration,
-        onUpdate: () => drawPowerAccent(ink, {...origin, direction:facing, age:phase.age,
-          duration, color:visibleColor, low, fighter, super:isSuper, phase:"release"}),
+        onUpdate: () => {
+          const curOrigin = attacker.active ? castOrigin() : initialOrigin;
+          drawPowerAccent(ink, {...curOrigin, direction:facing, age:phase.age,
+            duration, color:visibleColor, low, fighter, super:isSuper, phase:"release"});
+        },
         onComplete: () => ink.destroy(),
       });
       try {
@@ -4752,6 +4751,7 @@ export default class BattleScene extends Phaser.Scene {
       this.p2ComboCount = 0;
     }
 
+    this.clearWalk(sprite, false);
     this.animateCastSequence(
       sprite,
       isPlayer,
@@ -5378,6 +5378,7 @@ export default class BattleScene extends Phaser.Scene {
         else this.p2Aerial = nextAerial;
         this.aerialHoverInk[slot]?.clear();
         if (attacker && attacker.active) {
+          if (attacker.rotation !== 0) attacker.setRotation(0);
           if (nextAerial.state === "landing") {
             const landAnim = this.getSpriteAnimKey(attacker, transLevel, "land");
             if (this.anims.exists(landAnim)) attacker.play(landAnim, true);

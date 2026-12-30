@@ -5,7 +5,10 @@ import {
   GOKU_AERIAL_FALLBACK_CLIPS,
   GOKU_AERIAL_FORMS,
   GOKU_AERIAL_PENDING_SHEETS,
+  GOKU_AERIAL_SHEET_FRAMES,
+  GOKU_AERIAL_SOCKETS,
   GOKU_AERIAL_TEXTURES,
+  getGokuAerialSocket,
   gokuAerialCastKey,
   gokuFormForLevel,
 } from "./GokuAerialArt";
@@ -19,7 +22,23 @@ test("maps Goku transform levels to aerial form keys and cast clip keys", () => 
   assert.equal(gokuAerialCastKey("goku_ssj", "release"), "goku_ssj_aircastrelease");
   assert.equal(gokuAerialCastKey("goku_ui", "recovery"), "goku_ui_aircastrecovery");
   assert.equal(GOKU_AERIAL_TEXTURES.goku, "goku-aerial-kamehameha");
-  assert.equal(GOKU_AERIAL_PENDING_SHEETS.length, 3);
+  assert.equal(GOKU_AERIAL_TEXTURES.goku_ssj, "goku-ssj-aerial-kamehameha");
+  assert.equal(GOKU_AERIAL_TEXTURES.goku_ui, "goku-ui-aerial-kamehameha");
+  assert.equal(GOKU_AERIAL_PENDING_SHEETS.length, 0);
+});
+
+test("exposes measured palm sockets for all 3 aerial sheets and 8 frames", () => {
+  for (const form of GOKU_AERIAL_FORMS) {
+    const tex = GOKU_AERIAL_TEXTURES[form];
+    for (const f of GOKU_AERIAL_SHEET_FRAMES) {
+      const sock = getGokuAerialSocket(tex, f);
+      assert.ok(sock, `missing socket for ${tex}#${f}`);
+      assert.deepEqual(sock, GOKU_AERIAL_SOCKETS[form][f]);
+      assert.ok(sock[0] > 60 && sock[0] < 140);
+      assert.ok(sock[1] > 60 && sock[1] < 110);
+    }
+  }
+  assert.equal(getGokuAerialSocket("fighter-motion:goku", "5"), undefined);
 });
 
 test("defines authored fallback sequences for all cast phases", () => {

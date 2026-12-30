@@ -88,3 +88,23 @@ test("beam rendering stays bounded in low-graphics mode and beam identities diff
   assert.notEqual(getPowerBeamProfile("gohan", false, 0).tint, getPowerBeamProfile("gohan", true, 0).tint);
   assert.notEqual(getPowerBeamProfile("cell", false, 0).tint, getPowerBeamProfile("cell", true, 0).tint);
 });
+
+test("angled beam rotates downward along pitch around its origin and mirrors left/right", () => {
+  const pitch = 0.52;
+  const base = { x: 420, y: 120, length: 300, halfHeight: 28, age: 180, opacity: 1, color: 0x32cfff, low: false, fighter: "goku", pitch };
+  const tips: { x: number; y: number }[] = [];
+  for (const direction of [1, -1] as const) {
+    const { graphics, commands } = capture();
+    drawPowerBeam(graphics, { ...base, direction });
+    const silhouette = commands.find(c => c.op === "fillPoints")!.args[0] as { x: number; y: number }[];
+    const expectedTipX = base.x + direction * base.length * Math.cos(pitch);
+    const expectedTipY = base.y + base.length * Math.sin(pitch);
+    const tip = silhouette.find(p => Math.abs(p.x - expectedTipX) < 0.01 && Math.abs(p.y - expectedTipY) < 0.01);
+    assert.ok(tip, `missing rotated tip for direction ${direction}`);
+    assert.ok(tip.y > base.y + 100);
+    tips.push(tip);
+  }
+  assert.equal(Math.round(tips[0].y * 1000), Math.round(tips[1].y * 1000));
+  assert.equal(Math.round((tips[0].x - base.x) * 1000), Math.round(-(tips[1].x - base.x) * 1000));
+});
+

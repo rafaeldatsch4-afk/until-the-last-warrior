@@ -49,7 +49,7 @@ const TAU = 2 * Math.PI;
 export type PowerBeamFrame = {
   x: number; y: number; length: number; halfHeight: number;
   direction: Direction; age: number; opacity: number; color: number;
-  low: boolean; fighter?: string; super?: boolean;
+  low: boolean; fighter?: string; super?: boolean; pitch?: number;
 };
 
 type BeamStyle = "flow" | "helix" | "engraved" | "split" | "faceted" | "solar" | "flame";
@@ -88,13 +88,19 @@ export function drawPowerBeam(g: Graphics, f: PowerBeamFrame) {
   const a = clamp(f.opacity);
   if (a <= 0 || l < .4) return;
   const dir = f.direction;
+  const pitch = f.pitch ?? 0;
+  const cos = pitch === 0 ? 1 : Math.cos(pitch);
+  const sin = pitch === 0 ? 0 : Math.sin(pitch);
   const h = Math.max(2, f.halfHeight);
   const t = f.age / 1000;
   const { tint, bright, core, style, amplitude } = getPowerBeamProfile(f.fighter, !!f.super, f.color);
   const slender = style === "helix" ? .46 : style === "engraved" ? .77 : 1;
   const n = f.low ? 12 : 24;
   const head = Math.min(l * .52, h * 1.9);
-  const at = (x: number, y: number): Point => ({ x: f.x + dir * x, y: f.y + y });
+  const at = (x: number, y: number): Point =>
+    pitch === 0
+      ? { x: f.x + dir * x, y: f.y + y }
+      : { x: f.x + dir * (x * cos - y * sin), y: f.y + x * sin + y * cos };
   const widthAt = (u: number) => {
     const q = (1 - u) * l;
     const endTaper = q < head ? (style === "faceted" ? clamp(q / head) : Math.sin(Math.PI / 2 * (q / head) ** .5)) : 1;
@@ -150,8 +156,9 @@ export function drawPowerBeam(g: Graphics, f: PowerBeamFrame) {
     }
     for (let i = 0; i < (f.low ? 4 : 11); i++) {
       const u = .04 + ((i * .173 + t * 1.8) % .89);
-      const p = at(l * u, -fireWidth(u) * (.82 + (i % 4) * .24) - h * .2 * u);
-      const q = at(l * Math.min(.995, u + .024 + (i % 3) * .024), p.y - f.y - h * .14);
+      const localY = -fireWidth(u) * (.82 + (i % 4) * .24) - h * .2 * u;
+      const p = at(l * u, localY);
+      const q = at(l * Math.min(.995, u + .024 + (i % 3) * .024), localY - h * .14);
       g.lineStyle(i % 3 === 0 ? 2.1 : 1.4, i % 4 === 0 ? core : bright, a * .77).lineBetween(p.x, p.y, q.x, q.y);
     }
     return;
@@ -399,6 +406,7 @@ export type PowerAccentFrame = {
   x: number; y: number; direction: Direction;
   age: number; duration: number; color: number;
   low: boolean; fighter: string; super: boolean; phase: "prep" | "release";
+  pitch?: number;
 };
 
 export function drawPowerAccent(g: Graphics, f: PowerAccentFrame) {
@@ -414,7 +422,16 @@ export function drawPowerAccent(g: Graphics, f: PowerAccentFrame) {
   const alpha = prep ? Math.sin(Math.PI * p) * .79 : Math.min(1, p * 14) * (1 - p) ** .67 * .9;
   const speed = f.age / 115;
   const dx = prep ? 0 : p * 21;
-  const to = (q: Point): Point => pt(f.x + f.direction * (q.x * size + dx), f.y + q.y * size);
+  const pitch = f.pitch ?? 0;
+  const cos = pitch === 0 ? 1 : Math.cos(pitch);
+  const sin = pitch === 0 ? 0 : Math.sin(pitch);
+  const to = (q: Point): Point => {
+    const lx = q.x * size + dx;
+    const ly = q.y * size;
+    return pitch === 0
+      ? pt(f.x + f.direction * lx, f.y + ly)
+      : pt(f.x + f.direction * (lx * cos - ly * sin), f.y + lx * sin + ly * cos);
+  };
   const pen: LocalInk = {
     line(points, width = .07, ink = edge, a = 1) {
       g.lineStyle(Math.max(1, width * size), ink, alpha * a).strokePoints(points.map(to), false);

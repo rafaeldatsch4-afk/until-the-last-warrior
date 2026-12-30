@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { flySpiritBomb, gatherSpiritBomb, SPIRIT_ART_BOTTOM, SPIRIT_FLIGHT_MS, SPIRIT_GATHER_MS, SPIRIT_IMPACT_MS } from "../battle/vfx/SpiritBombPath";
+import {
+  computeSpiritBombTargetPoint,
+  flySpiritBomb,
+  gatherSpiritBomb,
+  normalizeSpiritBombBodyHeight,
+  SPIRIT_ART_BOTTOM,
+  SPIRIT_FLIGHT_MS,
+  SPIRIT_GATHER_MS,
+  SPIRIT_IMPACT_MS,
+  spiritBombOverlapsTarget,
+} from "../battle/vfx/SpiritBombPath";
+import { getAttackSocket } from "../sprites/CombatPoses";
 
 test("Spirit Bomb stays above the palms as it grows", () => {
   const palm = { x: 150, y: 200 };
@@ -43,4 +54,71 @@ test("a target close to Goku never makes the projectile overshoot horizontally",
     assert.ok(point.x >= previous && point.x <= end.x);
     previous = point.x;
   }
+});
+
+test("normalizeSpiritBombBodyHeight clamps distorted fallback measurements", () => {
+  assert.equal(normalizeSpiritBombBodyHeight(239, 3), 222);
+  assert.equal(normalizeSpiritBombBodyHeight(120, 3), 165);
+  assert.equal(normalizeSpiritBombBodyHeight(198, 3), 198);
+  assert.equal(normalizeSpiritBombBodyHeight(NaN, 3), 198);
+});
+
+test("computeSpiritBombTargetPoint and spiritBombOverlapsTarget match real envelopes", () => {
+  const groundedEnv = { left: 710, right: 810, top: 270, bottom: 466 };
+  const jumpingEnv = { left: 710, right: 810, top: 120, bottom: 316 };
+  const groundY = 466;
+  const radius = 220;
+
+  const gPoint = computeSpiritBombTargetPoint(groundedEnv, groundY, radius);
+  assert.equal(gPoint.x, 760);
+  assert.equal(gPoint.y, Math.min(368, groundY - radius * 0.74));
+
+  const jPoint = computeSpiritBombTargetPoint(jumpingEnv, groundY, radius);
+  assert.equal(jPoint.x, 760);
+  assert.equal(jPoint.y, 218);
+
+  assert.equal(spiritBombOverlapsTarget(gPoint, radius, groundedEnv), true);
+  assert.equal(spiritBombOverlapsTarget(gPoint, radius, { left: 950, right: 1050, top: 270, bottom: 466 }), true);
+  assert.equal(spiritBombOverlapsTarget(gPoint, radius, { left: 1250, right: 1350, top: 270, bottom: 466 }), false);
+});
+
+test("Goku genki pose textures anchor Spirit Bomb centered overhead on both sides", () => {
+  for (const key of ["goku_genki", "goku_ssj_genki", "goku_ui_genki"]) {
+    for (const flipX of [false, true]) {
+      const socket = getAttackSocket({
+        x: 520,
+        y: 280,
+        width: 192,
+        height: 128,
+        originX: 0.5,
+        originY: 0.5,
+        scaleX: 3,
+        scaleY: 3,
+        flipX,
+        flipY: false,
+        rotation: 0,
+        texture: { key },
+        frame: { name: "0" },
+      });
+      assert.ok(Math.abs(socket.x - 520) <= 5, `${key} flipX=${flipX} x=${socket.x}`);
+      assert.ok(socket.y < 280, `${key} flipX=${flipX} y=${socket.y}`);
+    }
+  }
+  const classic12 = getAttackSocket({
+    x: 520,
+    y: 280,
+    width: 192,
+    height: 128,
+    originX: 0.5,
+    originY: 0.5,
+    scaleX: 3,
+    scaleY: 3,
+    flipX: false,
+    flipY: false,
+    rotation: 0,
+    texture: { key: "goku_ui" },
+    frame: { name: "12" },
+  });
+  assert.ok(Math.abs(classic12.x - 520) <= 5);
+  assert.ok(classic12.y < 280);
 });
