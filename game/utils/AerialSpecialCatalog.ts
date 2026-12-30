@@ -148,7 +148,7 @@ export const AERIAL_SPECIAL_CATALOG: Readonly<Record<string, FighterAerialEntry>
   },
   naruto: {
     special: { mode: "air_dash", maxSuspendMs: 1800, recoveryMs: 170 },
-    superMove: { mode: "fall_cast", maxSuspendMs: 2000, recoveryMs: 180 },
+    superMove: { mode: "fall_cast", maxSuspendMs: 2000, gravityScale: 0.1, maxFallSpeed: 130, recoveryMs: 180 },
   },
   cyberninja: {
     special: { mode: "air_dash", maxSuspendMs: 1600, recoveryMs: 165 },

@@ -40,7 +40,9 @@ export function isFighterAirborneForAim(
   spriteY: number,
   startPosY: number,
 ): boolean {
-  return (Boolean(aerialState) && isAirborneState(aerialState!)) || startPosY - spriteY >= 24;
+  const heightAboveFloor = startPosY - spriteY;
+  if (heightAboveFloor < 12) return false;
+  return (Boolean(aerialState) && isAirborneState(aerialState!)) || heightAboveFloor >= 24;
 }
 
 /**
@@ -216,7 +218,8 @@ export function sweptCircleHitsEnvelope(
 
 /**
  * Calcula a altura alvo do punho elástico do Luffy mantendo o braço sempre preso
- * ao ombro/corpo e mirando no tronco (nunca mergulhando no chão além do alvo).
+ * ao ombro/corpo e mirando no tronco (sem passar por cima de alvos próximos
+ * nem mergulhar no chão).
  */
 export function computeLuffyAerialDropY(
   handX: number,
@@ -226,22 +229,24 @@ export function computeLuffyAerialDropY(
   target: FighterEnvelope,
   isAirborne: boolean,
   groundY: number,
-): { targetY: number; isDiagonal: boolean; pitchRad: number } {
+): { targetY: number; travelX: number; isDiagonal: boolean; pitchRad: number } {
   if (!isAirborne) {
-    return { targetY: handY, isDiagonal: false, pitchRad: 0 };
+    return { targetY: handY, travelX: reach, isDiagonal: false, pitchRad: 0 };
   }
   const center = envelopeCenter(target);
   const forwardX = (center.x - handX) * direction;
   const dropY = center.y - handY;
   if (forwardX < -24 || dropY < DIAGONAL_MIN_DROP_PX) {
-    return { targetY: handY, isDiagonal: false, pitchRad: 0 };
+    return { targetY: handY, travelX: reach, isDiagonal: false, pitchRad: 0 };
   }
-  const rawPitch = Math.atan2(dropY, Math.max(70, forwardX));
-  const pitchRad = clamp(rawPitch, MIN_DIAGONAL_PITCH_RAD, MAX_DIAGONAL_PITCH_RAD);
-  const projectedDrop = Math.tan(pitchRad) * Math.max(0, Math.min(reach, forwardX));
+  const rawPitch = Math.atan2(dropY, Math.max(55, forwardX));
+  const pitchRad = clamp(rawPitch, MIN_DIAGONAL_PITCH_RAD, 1.22);
+  const travelX = Math.max(64, Math.min(reach, forwardX + 20));
+  const projectedDrop = Math.tan(pitchRad) * Math.max(travelX, Math.min(reach, 140));
   const targetY = Math.min(groundY - 24, center.y, handY + projectedDrop);
   return {
     targetY,
+    travelX,
     isDiagonal: targetY - handY >= 8,
     pitchRad,
   };

@@ -273,9 +273,6 @@ export class NarutoFighter extends Fighter {
 
     if (bs.soundManager) bs.soundManager.playBeamFire();
 
-    // Raise hand
-    attacker.y -= 20;
-
     const hand = bs.getHandPosition(isPlayer);
 
     // Create Rasenshuriken
@@ -318,20 +315,38 @@ export class NarutoFighter extends Fighter {
       .setDepth(14);
     wind.startFollow(shuriken);
 
-    // Spin and grow
-    bs.tweens.add({
+    // Spin and grow while following Naruto's live hand position
+    let aborted = false;
+    let spinTween: Phaser.Tweens.Tween | undefined;
+    const cleanupPrep = () => {
+      if (aborted) return;
+      aborted = true;
+      try { spinTween?.stop(); } catch {}
+      try { shuriken.destroy(); } catch {}
+      try { wind?.stop?.(); } catch {}
+      try { wind?.destroy(); } catch {}
+    };
+    bs.registerSpecialAbort?.(isPlayer, cleanupPrep);
+
+    spinTween = bs.tweens.add({
       targets: shuriken,
       rotation: Math.PI * 15,
       scale: scaleTarget,
       duration: 600,
       ease: "Sine.easeIn",
+      onUpdate: () => {
+        if (aborted || !bs.scene.isActive() || !attacker.active) return;
+        const currentHand = bs.getHandPosition(isPlayer);
+        shuriken.setPosition(currentHand.x, currentHand.y);
+      },
       onComplete: () => {
-        if (!bs.scene.isActive() || !attacker.active || !target.active) {
-          shuriken.destroy();
-          try { wind?.destroy(); } catch {}
-          if (bs.scene.isActive()) bs.onSpecialComplete(isPlayer);
+        if (aborted || !bs.scene.isActive() || !attacker.active || !target.active || bs.isBattleOver) {
+          bs.registerSpecialAbort?.(isPlayer, null);
+          cleanupPrep();
+          if (bs.scene.isActive() && !bs.isBattleOver) bs.onSpecialComplete(isPlayer);
           return;
         }
+        bs.registerSpecialAbort?.(isPlayer, null);
         const launchOrigin = bs.getHandPosition(isPlayer);
         const dir = attacker.flipX ? -1 : 1;
 

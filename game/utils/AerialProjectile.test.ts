@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ARENA_WALL_LEFT, ARENA_WALL_RIGHT, type FighterEnvelope } from "../battle/ArenaPlacement";
+import { createAerialState } from "../systems/AerialCombat";
 import {
   computeLuffyAerialDropY,
   computeProjectileTrajectory,
   envelopeCenter,
+  isFighterAirborneForAim,
   spriteAngleForDirection,
   sweptCircleHitsEnvelope,
 } from "./AerialProjectile";
@@ -123,7 +125,26 @@ test("computeLuffyAerialDropY keeps grounded fist horizontal and drops diagonall
   assert.ok(airborne.targetY > 220);
   assert.ok(airborne.targetY <= 480);
 
+  // Close-range Gear 5 aerial jab (handY=117, forwardX=79, reach=179, target bottom=466)
+  const closeTarget = env(565, 466, 70, 150);
+  const closeG5 = computeLuffyAerialDropY(486, 117, 1, 179, closeTarget, true, 466);
+  assert.equal(closeG5.isDiagonal, true);
+  assert.ok(closeG5.targetY >= 340 && closeG5.targetY <= 442, `expected torso Y, got ${closeG5.targetY}`);
+  assert.ok(closeG5.travelX <= 110, `expected no horizontal overshoot, got ${closeG5.travelX}`);
+
   const c = envelopeCenter(target);
   assert.equal(c.x, 600);
   assert.equal(c.y, 425);
+});
+
+test("isFighterAirborneForAim switches to grounded when fall_cast reaches floor", () => {
+  const executingAir = { ...createAerialState(500), state: "aerial_execute" as const, y: 360 };
+  assert.equal(isFighterAirborneForAim(executingAir, 360, 500), true);
+  // Touched ground during fall_cast windup: treat release as grounded horizontal
+  const executingAtFloor = { ...createAerialState(500), state: "aerial_execute" as const, y: 500 };
+  assert.equal(isFighterAirborneForAim(executingAtFloor, 495, 500), false);
+  assert.equal(isFighterAirborneForAim(executingAtFloor, 500, 500), false);
+  // Null aerial state but elevated sprite still counts as airborne
+  assert.equal(isFighterAirborneForAim(null, 450, 500), true);
+  assert.equal(isFighterAirborneForAim(null, 496, 500), false);
 });

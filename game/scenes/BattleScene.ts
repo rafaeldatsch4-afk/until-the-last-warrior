@@ -4691,7 +4691,7 @@ export default class BattleScene extends Phaser.Scene {
     const ki = isPlayer ? this.playerKi : this.enemyKi;
     const cost = specialKiCost(isSuper);
 
-    if (ki < cost) return;
+    if (!this.isIncomingNetworkAction && ki < cost) return;
 
     const data = isPlayer ? this.playerData : this.enemyData;
     const transLevel = isPlayer ? this.playerTransformLevel : this.enemyTransformLevel;
@@ -4757,7 +4757,9 @@ export default class BattleScene extends Phaser.Scene {
       if (isPlayer) this.p1SuperActive = true;
       else this.p2SuperActive = true;
     }
-    this.modifyKi(isPlayer, -cost);
+    if (!this.isIncomingNetworkAction) {
+      this.modifyKi(isPlayer, -cost);
+    }
 
     if (isPlayer && this.gameState && this.gameState.gameMode !== "training") {
       DailyChallenges.onSpecialUsed(isSuper);

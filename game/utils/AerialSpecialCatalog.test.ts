@@ -67,4 +67,8 @@ test("assigns expected modes to beam casters and physical/gadget fighters", () =
   assert.equal(getAerialSpecialProfile("optimus", false, 0).mode, "fall_cast");
   assert.equal(getAerialSpecialProfile("optimus", true, 0).mode, "suspend");
   assert.equal(getAerialSpecialProfile("optimus", true, 1).mode, "suspend");
+  const narutoSuper = getAerialSpecialProfile("naruto", true, 0);
+  assert.equal(narutoSuper.mode, "fall_cast");
+  assert.ok(narutoSuper.gravityScale > 0 && narutoSuper.gravityScale < 0.2);
+  assert.ok(narutoSuper.maxFallSpeed <= 150);
 });
