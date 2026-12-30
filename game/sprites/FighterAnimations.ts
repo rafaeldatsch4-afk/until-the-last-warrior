@@ -274,6 +274,46 @@ export function registerFighterAnimations(
       createTimedAnimation("kashimo_ssj_narukami", amberMotion, [["narukami-0", 120], ["narukami-1", 170], ["narukami-2", 155], ["narukami-3", 175], ["narukami-4", 190], ["narukami-5", 135]]);
     }
   }
+  if (key === "ghostrider") {
+    const baseMotion = scene.textures.exists("fighter-motion:ghostrider") ? scene.textures.get("fighter-motion:ghostrider") : undefined;
+    const blueMotion = scene.textures.exists("fighter-motion:ghostrider_ssj") ? scene.textures.get("fighter-motion:ghostrider_ssj") : undefined;
+    const organicIdle: readonly (readonly [string, number])[] = [
+      ["idle-0", 220], ["idle-1", 200], ["idle-2", 215], ["idle-3", 230], ["idle-2", 200], ["idle-1", 210],
+      ["idle-0", 240], ["idle-4", 220], ["idle-5", 250], ["idle-6", 260], ["idle-7", 240], ["idle-4", 210],
+    ];
+    if (baseMotion) {
+      if (organicIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("ghostrider_idle", baseMotion, organicIdle, -1);
+      }
+      createTimedAnimation("ghostrider_stepin", baseMotion, [["stepin-0", 50], ["stepin-1", 45]]);
+      createTimedAnimation("ghostrider_rush", baseMotion, [["rush-0", 85], ["rush-1", 80], ["rush-2", 85], ["rush-3", 85], ["rush-4", 80], ["rush-5", 85]], -1);
+      createTimedAnimation("ghostrider_brake", baseMotion, [["brake-0", 55], ["brake-1", 35]]);
+      createTimedAnimation("ghostrider_turn", baseMotion, [["turn-0", 60], ["turn-1", 40]]);
+      createTimedAnimation("ghostrider_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("ghostrider_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("ghostrider_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("ghostrider_chain", baseMotion, [["chain-0", 75], ["chain-1", 90], ["chain-2", 120], ["chain-3", 85]]);
+      createTimedAnimation("ghostrider_penance", baseMotion, [["penance-0", 120], ["penance-1", 160], ["penance-2", 220], ["penance-3", 150]]);
+      createTimedAnimation("ghostrider_transform_full", baseMotion, [
+        ["transform-0", 170], ["transform-1", 190], ["transform-2", 210],
+        ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
+      ]);
+    }
+    if (blueMotion) {
+      if (organicIdle.every(([frame]) => blueMotion.has(frame))) {
+        createTimedAnimation("ghostrider_ssj_idle", blueMotion, organicIdle, -1);
+      }
+      createTimedAnimation("ghostrider_ssj_stepin", blueMotion, [["stepin-0", 46], ["stepin-1", 42]]);
+      createTimedAnimation("ghostrider_ssj_rush", blueMotion, [["rush-0", 78], ["rush-1", 74], ["rush-2", 78], ["rush-3", 78], ["rush-4", 74], ["rush-5", 78]], -1);
+      createTimedAnimation("ghostrider_ssj_brake", blueMotion, [["brake-0", 52], ["brake-1", 35]]);
+      createTimedAnimation("ghostrider_ssj_turn", blueMotion, [["turn-0", 55], ["turn-1", 40]]);
+      createTimedAnimation("ghostrider_ssj_parry", blueMotion, [["parry-0", 55], ["parry-1", 110]]);
+      createTimedAnimation("ghostrider_ssj_knockdown", blueMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
+      createTimedAnimation("ghostrider_ssj_getup", blueMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
+      createTimedAnimation("ghostrider_ssj_chain", blueMotion, [["chain-0", 70], ["chain-1", 85], ["chain-2", 115], ["chain-3", 80]]);
+      createTimedAnimation("ghostrider_ssj_penance", blueMotion, [["penance-0", 115], ["penance-1", 155], ["penance-2", 210], ["penance-3", 145]]);
+    }
+  }
   if (key === "spiderman") {
     const baseMotion = scene.textures.exists("fighter-motion:spiderman") ? scene.textures.get("fighter-motion:spiderman") : undefined;
     const ironMotion = scene.textures.exists("fighter-motion:spiderman_ssj") ? scene.textures.get("fighter-motion:spiderman_ssj") : undefined;

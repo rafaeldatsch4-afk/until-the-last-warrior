@@ -146,6 +146,10 @@ export const AERIAL_SPECIAL_CATALOG: Readonly<Record<string, FighterAerialEntry>
     special: { mode: "fall_cast", maxSuspendMs: 1600, recoveryMs: 160 },
     superMove: { mode: "air_dash", maxSuspendMs: 2200, recoveryMs: 180 },
   },
+  ghostrider: {
+    special: { mode: "ground_only" },
+    superMove: { mode: "ground_only" },
+  },
   naruto: {
     special: { mode: "air_dash", maxSuspendMs: 1800, recoveryMs: 170 },
     superMove: { mode: "fall_cast", maxSuspendMs: 2000, gravityScale: 0.1, maxFallSpeed: 130, recoveryMs: 180 },

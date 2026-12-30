@@ -58,6 +58,8 @@ test("assigns expected modes to beam casters and physical/gadget fighters", () =
   assert.equal(getAerialSpecialProfile("spiderman", true, 0).mode, "air_dash");
   assert.equal(getAerialSpecialProfile("batman", false, 0).mode, "fall_cast");
   assert.equal(getAerialSpecialProfile("batman", true, 0).mode, "air_dash");
+  assert.equal(getAerialSpecialProfile("ghostrider", false, 0).mode, "ground_only");
+  assert.equal(getAerialSpecialProfile("ghostrider", true, 0).mode, "ground_only");
   assert.equal(getAerialSpecialProfile("chapolim", false, 0).mode, "fall_cast");
   assert.equal(getAerialSpecialProfile("chapolim", true, 0).mode, "ground_only");
   assert.equal(getAerialSpecialProfile("dio", false, 0).mode, "fall_cast");

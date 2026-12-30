@@ -48,5 +48,7 @@
   "tanjiro": {"hand":[134,88],"cast":[100,82],"special":8,"charge":11},
   "tanjiro_ssj": {"hand":[136,86],"cast":[108,90],"special":8,"charge":11},
   "kashimo": {"hand":[138,84],"cast":[106,82],"special":8,"charge":11},
-  "kashimo_ssj": {"hand":[130,86],"cast":[108,86],"special":8,"charge":11}
+  "kashimo_ssj": {"hand":[130,86],"cast":[108,86],"special":8,"charge":11},
+  "ghostrider": {"hand":[147,70],"cast":[152,74],"special":8,"charge":11},
+  "ghostrider_ssj": {"hand":[147,70],"cast":[152,74],"special":8,"charge":11}
 }
