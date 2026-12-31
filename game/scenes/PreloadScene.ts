@@ -38,7 +38,15 @@ import { CHAPOLIM_VFX } from "../utils/ChapolimTechniques";
 import ghostriderHellcycleUrl from "../assets/powers/ghostrider-hellcycle.png?url";
 import ghostriderHellfireVfxUrl from "../assets/powers/ghostrider-hellfire-vfx.png?url";
 import ghostriderBluefireVfxUrl from "../assets/powers/ghostrider-bluefire-vfx.png?url";
-import { GHOSTRIDER_HELLCYCLE, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_BLUEFIRE_VFX } from "../utils/GhostRiderTechniques";
+import ghostriderCinematicVfxUrl from "../assets/powers/ghostrider-cinematic-vfx.png?url";
+import ghostriderCinematicBlueVfxUrl from "../assets/powers/ghostrider-cinematic-blue-vfx.png?url";
+import {
+  GHOSTRIDER_HELLCYCLE,
+  GHOSTRIDER_HELLFIRE_VFX,
+  GHOSTRIDER_BLUEFIRE_VFX,
+  GHOSTRIDER_CINEMATIC_VFX,
+  GHOSTRIDER_CINEMATIC_BLUE_VFX,
+} from "../utils/GhostRiderTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -133,6 +141,8 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet(GHOSTRIDER_HELLCYCLE, ghostriderHellcycleUrl, { frameWidth: 256, frameHeight: 144 });
     this.load.spritesheet(GHOSTRIDER_HELLFIRE_VFX, ghostriderHellfireVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GHOSTRIDER_BLUEFIRE_VFX, ghostriderBluefireVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(GHOSTRIDER_CINEMATIC_VFX, ghostriderCinematicVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(GHOSTRIDER_CINEMATIC_BLUE_VFX, ghostriderCinematicBlueVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku, gokuAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ssj, gokuSsjAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ui, gokuUiAerialUrl, { frameWidth: 192, frameHeight: 128 });

@@ -21,18 +21,22 @@ test("only ghostrider has a custom intro registered; existing fighters remain un
   assert.equal(shouldPlayBattleIntro("ghostrider", "ghostrider"), true);
 });
 
-test("intro spec duration stays in the 2.5-3.5s cinematic window and skip unlocks after debounce", () => {
+test("V7.41 intro spec orders ride -> brake -> steer -> dismount1 -> dismount2 -> snap -> bike_launch and skip unlocks safely", () => {
   const spec = getIntroSpec("ghostrider");
   assert.ok(spec);
-  assert.ok(spec.durationMs >= 2500 && spec.durationMs <= 3500);
+  assert.ok(spec.durationMs >= 3200 && spec.durationMs <= 4200);
   assert.ok(
     spec.rideEndMs < spec.brakeEndMs &&
-      spec.brakeEndMs < spec.dismountMidMs &&
+      spec.brakeEndMs < spec.steerEndMs &&
+      spec.steerEndMs < spec.dismountMidMs &&
       spec.dismountMidMs < spec.dismountEndMs &&
-      spec.dismountEndMs < spec.durationMs,
+      spec.dismountEndMs < spec.snapEndMs &&
+      spec.snapEndMs < spec.durationMs,
   );
   assert.notEqual(HELLCYCLE_FRAMES.legOff, HELLCYCLE_FRAMES.stepClear);
-  assert.notEqual(HELLCYCLE_FRAMES.emptyVanish, HELLCYCLE_FRAMES.footDown);
+  assert.notEqual(HELLCYCLE_FRAMES.steerTurn, HELLCYCLE_FRAMES.orangeBrake);
+  assert.notEqual(HELLCYCLE_FRAMES.emptyAccelA, HELLCYCLE_FRAMES.emptyLeap);
+  assert.notEqual(HELLCYCLE_FRAMES.emptyParked, HELLCYCLE_FRAMES.footDown);
   assert.equal(GHOSTRIDER_BIKE_SCALE, 2.25);
 
   assert.equal(canSkipIntro("idle", 500), false);

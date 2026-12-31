@@ -3,9 +3,9 @@
     "atlas": "game/assets/fighter-motion/ghostrider.png",
     "size": [
       1280,
-      521
+      522
     ],
-    "frameCount": 180,
+    "frameCount": 184,
     "punchSocket": [
       140,
       78
@@ -21,7 +21,7 @@
       1280,
       515
     ],
-    "frameCount": 178,
+    "frameCount": 182,
     "punchSocket": [
       141,
       78

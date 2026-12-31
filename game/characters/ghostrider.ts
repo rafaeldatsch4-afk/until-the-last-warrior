@@ -13,16 +13,20 @@ import {
   sweptCircleHitsEnvelope,
 } from "../utils/AerialProjectile";
 import {
+  GHOSTRIDER_CINEMATIC_VFX_FRAMES,
   GHOSTRIDER_HELLCYCLE,
   GHOSTRIDER_LIMITS,
   GHOSTRIDER_VFX_FRAMES,
   computeChainLinkPoints,
   computeHellcycleChargeTargetX,
+  computePenanceAnchor,
+  ghostriderCinematicVfxTexture,
   ghostriderComboVfxFrame,
   ghostriderHellcycleRideFrames,
   ghostriderMoveNames,
   ghostriderVfxTexture,
   isPenanceStareInRange,
+  resolvePenanceOutcome,
 } from "../utils/GhostRiderTechniques";
 
 export class GhostRiderFighter extends Fighter {
@@ -608,7 +612,7 @@ export class GhostRiderFighter extends Fighter {
     return null as any;
   }
 
-  /** 100 KI — Olhar da Penitência (Ground-Only short-range supernatural stare). */
+  /** 100 KI — Olhar da Penitência (Ground-Only collar-grab supernatural stare with distinct normal vs KO finisher VFX). */
   performSuper(params: AttackParams): AttackResult {
     const scene = params.scene as BattleScene;
     const { attacker, defender, isPlayer, transformLevel } = params;
@@ -616,7 +620,9 @@ export class GhostRiderFighter extends Fighter {
     attacker.setFlipX(facing < 0);
 
     const vfxKey = ghostriderVfxTexture(transformLevel);
+    const cinVfxKey = ghostriderCinematicVfxTexture(transformLevel);
     const hasVfx = scene.textures.exists(vfxKey);
+    const hasCinVfx = scene.textures.exists(cinVfxKey);
     const isBlue = transformLevel > 0;
     const color = isBlue ? 0x38bdf8 : 0xffaa00;
     const coreColor = isBlue ? 0xe0f2fe : 0xfffbeb;
@@ -638,32 +644,42 @@ export class GhostRiderFighter extends Fighter {
     );
     const authoritative = this.isAuthoritative(scene, isPlayer);
     const penanceAnim = scene.getAnimKey(this.key, transformLevel, "penance");
-    if (scene.anims.exists(penanceAnim)) attacker.play({ key: penanceAnim, repeat: 0 });
+    const idleAnim = scene.getAnimKey(this.key, transformLevel, "idle");
+    if (scene.anims.exists(penanceAnim)) {
+      attacker.play({ key: penanceAnim, repeat: 0 });
+    }
 
     let aborted = false;
     let advanceTween: Phaser.Tweens.Tween | undefined;
+    let grabTween: Phaser.Tweens.Tween | undefined;
     let eyeSigil: Phaser.GameObjects.Image | undefined;
     let auraRing: Phaser.GameObjects.Image | undefined;
     let burst: Phaser.GameObjects.Image | undefined;
     let compress: Phaser.GameObjects.Image | undefined;
     let veil: Phaser.GameObjects.Rectangle | undefined;
     let gazeGfx: Phaser.GameObjects.Graphics | undefined;
+    let smokeObj: Phaser.GameObjects.Image | undefined;
     const eyeFlares: Phaser.GameObjects.Arc[] = [];
     let doneTimer: Phaser.Time.TimerEvent | undefined;
+    let remoteCheckTimer: Phaser.Time.TimerEvent | undefined;
 
     const cleanup = () => {
       if (aborted) return;
       aborted = true;
       try { advanceTween?.stop(); } catch {}
+      try { grabTween?.stop(); } catch {}
       doneTimer?.remove(false);
+      remoteCheckTimer?.remove(false);
       scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
       scene.registerSpecialAbort(isPlayer, null);
+      scene.battleCamera?.setCinematicFocus?.(null);
       try { eyeSigil?.destroy(); } catch {}
       try { auraRing?.destroy(); } catch {}
       try { burst?.destroy(); } catch {}
       try { compress?.destroy(); } catch {}
       try { veil?.destroy(); } catch {}
       try { gazeGfx?.destroy(); } catch {}
+      try { smokeObj?.destroy(); } catch {}
       for (const flare of eyeFlares) {
         try { flare.destroy(); } catch {}
       }
@@ -673,7 +689,289 @@ export class GhostRiderFighter extends Fighter {
     scene.registerSpecialAbort(isPlayer, cleanup);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
 
-    // Subtle dark contrast veil (scrollFactor 0, oversized so shake never reveals edges)
+    const spawnEyeFlares = (eyeOrigin: { x: number; y: number }, curFacing: 1 | -1, strong: boolean) => {
+      const eyeOffsets = [
+        { dx: -3.5 * curFacing, dy: 0 },
+        { dx: 3.5 * curFacing, dy: 0 },
+      ];
+      for (const off of eyeOffsets) {
+        const outer = scene.add
+          .circle(eyeOrigin.x + off.dx, eyeOrigin.y + off.dy, strong ? 5.8 : 4, color, 0.94)
+          .setDepth(attacker.depth + 6)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setName("ghostrider-penance-eye-flare");
+        const core = scene.add
+          .circle(eyeOrigin.x + off.dx, eyeOrigin.y + off.dy, strong ? 2.8 : 2, coreColor, 1)
+          .setDepth(attacker.depth + 7)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setName("ghostrider-penance-eye-core");
+        eyeFlares.push(outer, core);
+        scene.tweens.add({
+          targets: [outer, core],
+          scale: strong ? 2.2 : 1.35,
+          alpha: 0,
+          duration: strong ? 600 : 260,
+          ease: "Cubic.Out",
+        });
+      }
+    };
+
+    const spawnSoulFinisher = (defCenter: { x: number; y: number }, defTop: number) => {
+      // Allowed to finish even after isBattleOver=true; cleaned up strictly on SHUTDOWN.
+      const soulObjs: Phaser.GameObjects.GameObject[] = [];
+      const destroySoul = () => {
+        for (const o of soulObjs) {
+          try { if (o.active) o.destroy(); } catch {}
+        }
+        soulObjs.length = 0;
+        scene.events.off(Phaser.Scenes.Events.SHUTDOWN, destroySoul);
+      };
+      scene.events.once(Phaser.Scenes.Events.SHUTDOWN, destroySoul);
+
+      if (hasCinVfx) {
+        const rise = scene.add
+          .image(defCenter.x, defTop + 56, cinVfxKey, GHOSTRIDER_CINEMATIC_VFX_FRAMES.soulRise)
+          .setOrigin(0.5, 0.72)
+          .setDepth(defender.depth + 6)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(0.75, 0.85)
+          .setAlpha(0.05)
+          .setName("ghostrider-penance-soul");
+        soulObjs.push(rise);
+
+        scene.tweens.add({
+          targets: rise,
+          alpha: 0.92,
+          y: defTop - 28,
+          scaleX: 1.05,
+          scaleY: 1.15,
+          duration: 560,
+          ease: "Sine.Out",
+          onComplete: () => {
+            if (!rise.active) return;
+            const dissolve = scene.add
+              .image(rise.x, rise.y, cinVfxKey, GHOSTRIDER_CINEMATIC_VFX_FRAMES.soulDissolve)
+              .setOrigin(0.5, 0.72)
+              .setDepth(defender.depth + 6)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setScale(rise.scaleX, rise.scaleY)
+              .setAlpha(0.9)
+              .setName("ghostrider-penance-soul-dissolve");
+            soulObjs.push(dissolve);
+            rise.destroy();
+            scene.tweens.add({
+              targets: dissolve,
+              alpha: 0,
+              y: dissolve.y - 68,
+              scaleX: 1.28,
+              scaleY: 1.38,
+              duration: 620,
+              ease: "Cubic.Out",
+              onComplete: destroySoul,
+            });
+          },
+        });
+      }
+
+      // Soft ascending luminous energy wisps accompanying the soul silhouette (zero gore)
+      for (let i = 0; i < 6; i++) {
+        const sx = defCenter.x + (i - 2.5) * 14;
+        const p = scene.add
+          .circle(sx, defTop + 34, 3 + (i % 2), i % 2 === 0 ? coreColor : color, 0.88)
+          .setDepth(defender.depth + 7)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setName("ghostrider-penance-soul-spark");
+        soulObjs.push(p);
+        scene.tweens.add({
+          targets: p,
+          y: defTop - 105 - (i % 3) * 28,
+          x: sx + (i % 2 === 0 ? 12 : -12),
+          alpha: 0,
+          scale: 0.25,
+          delay: 120 + i * 70,
+          duration: 780,
+          ease: "Sine.Out",
+        });
+      }
+    };
+
+    const spawnNonLethalSmoke = (defCenter: { x: number; y: number }, defTop: number) => {
+      if (!hasCinVfx) return;
+      smokeObj = scene.add
+        .image(defCenter.x, defTop + 42, cinVfxKey, GHOSTRIDER_CINEMATIC_VFX_FRAMES.penanceSmoke)
+        .setOrigin(0.5, 0.8)
+        .setDepth(defender.depth + 5)
+        .setScale(0.58, 0.65)
+        .setAlpha(0.76)
+        .setName("ghostrider-penance-smoke");
+      scene.tweens.add({
+        targets: smokeObj,
+        y: defTop - 42,
+        scaleX: 0.92,
+        scaleY: 1.05,
+        alpha: 0,
+        duration: 760,
+        ease: "Sine.Out",
+        onComplete: () => smokeObj?.destroy(),
+      });
+    };
+
+    const playGrabEncounter = (
+      curFacing: 1 | -1,
+      outcome: "normal_hit" | "ko_finisher",
+      defEnv: { left: number; right: number; top: number; bottom: number },
+    ) => {
+      const anchor = computePenanceAnchor(defEnv, curFacing);
+      const midX = (anchor.grabX + (defEnv.left + defEnv.right) / 2) / 2;
+      const midY = defEnv.top + (defEnv.bottom - defEnv.top) * 0.44;
+
+      // Gently pull Ghost Rider cleanly into collar-grab spacing (no sprite overlap!)
+      grabTween = scene.tweens.add({
+        targets: attacker,
+        x: anchor.grabX,
+        duration: 95,
+        ease: "Cubic.Out",
+      });
+
+      // Keep defender facing Ghost Rider in hit/stun reaction for eye-to-eye alignment
+      if (defender.active) {
+        defender.setFlipX(curFacing > 0);
+        const defData = isPlayer ? scene.enemyData : scene.playerData;
+        const defLvl = isPlayer ? scene.enemyTransformLevel : scene.playerTransformLevel;
+        const defHitAnim = scene.getAnimKey(defData.key, defLvl, "hit");
+        if (scene.anims.exists(defHitAnim)) defender.play(defHitAnim, true);
+      }
+
+      // Advance Ghost Rider to penance-1 (grab) -> penance-2 (stare hold) -> penance-3 (release)
+      if (scene.anims.exists(penanceAnim)) {
+        const animObj = scene.anims.get(penanceAnim);
+        const grabFrame = animObj?.frames?.[1];
+        if (grabFrame) attacker.play({ key: penanceAnim, startFrame: 1, repeat: 0 });
+      }
+
+      // Smooth safe camera close-in (clamped <= 1.15, zero black borders)
+      scene.battleCamera?.setCinematicFocus?.({ x: midX, y: midY, zoom: 1.12 });
+
+      const eyeOrigin = this.eyeSocket(attacker);
+      spawnEyeFlares(eyeOrigin, curFacing, true);
+
+      if (hasVfx) {
+        eyeSigil = scene.add
+          .image(eyeOrigin.x + curFacing * 28, eyeOrigin.y - 4, vfxKey, GHOSTRIDER_VFX_FRAMES.penanceEyes)
+          .setName("ghostrider-penance-eyes")
+          .setDepth(attacker.depth + 6)
+          .setFlipX(curFacing < 0)
+          .setScale(0.54)
+          .setAlpha(0.98);
+        scene.tweens.add({
+          targets: eyeSigil,
+          scale: 1.32,
+          alpha: 0,
+          duration: 580,
+          ease: "Cubic.Out",
+          onComplete: () => eyeSigil?.destroy(),
+        });
+      }
+
+      // Tapered translucent spectral soul-gaze beam directly eye-to-eye
+      gazeGfx = scene.add
+        .graphics()
+        .setDepth(attacker.depth + 5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setName("ghostrider-penance-beam");
+      const drawBeam = (alpha: number, spread: number) => {
+        if (!gazeGfx?.active) return;
+        const liveEye = this.eyeSocket(attacker);
+        gazeGfx.clear();
+        const ox = liveEye.x;
+        const oy = liveEye.y;
+        const tx = anchor.eyeTargetX;
+        const ty = anchor.eyeTargetY;
+        gazeGfx.fillStyle(color, alpha * 0.45);
+        gazeGfx.fillTriangle(ox, oy - 3, tx, ty - spread, tx, ty + spread);
+        gazeGfx.fillTriangle(ox, oy + 3, ox, oy - 3, tx, ty + spread);
+        gazeGfx.lineStyle(5, color, alpha * 0.8);
+        gazeGfx.lineBetween(ox, oy - 2, tx, ty - 2);
+        gazeGfx.lineBetween(ox, oy + 2, tx, ty + 2);
+        gazeGfx.lineStyle(2, coreColor, alpha);
+        gazeGfx.lineBetween(ox, oy - 1, tx, ty - 1);
+        gazeGfx.lineBetween(ox, oy + 1, tx, ty + 1);
+      };
+      const beamState = { a: 0.96, s: 18 };
+      drawBeam(beamState.a, beamState.s);
+      scene.tweens.add({
+        targets: beamState,
+        a: 0,
+        s: 34,
+        duration: 540,
+        ease: "Cubic.Out",
+        onUpdate: () => drawBeam(beamState.a, beamState.s),
+        onComplete: () => gazeGfx?.destroy(),
+      });
+
+      if (hasVfx) {
+        const defTorso = { x: (defEnv.left + defEnv.right) / 2, y: defEnv.top + (defEnv.bottom - defEnv.top) * 0.48 };
+        compress = scene.add
+          .image(defTorso.x, defTorso.y, vfxKey, GHOSTRIDER_VFX_FRAMES.compressRing)
+          .setName("ghostrider-penance-ring")
+          .setDepth(defender.depth + 4)
+          .setScale(0.42)
+          .setAlpha(0.95);
+        scene.tweens.add({
+          targets: compress,
+          scale: 1.55,
+          alpha: 0,
+          duration: 460,
+          ease: "Cubic.Out",
+          onComplete: () => compress?.destroy(),
+        });
+
+        burst = scene.add
+          .image(defTorso.x, defTorso.y, vfxKey, GHOSTRIDER_VFX_FRAMES.flameBurst)
+          .setName("ghostrider-penance-burst")
+          .setDepth(defender.depth + 5)
+          .setScale(0.62)
+          .setAlpha(0.94);
+        scene.tweens.add({
+          targets: burst,
+          scale: 1.52,
+          alpha: 0,
+          duration: 520,
+          ease: "Cubic.Out",
+          onComplete: () => burst?.destroy(),
+        });
+      }
+
+      const defCenter = { x: (defEnv.left + defEnv.right) / 2, y: defEnv.top + (defEnv.bottom - defEnv.top) * 0.35 };
+      if (outcome === "ko_finisher") {
+        // B) Decisive KO in non-training: stylized energy soul rises and dissolves (zero gore!)
+        spawnSoulFinisher(defCenter, defEnv.top);
+      } else {
+        // A) Non-lethal / Training: subtle ethereal smoke rises & dissipates, opponent returns to fight
+        spawnNonLethalSmoke(defCenter, defEnv.top);
+      }
+
+      if (veil?.active) {
+        scene.tweens.add({ targets: veil, alpha: 0, delay: 320, duration: 280, ease: "Sine.In" });
+      }
+      if (auraRing?.active) {
+        scene.tweens.add({ targets: auraRing, scaleX: 1.25, scaleY: 0.95, alpha: 0, duration: 480 });
+      }
+
+      scene.battleCamera?.shake(190, 0.0062);
+      scene.soundManager?.playExplosion?.(true);
+
+      doneTimer = scene.time.delayedCall(620, () => {
+        if (aborted) return;
+        cleanup();
+        if (scene.scene.isActive() && !scene.isBattleOver) {
+          if (attacker.active && scene.anims.exists(idleAnim)) attacker.play(idleAnim, true);
+          scene.onSpecialComplete(isPlayer);
+        }
+      });
+    };
+
+    // Subtle dark contrast veil (scrollFactor 0, oversized so shake/zoom never reveals edges)
     const cam = scene.cameras.main;
     veil = scene.add
       .rectangle(cam.width * 0.5, cam.height * 0.5, cam.width * 2.5, cam.height * 2.5, veilTint, 1)
@@ -683,12 +981,12 @@ export class GhostRiderFighter extends Fighter {
       .setName("ghostrider-penance-veil");
     scene.tweens.add({
       targets: veil,
-      alpha: 0.42,
+      alpha: 0.44,
       duration: 240,
       ease: "Sine.Out",
     });
 
-    // Fiery ground aura ring under Ghost Rider during the slow dread approach
+    // Fiery ground aura ring under Ghost Rider during approach
     if (hasVfx) {
       auraRing = scene.add
         .image(startX, groundY + 2, vfxKey, GHOSTRIDER_VFX_FRAMES.groundAuraRing)
@@ -702,7 +1000,7 @@ export class GhostRiderFighter extends Fighter {
     advanceTween = scene.tweens.add({
       targets: attacker,
       x: targetX,
-      duration: 280,
+      duration: 260,
       ease: "Power2",
       onUpdate: () => {
         if (auraRing?.active) auraRing.setPosition(attacker.x, groundY + 2);
@@ -722,166 +1020,68 @@ export class GhostRiderFighter extends Fighter {
           curFacing,
         );
 
-        const eyeOrigin = this.eyeSocket(attacker);
-        const targetEye = getAttackSocket(defender, [104, 70]);
-
-        // Twin burning eye flares anchored right on Ghost Rider's skull sockets
-        const eyeOffsets = [
-          { dx: -3.5 * curFacing, dy: 0 },
-          { dx: 3.5 * curFacing, dy: 0 },
-        ];
-        for (const off of eyeOffsets) {
-          const outer = scene.add
-            .circle(eyeOrigin.x + off.dx, eyeOrigin.y + off.dy, inRange ? 5.5 : 4, color, 0.92)
-            .setDepth(attacker.depth + 6)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setName("ghostrider-penance-eye-flare");
-          const core = scene.add
-            .circle(eyeOrigin.x + off.dx, eyeOrigin.y + off.dy, inRange ? 2.6 : 2, coreColor, 1)
-            .setDepth(attacker.depth + 7)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setName("ghostrider-penance-eye-core");
-          eyeFlares.push(outer, core);
-          scene.tweens.add({
-            targets: [outer, core],
-            scale: inRange ? 2.1 : 1.35,
-            alpha: 0,
-            duration: inRange ? 520 : 260,
-            ease: "Cubic.Out",
-          });
-        }
-
-        if (hasVfx) {
-          eyeSigil = scene.add
-            .image(eyeOrigin.x + curFacing * 28, eyeOrigin.y - 4, vfxKey, GHOSTRIDER_VFX_FRAMES.penanceEyes)
-            .setName("ghostrider-penance-eyes")
-            .setDepth(attacker.depth + 6)
-            .setFlipX(curFacing < 0)
-            .setScale(inRange ? 0.52 : 0.32)
-            .setAlpha(0.98);
-          scene.tweens.add({
-            targets: eyeSigil,
-            scale: inRange ? 1.3 : 0.62,
-            alpha: 0,
-            duration: inRange ? 540 : 260,
-            ease: "Cubic.Out",
-            onComplete: () => eyeSigil?.destroy(),
-          });
-        }
-
-        if (!inRange) {
-          // Honest whiff when opponent jumped or stayed out of short range
-          if (veil?.active) {
-            scene.tweens.add({ targets: veil, alpha: 0, duration: 220 });
-          }
-          if (auraRing?.active) {
-            scene.tweens.add({ targets: auraRing, alpha: 0, duration: 200 });
-          }
+        const recoverWithoutGrab = () => {
+          const eyeOrigin = this.eyeSocket(attacker);
+          spawnEyeFlares(eyeOrigin, curFacing, false);
+          if (veil?.active) scene.tweens.add({ targets: veil, alpha: 0, duration: 220 });
+          if (auraRing?.active) scene.tweens.add({ targets: auraRing, alpha: 0, duration: 200 });
           doneTimer = scene.time.delayedCall(260, () => {
             if (aborted) return;
             cleanup();
             if (scene.scene.isActive() && !scene.isBattleOver) scene.onSpecialComplete(isPlayer);
           });
+        };
+
+        if (!inRange) {
+          // Honest whiff: no grab, no smoke, no soul, 0 dmg
+          recoverWithoutGrab();
           return;
         }
 
-        // Tapered translucent spectral soul-gaze beam from Ghost Rider's eyes to opponent's eyes
-        gazeGfx = scene.add
-          .graphics()
-          .setDepth(attacker.depth + 5)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setName("ghostrider-penance-beam");
-        const drawBeam = (alpha: number, spread: number) => {
-          if (!gazeGfx?.active) return;
-          gazeGfx.clear();
-          const ox = eyeOrigin.x;
-          const oy = eyeOrigin.y;
-          const tx = targetEye.x;
-          const ty = targetEye.y;
-          // Outer spectral cone
-          gazeGfx.fillStyle(color, alpha * 0.45);
-          gazeGfx.fillTriangle(ox, oy - 3, tx, ty - spread, tx, ty + spread);
-          gazeGfx.fillTriangle(ox, oy + 3, ox, oy - 3, tx, ty + spread);
-          // Inner burning twin gaze lines
-          gazeGfx.lineStyle(5, color, alpha * 0.8);
-          gazeGfx.lineBetween(ox, oy - 2, tx, ty - 2);
-          gazeGfx.lineBetween(ox, oy + 2, tx, ty + 2);
-          // White-hot core rays
-          gazeGfx.lineStyle(2, coreColor, alpha);
-          gazeGfx.lineBetween(ox, oy - 1, tx, ty - 1);
-          gazeGfx.lineBetween(ox, oy + 1, tx, ty + 1);
-        };
-        const beamState = { a: 0.95, s: 18 };
-        drawBeam(beamState.a, beamState.s);
-        scene.tweens.add({
-          targets: beamState,
-          a: 0,
-          s: 34,
-          duration: 460,
-          ease: "Cubic.Out",
-          onUpdate: () => drawBeam(beamState.a, beamState.s),
-          onComplete: () => gazeGfx?.destroy(),
-        });
-
-        if (hasVfx) {
-          const defTorso = getAttackSocket(defender, [96, 92]);
-          compress = scene.add
-            .image(defTorso.x, defTorso.y, vfxKey, GHOSTRIDER_VFX_FRAMES.compressRing)
-            .setName("ghostrider-penance-ring")
-            .setDepth(defender.depth + 4)
-            .setScale(0.42)
-            .setAlpha(0.95);
-          scene.tweens.add({
-            targets: compress,
-            scale: 1.55,
-            alpha: 0,
-            duration: 420,
-            ease: "Cubic.Out",
-            onComplete: () => compress?.destroy(),
-          });
-
-          burst = scene.add
-            .image(defTorso.x, defTorso.y, vfxKey, GHOSTRIDER_VFX_FRAMES.flameBurst)
-            .setName("ghostrider-penance-burst")
-            .setDepth(defender.depth + 5)
-            .setScale(0.62)
-            .setAlpha(0.94);
-          scene.tweens.add({
-            targets: burst,
-            scale: 1.48,
-            alpha: 0,
-            duration: 490,
-            ease: "Cubic.Out",
-            onComplete: () => burst?.destroy(),
-          });
-        }
-
-        if (veil?.active) {
-          scene.tweens.add({ targets: veil, alpha: 0, delay: 220, duration: 280, ease: "Sine.In" });
-        }
-        if (auraRing?.active) {
-          scene.tweens.add({ targets: auraRing, scaleX: 1.25, scaleY: 0.95, alpha: 0, duration: 420 });
-        }
-
-        scene.battleCamera?.shake(190, 0.0065);
-        scene.soundManager?.playExplosion?.(true);
+        const isTraining = scene.gameState?.gameMode === "training";
+        const wasGuarded = Boolean(isPlayer ? scene.enemyDefending : scene.playerDefending);
+        const defenderHpBefore = isPlayer ? scene.enemyHp : scene.playerHp;
+        const defEnv = arenaFighterEnvelope(defender);
 
         if (authoritative) {
-          const negated = scene.takeDamage(!isPlayer, dmg, false, false);
-          if (!negated) {
-            scene.effects?.createImpactEffect(defender.x, defender.y + 38, color, "super", dmg);
+          let hitConnected = false;
+          const negated = scene.takeDamage(!isPlayer, dmg, false, false, undefined, "punch", () => {
+            hitConnected = true;
+          });
+          const defenderHpAfter = isPlayer ? scene.enemyHp : scene.playerHp;
+          const outcome = resolvePenanceOutcome({
+            hitConnected: !negated && hitConnected,
+            wasGuarded,
+            isTraining,
+            defenderHpAfter,
+          });
+          if (outcome === "whiff" || outcome === "blocked") {
+            // Guard / parry / dodge: no grab, no smoke, no soul!
+            recoverWithoutGrab();
+            return;
           }
-        } else {
           scene.effects?.createImpactEffect(defender.x, defender.y + 38, color, "super", dmg);
+          playGrabEncounter(curFacing, outcome, defEnv);
+        } else {
+          // Remote visual side: never alter HP; wait briefly for authoritative hit packet confirmation
+          remoteCheckTimer = scene.time.delayedCall(60, () => {
+            if (aborted) return;
+            const defenderHpAfter = isPlayer ? scene.enemyHp : scene.playerHp;
+            const remoteHit = defenderHpAfter < defenderHpBefore;
+            const outcome = resolvePenanceOutcome({
+              hitConnected: remoteHit,
+              wasGuarded,
+              isTraining,
+              defenderHpAfter,
+            });
+            if (outcome === "whiff" || outcome === "blocked") {
+              recoverWithoutGrab();
+              return;
+            }
+            scene.effects?.createImpactEffect(defender.x, defender.y + 38, color, "super", dmg);
+            playGrabEncounter(curFacing, outcome, defEnv);
+          });
         }
-
-        doneTimer = scene.time.delayedCall(520, () => {
-          if (aborted) return;
-          cleanup();
-          if (scene.scene.isActive() && !scene.isBattleOver) {
-            scene.onSpecialComplete(isPlayer);
-          }
-        });
       },
     });
 
