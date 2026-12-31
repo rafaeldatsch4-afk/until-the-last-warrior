@@ -16,8 +16,10 @@ import {
   DOOM_LIMITS,
   DOOM_POWER_FRAMES,
   computeDoomAreaStrikeBox,
+  computeDoomBeamVisualLayout,
   doomPowersTexture,
   isTargetInsideDoomArea,
+  resolveDoomBeamContact,
 } from "../utils/DoomTechniques";
 
 export class DoomFighter extends Fighter {
@@ -34,6 +36,11 @@ export class DoomFighter extends Fighter {
 
   private handSocket(sprite: Phaser.GameObjects.Sprite, fallback: [number, number] = [134, 76]): { x: number; y: number } {
     return getAttackSocket(sprite, fallback);
+  }
+
+  private beamPalmSocket(sprite: Phaser.GameObjects.Sprite): { x: number; y: number } {
+    const tex = sprite.texture as { motionSockets?: unknown };
+    return tex?.motionSockets ? getAttackSocket(sprite) : getAttackSocket(sprite, [134, 80]);
   }
 
   private isAuthoritative(scene: BattleScene, isPlayer: boolean): boolean {
@@ -192,7 +199,7 @@ export class DoomFighter extends Fighter {
       });
 
       if (traj.isDiagonal) {
-        attacker.setRotation(traj.bodyTiltRad);
+        attacker.setRotation(facing * traj.bodyTiltRad);
       }
 
       const debugEntry = {
@@ -339,10 +346,13 @@ export class DoomFighter extends Fighter {
     let aborted = false;
     let windupTimer: Phaser.Time.TimerEvent | undefined;
     let holdTimer: Phaser.Time.TimerEvent | undefined;
+    let fadeTimer: Phaser.Time.TimerEvent | undefined;
     let ring: Phaser.GameObjects.Image | undefined;
+    let palmGlow: Phaser.GameObjects.Image | undefined;
     let beamImg: Phaser.GameObjects.Image | undefined;
     let beamGfx: Phaser.GameObjects.Graphics | undefined;
     let impactImg: Phaser.GameObjects.Image | undefined;
+    let windupSync: (() => void) | undefined;
     let postSync: (() => void) | undefined;
 
     const cleanup = () => {
@@ -350,9 +360,12 @@ export class DoomFighter extends Fighter {
       aborted = true;
       windupTimer?.remove(false);
       holdTimer?.remove(false);
+      fadeTimer?.remove(false);
+      if (windupSync) scene.events.off(Phaser.Scenes.Events.POST_UPDATE, windupSync);
       if (postSync) scene.events.off(Phaser.Scenes.Events.POST_UPDATE, postSync);
       scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
       scene.registerSpecialAbort(isPlayer, null);
+      try { palmGlow?.destroy(); } catch {}
       try { ring?.destroy(); } catch {}
       try { beamImg?.destroy(); } catch {}
       try { beamGfx?.destroy(); } catch {}
@@ -362,14 +375,22 @@ export class DoomFighter extends Fighter {
     scene.registerSpecialAbort(isPlayer, cleanup);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
 
-    // Open hollow vertical runic ring right in front of the aiming palm during windup
-    const palmStart = this.handSocket(attacker, [134, 76]);
+    // Open hollow vertical runic ring ahead of the live aiming palm during windup
     if (hasVfx) {
+      const palmStart = this.beamPalmSocket(attacker);
+      const previewAim = computeProjectileTrajectory(palmStart.x, palmStart.y, facing, arenaFighterEnvelope(defender), {
+        isAirborne: airborne,
+        maxDistance: DOOM_LIMITS.specialRange,
+        groundY: scene.arenaGroundY(),
+        stopAtWall: true,
+      });
+      const initAngle = spriteAngleForDirection(previewAim.dx, previewAim.dy, facing < 0);
       ring = scene.add
-        .image(palmStart.x + facing * 14, palmStart.y, vfxKey, DOOM_POWER_FRAMES.runicRing)
+        .image(palmStart.x + previewAim.dx * 26, palmStart.y + previewAim.dy * 26, vfxKey, DOOM_POWER_FRAMES.runicRing)
         .setName(isGod ? "doom-god-beam-ring" : "doom-beam-ring")
-        .setDepth(attacker.depth + 4)
+        .setDepth(attacker.depth + 4.3)
         .setFlipX(facing < 0)
+        .setRotation(initAngle)
         .setScale(0.22)
         .setAlpha(0.2);
       scene.tweens.add({
@@ -379,6 +400,21 @@ export class DoomFighter extends Fighter {
         duration: 190,
         ease: "Cubic.Out",
       });
+
+      windupSync = () => {
+        if (aborted || !ring?.active || !attacker.active) return;
+        const p = this.beamPalmSocket(attacker);
+        const env = arenaFighterEnvelope(defender);
+        const a = computeProjectileTrajectory(p.x, p.y, facing, env, {
+          isAirborne: airborne,
+          maxDistance: DOOM_LIMITS.specialRange,
+          groundY: scene.arenaGroundY(),
+          stopAtWall: true,
+        });
+        ring.setPosition(p.x + a.dx * 26, p.y + a.dy * 26);
+        ring.setRotation(spriteAngleForDirection(a.dx, a.dy, facing < 0));
+      };
+      scene.events.on(Phaser.Scenes.Events.POST_UPDATE, windupSync);
     }
 
     windupTimer = scene.time.delayedCall(200, () => {
@@ -386,94 +422,131 @@ export class DoomFighter extends Fighter {
         cleanup();
         return;
       }
-      const origin = this.handSocket(attacker, [136, 76]);
+      if (windupSync) {
+        scene.events.off(Phaser.Scenes.Events.POST_UPDATE, windupSync);
+        windupSync = undefined;
+      }
+
+      // Lock visual pose to beam-2 before reading the palm socket so sprite & ray match 1:1
+      const curFrameName = String(attacker.frame?.name ?? "");
+      if (curFrameName === "beam-0" || curFrameName === "beam-1" || !curFrameName.startsWith("beam-")) {
+        const texKey = attacker.texture?.key;
+        if (texKey && scene.textures.exists(texKey) && scene.textures.get(texKey).has("beam-2")) {
+          attacker.setFrame("beam-2");
+        }
+      }
+
       const defEnv = arenaFighterEnvelope(defender);
-      const traj = computeProjectileTrajectory(origin.x + facing * 10, origin.y, facing, defEnv, {
+      const groundY = scene.arenaGroundY();
+
+      // 1. Compute initial aim from unrotated palm
+      const palm0 = this.beamPalmSocket(attacker);
+      const aim0 = computeProjectileTrajectory(palm0.x, palm0.y, facing, defEnv, {
         isAirborne: airborne,
         maxDistance: DOOM_LIMITS.specialRange,
-        groundY: scene.arenaGroundY(),
+        groundY,
         stopAtWall: true,
       });
 
-      if (traj.isDiagonal) attacker.setRotation(traj.bodyTiltRad);
+      // 2. Apply body tilt with facing sign FIRST, then recompute rotated world palm socket
+      if (aim0.isDiagonal) attacker.setRotation(facing * aim0.bodyTiltRad);
+      const palm = this.beamPalmSocket(attacker);
 
-      const beamAngle = spriteAngleForDirection(traj.dx, traj.dy, facing < 0);
-      if (ring?.active) {
-        ring.setPosition(traj.originX, traj.originY).setRotation(beamAngle);
-      }
+      // 3. Lock the SINGLE trajectory strictly from the rotated palm (zero vertical/horizontal offset)
+      const traj = computeProjectileTrajectory(palm.x, palm.y, facing, defEnv, {
+        isAirborne: airborne,
+        maxDistance: DOOM_LIMITS.specialRange,
+        groundY,
+        stopAtWall: true,
+      });
 
-      // Compute exact end clamped inside arena walls & ground (locked at fire time!)
-      let endX = traj.originX;
-      let endY = traj.originY;
-      let dist = 0;
-      const step = 12;
-      let hit = false;
-      let hitX = traj.originX;
-      let hitY = traj.originY;
-
-      while (dist < traj.distance) {
-        const nextDist = Math.min(traj.distance, dist + step);
-        const nx = Phaser.Math.Clamp(traj.originX + traj.dx * nextDist, ARENA_WALL_LEFT, ARENA_WALL_RIGHT);
-        const ny = Math.min(scene.arenaGroundY() - 6, traj.originY + traj.dy * nextDist);
-        if (!hit && defender.active) {
-          const check = sweptCircleHitsEnvelope(endX, endY, nx, ny, 24, arenaFighterEnvelope(defender));
-          if (check.hit) {
-            hit = true;
-            hitX = check.impactX;
-            hitY = check.impactY;
-            endX = check.impactX;
-            endY = check.impactY;
-            dist = Math.hypot(endX - traj.originX, endY - traj.originY);
-            break;
-          }
-        }
-        endX = nx;
-        endY = ny;
-        dist = nextDist;
-        if (ny >= scene.arenaGroundY() - 7 || nx <= ARENA_WALL_LEFT + 1 || nx >= ARENA_WALL_RIGHT - 1) break;
-      }
+      // 4. Resolve swept contact (radius 24, identical hitbox) & project hit endpoint to rival body
+      const contact = resolveDoomBeamContact(
+        traj.originX,
+        traj.originY,
+        traj.dx,
+        traj.dy,
+        traj.distance,
+        defender.active ? defEnv : null,
+        {
+          radius: 24,
+          arenaMinX: ARENA_WALL_LEFT,
+          arenaMaxX: ARENA_WALL_RIGHT,
+          groundY,
+        },
+      );
+      const hit = contact.hit;
+      const layout = computeDoomBeamVisualLayout(
+        traj.originX,
+        traj.originY,
+        traj.dx,
+        traj.dy,
+        contact.endX,
+        contact.endY,
+        facing,
+      );
 
       const debugEntry = {
         ...traj,
-        endX,
-        endY,
+        endX: layout.impactX,
+        endY: layout.impactY,
+        distance: layout.beamLen,
+        ringX: layout.ringX,
+        ringY: layout.ringY,
+        ringAngleRad: layout.ringAngleRad,
+        beamLen: layout.beamLen,
         hitApplied: hit,
         moveTag: isGod ? "doom_god_beam_50" : "doom_beam_50",
-        ...(hit ? { impactX: hitX, impactY: hitY } : {}),
+        ...(hit ? { impactX: layout.impactX, impactY: layout.impactY } : {}),
       };
       if (scene.effects?.lastProjectileBySide) {
         scene.effects.lastProjectileBySide[isPlayer ? 0 : 1] = debugEntry;
       }
 
-      const beamLen = Math.max(24, dist);
-      const midX = (traj.originX + endX) * 0.5;
-      const midY = (traj.originY + endY) * 0.5;
+      if (hasVfx) {
+        palmGlow = scene.add
+          .image(layout.originX, layout.originY, vfxKey, DOOM_POWER_FRAMES.arcaneImpact)
+          .setOrigin(0.5, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(attacker.depth + 3.7)
+          .setScale(0.24)
+          .setAlpha(0.92)
+          .setName(isGod ? "doom-god-beam-palm-glow" : "doom-beam-palm-glow");
+      }
 
       beamGfx = scene.add
         .graphics()
         .setDepth(attacker.depth + 3.8)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setName(isGod ? "doom-god-beam-core" : "doom-beam-core");
-      beamGfx.lineStyle(isGod ? 22 : 18, primary, 0.52).lineBetween(traj.originX, traj.originY, endX, endY);
-      beamGfx.lineStyle(isGod ? 10 : 8, 0xffffff, 0.94).lineBetween(traj.originX, traj.originY, endX, endY);
-      beamGfx.lineStyle(3, accent, 0.85).lineBetween(traj.originX, traj.originY, endX, endY);
+      beamGfx.lineStyle(isGod ? 22 : 18, primary, 0.52).lineBetween(layout.originX, layout.originY, layout.impactX, layout.impactY);
+      beamGfx.lineStyle(isGod ? 10 : 8, 0xffffff, 0.94).lineBetween(layout.originX, layout.originY, layout.impactX, layout.impactY);
+      beamGfx.lineStyle(3, accent, 0.85).lineBetween(layout.originX, layout.originY, layout.impactX, layout.impactY);
 
       if (hasVfx) {
         beamImg = scene.add
-          .image(midX, midY, vfxKey, DOOM_POWER_FRAMES.beamCore)
+          .image(layout.midX, layout.midY, vfxKey, DOOM_POWER_FRAMES.beamCore)
           .setOrigin(0.5, 0.5)
           .setFlipX(facing < 0)
-          .setRotation(beamAngle)
-          .setDisplaySize(beamLen, isGod ? 66 : 58)
+          .setRotation(layout.beamAngleRad)
+          .setDisplaySize(layout.beamLen, isGod ? 56 : 50)
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(attacker.depth + 4.2)
+          .setDepth(attacker.depth + 4.1)
           .setAlpha(0.95)
           .setName(isGod ? "doom-god-beam-vfx" : "doom-beam-vfx");
 
+        if (ring?.active) {
+          ring
+            .setPosition(layout.ringX, layout.ringY)
+            .setFlipX(facing < 0)
+            .setRotation(layout.ringAngleRad)
+            .setDepth(attacker.depth + 4.3);
+        }
+
         impactImg = scene.add
-          .image(endX, endY, vfxKey, DOOM_POWER_FRAMES.arcaneImpact)
+          .image(layout.impactX, layout.impactY, vfxKey, DOOM_POWER_FRAMES.arcaneImpact)
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(attacker.depth + 5)
+          .setDepth(attacker.depth + 5.0)
           .setScale(hit ? 0.68 : 0.44)
           .setName("doom-beam-impact");
         scene.tweens.add({ targets: impactImg, scale: hit ? 1.15 : 0.72, alpha: 0, duration: 380, ease: "Cubic.Out" });
@@ -481,24 +554,26 @@ export class DoomFighter extends Fighter {
 
       if (hit && authoritative) {
         scene.takeRangedDamage(!isPlayer, totalDmg);
-        scene.effects?.createImpactEffect(hitX, hitY, primary, "beam", totalDmg);
+        scene.effects?.createImpactEffect(layout.impactX, layout.impactY, primary, "beam", totalDmg);
       }
       scene.battleCamera?.shake(150, 0.0042);
       scene.soundManager?.playExplosion?.(false);
 
-      // Keep ring anchored to Doom's hand during recovery frame
+      // Keep ring and palm glow locked strictly to their world ray coordinates during hold/fade
       postSync = () => {
-        if (aborted || !ring?.active) return;
-        ring.setPosition(traj.originX, traj.originY);
+        if (aborted) return;
+        if (ring?.active) ring.setPosition(layout.ringX, layout.ringY).setRotation(layout.ringAngleRad);
+        if (palmGlow?.active) palmGlow.setPosition(layout.originX, layout.originY);
       };
       scene.events.on(Phaser.Scenes.Events.POST_UPDATE, postSync);
 
       holdTimer = scene.time.delayedCall(380, () => {
         if (aborted) return;
+        if (palmGlow?.active) scene.tweens.add({ targets: palmGlow, alpha: 0, scale: 0.12, duration: 150 });
         if (beamImg?.active) scene.tweens.add({ targets: beamImg, alpha: 0, duration: 150 });
         if (beamGfx?.active) scene.tweens.add({ targets: beamGfx, alpha: 0, duration: 150 });
         if (ring?.active) scene.tweens.add({ targets: ring, scale: 0.12, alpha: 0, duration: 160 });
-        scene.time.delayedCall(170, () => {
+        fadeTimer = scene.time.delayedCall(170, () => {
           if (aborted) return;
           cleanup();
           if (scene.scene.isActive() && !scene.isBattleOver) {

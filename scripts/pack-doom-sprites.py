@@ -221,6 +221,44 @@ def strip_soft_white_glow(im: Image.Image) -> Image.Image:
     return out
 
 
+def strip_baked_beam_jet(im: Image.Image) -> Image.Image:
+    """Remove only the baked horizontal beam jet extending past Doom's outstretched gloved palm
+    in cmb[9] (beam-2/3), keeping 100% of body/cape/boots/palm plus a tight palm-charge halo."""
+    out = im.convert("RGBA").copy()
+    w, h = out.size
+    px = out.load()
+    y_lo, y_hi = int(h * 0.15), int(h * 0.62)
+
+    hand_max_x = 0
+    for x in range(w):
+        for y in range(y_lo, y_hi):
+            r, g, b, a = px[x, y]
+            if a > 128 and r < 95 and g < 95 and b < 95:
+                if x > hand_max_x:
+                    hand_max_x = x
+
+    palm_ys = [
+        y
+        for x in range(max(0, hand_max_x - 10), min(w, hand_max_x + 1))
+        for y in range(y_lo, y_hi)
+        if px[x, y][3] > 128
+    ]
+    palm_cy = median(palm_ys) if palm_ys else (y_lo + y_hi) * 0.5
+
+    keep_x = hand_max_x + 4
+    halo_cx = hand_max_x + 2
+    for y in range(h):
+        for x in range(keep_x + 1, w):
+            if px[x, y][3] == 0:
+                continue
+            dx = (x - halo_cx) / 12.0
+            dy = (y - palm_cy) / 18.0
+            if dx * dx + dy * dy > 1.0:
+                px[x, y] = (0, 0, 0, 0)
+
+    return crop_tight(out)
+
+
 def segment_grid(rgba: Image.Image, cols: int, rows: int) -> list[Image.Image]:
     w, h = rgba.size
     alpha = rgba.getchannel("A")
@@ -286,10 +324,15 @@ def detect_socket(im: Image.Image) -> tuple[int, int]:
     w, h = im.size
     px = im.load()
     pts = []
-    for y in range(18, h - 10):
+    for y in range(64, min(h - 10, 97)):
         xs = [x for x in range(w) if px[x, y][3] > 0]
         if xs:
             pts.append((xs[-1], y))
+    if not pts:
+        for y in range(18, h - 10):
+            xs = [x for x in range(w) if px[x, y][3] > 0]
+            if xs:
+                pts.append((xs[-1], y))
     if not pts:
         return (126, 80)
     pts.sort(key=lambda p: p[0], reverse=True)
@@ -742,6 +785,10 @@ def main() -> None:
         god_cmb = load_cells(RAW / BODY_SHEETS["god_cmb"], 4, 3, keep_small_fx=True)
         god_aux = load_cells(RAW / BODY_SHEETS["god_aux"], 4, 3, keep_small_fx=False)
         tr_chg = load_cells(RAW / BODY_SHEETS["tr_chg"], 4, 2, keep_small_fx=True)
+
+        # Remove ONLY the baked-in horizontal beam jet past the outstretched palm in 50 KI cast (cmb[9])
+        base_cmb[9] = strip_baked_beam_jet(base_cmb[9])
+        god_cmb[9] = strip_baked_beam_jet(god_cmb[9])
 
         # Clean subtle JPEG pink bleed on God Emperor floating cast rings (cells 10 & 11)
         god_cmb[10] = shift_pink_rings_to_pale_gold(god_cmb[10])

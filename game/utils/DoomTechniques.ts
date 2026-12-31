@@ -5,6 +5,8 @@
  * Standalone module (opt-in only; zero side effects on existing fighters).
  */
 
+import { spriteAngleForDirection, sweptCircleHitsEnvelope } from "./AerialProjectile";
+
 export const DOOM_SHIELD_VFX = "doom-shield-vfx";
 export const DOOM_GOD_SHIELD_VFX = "doom-god-shield-vfx";
 export const DOOM_POWERS_VFX = "doom-powers-vfx";
@@ -233,3 +235,114 @@ export function resolveDoomPortalSteps(
     finished: true,
   };
 }
+
+export interface DoomBeamVisualLayout {
+  originX: number;
+  originY: number;
+  impactX: number;
+  impactY: number;
+  midX: number;
+  midY: number;
+  beamLen: number;
+  beamAngleRad: number;
+  ringX: number;
+  ringY: number;
+  ringDist: number;
+  ringAngleRad: number;
+}
+
+/**
+ * Derive palm glow, hollow runic ring, beam core, and impact point strictly from
+ * the single locked world-space ray `(originX, originY) -> (endX, endY)`.
+ * The ring always sits between the palm and destination, oriented perpendicular
+ * to the trajectory (`runicRing` is vertical at rotation 0, so matching
+ * `beamAngleRad` keeps its normal collinear with `(dx, dy)` in both directions).
+ */
+export function computeDoomBeamVisualLayout(
+  originX: number,
+  originY: number,
+  dx: number,
+  dy: number,
+  endX: number,
+  endY: number,
+  facing: 1 | -1,
+): DoomBeamVisualLayout {
+  const beamLen = Math.max(24, Math.hypot(endX - originX, endY - originY));
+  const beamAngleRad = spriteAngleForDirection(dx, dy, facing < 0);
+  const ringDist = Math.min(34, Math.max(14, beamLen * 0.24));
+  return {
+    originX,
+    originY,
+    impactX: endX,
+    impactY: endY,
+    midX: (originX + endX) * 0.5,
+    midY: (originY + endY) * 0.5,
+    beamLen,
+    beamAngleRad,
+    ringX: originX + dx * ringDist,
+    ringY: originY + dy * ringDist,
+    ringDist,
+    ringAngleRad: beamAngleRad,
+  };
+}
+
+export interface DoomBeamContact {
+  hit: boolean;
+  endX: number;
+  endY: number;
+  impactX: number;
+  impactY: number;
+  distance: number;
+}
+
+/**
+ * Resolve 50 KI beam contact using the exact swept radius (24) against the
+ * rival's real envelope while keeping the endpoint strictly along the locked ray.
+ * When hit, projects the contact point to the rival's body center along the ray
+ * (clamped between entry and max wall/ground distance) so the impact VFX lands on
+ * the opponent rather than floating short in empty air.
+ */
+export function resolveDoomBeamContact(
+  originX: number,
+  originY: number,
+  dx: number,
+  dy: number,
+  maxDistance: number,
+  targetEnv: DoomEnvelope | null,
+  options: {
+    radius?: number;
+    arenaMinX: number;
+    arenaMaxX: number;
+    groundY: number;
+  },
+): DoomBeamContact {
+  const radius = options.radius ?? 24;
+  const tWall =
+    dx > 1e-6
+      ? Math.max(0, (options.arenaMaxX - originX) / dx)
+      : dx < -1e-6
+        ? Math.max(0, (options.arenaMinX - originX) / dx)
+        : Infinity;
+  const tFloor =
+    dy > 1e-6 ? Math.max(0, (options.groundY - 6 - originY) / dy) : Infinity;
+  const tMax = Math.max(24, Math.min(maxDistance, tWall, tFloor));
+  const maxEndX = originX + dx * tMax;
+  const maxEndY = originY + dy * tMax;
+
+  if (targetEnv) {
+    const check = sweptCircleHitsEnvelope(originX, originY, maxEndX, maxEndY, radius, targetEnv);
+    if (check.hit) {
+      const enterDist = Math.hypot(check.impactX - originX, check.impactY - originY);
+      const tcx = (targetEnv.left + targetEnv.right) * 0.5;
+      const tcy = (targetEnv.top + targetEnv.bottom) * 0.5;
+      const projDist = (tcx - originX) * dx + (tcy - originY) * dy;
+      const contactDist = Math.max(24, Math.min(tMax, Math.max(enterDist, projDist)));
+      const endX = originX + dx * contactDist;
+      const endY = originY + dy * contactDist;
+      return { hit: true, endX, endY, impactX: endX, impactY: endY, distance: contactDist };
+    }
+  }
+
+  return { hit: false, endX: maxEndX, endY: maxEndY, impactX: maxEndX, impactY: maxEndY, distance: tMax };
+}
+
