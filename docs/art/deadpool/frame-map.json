@@ -1,0 +1,62 @@
+{
+  "fighterKey": "deadpool",
+  "version": "7.43-wip",
+  "status": "awaiting_art_generation",
+  "canvasWidth": 192,
+  "canvasHeight": 128,
+  "groundY": 126,
+  "centerX": 96,
+  "targetBodyHeight": 68,
+  "contactGaitFrames": 48,
+  "chromaKey": "#FF00FF",
+  "transformAvailable": false,
+  "rawSheets": [
+    {
+      "file": "deadpool_locomotion.png",
+      "grid": [4, 3],
+      "rows": [
+        "idle (4 frames: agile breathing stance, katanas holstered)",
+        "walk (4 frames: alternating planted gait cycle)",
+        "dash_start, dash_stride, jump_tuck, land_turn (4 frames)"
+      ],
+      "status": "pending",
+      "generatorError": "Encountered error in step execution: no image generated in response"
+    },
+    {
+      "file": "deadpool_combat.png",
+      "grid": [4, 3],
+      "rows": [
+        "atk1_draw_slash, atk2_cross_slash, atk3_twin_finisher (empty back scabbards)",
+        "ki_pistol_prep, ki_pistol_fire, ki_pistol_recoil, ki_pistol_air_diag",
+        "special_50ki_slash, special_50ki_shot, super_100ki_flurry_a, super_100ki_flurry_b"
+      ],
+      "status": "pending"
+    },
+    {
+      "file": "deadpool_aux.png",
+      "grid": [4, 3],
+      "rows": [
+        "guard, hitstun, knockdown, ko",
+        "charge_a, charge_b, turn_a, turn_b",
+        "jump_up, fall, land, air_ki_diag"
+      ],
+      "status": "pending"
+    },
+    {
+      "file": "deadpool_intro_victory_vfx.png",
+      "grid": [4, 3],
+      "rows": [
+        "intro_wave_a, intro_wave_b, intro_draw_a, intro_draw_b",
+        "victory_pose_a, victory_pose_b, comic_burst_a, comic_burst_b",
+        "vfx_pistol_bullet, vfx_muzzle_flash, vfx_katana_arc, vfx_spark_pop"
+      ],
+      "status": "pending"
+    }
+  ],
+  "sockets": {
+    "pistolMuzzle": "derived per-frame from extended hand tip during ki_pistol_fire / ki_pistol_air_diag",
+    "katanaHandL": "derived per-frame from left grip",
+    "katanaHandR": "derived per-frame from right grip",
+    "backScabbards": "holstered on idle/walk/dash/ki; visually empty while katanas are drawn"
+  }
+}
