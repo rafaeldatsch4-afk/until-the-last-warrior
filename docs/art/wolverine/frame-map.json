@@ -1,0 +1,23 @@
+{
+  "version": "7.43",
+  "fighter": "wolverine",
+  "targetBodyHeight": 62,
+  "vfxCells": {
+    "slashSingle": 0,
+    "slashCross": 1,
+    "sniktGlint": 2,
+    "berserkImpact": 3
+  },
+  "expectedRawSheets": {
+    "loc": "wolverine_locomotion.jpg",
+    "cmb": "wolverine_combat.jpg",
+    "aux": "wolverine_aux.jpg",
+    "ivf": "wolverine_intro_victory_vfx.jpg"
+  },
+  "pendingSheets": [
+    "wolverine_locomotion.jpg",
+    "wolverine_combat.jpg",
+    "wolverine_aux.jpg",
+    "wolverine_intro_victory_vfx.jpg"
+  ]
+}
