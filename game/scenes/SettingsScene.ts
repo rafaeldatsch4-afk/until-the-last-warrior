@@ -3,6 +3,8 @@ import { HUD_COLORS, HUD_KEYS, TOUCH_HUD_CHANGED, normalizeHudPoint, resolveTouc
 import type { TouchHudConfig } from "../utils/TouchHudLayout";
 import { buttonsOverlap, clampButton } from "../utils/MobileButtonInput";
 import { readAudioPreferences, audioOutput, settingsLayout, hudEditorLayout, pcControlsLayout } from "../utils/SettingsPreferences";
+import { ABOUT_YOUTUBE_HANDLE, ABOUT_YOUTUBE_URL, getAboutSections, getAboutVersionLabel } from "../utils/AboutContent";
+import { aboutModalLayout, clampAboutScroll, computeScrollbarThumb, isPointInViewport } from "../utils/AboutModalLayout";
 import { transitionTo } from "../utils/sceneTransition";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import Phaser from "phaser";
@@ -24,10 +26,12 @@ export default class SettingsScene extends Phaser.Scene {
   private closeSettingsOverlay?: () => void;
   private saveFeedback?: Phaser.GameObjects.Text;
   private returnScene: string = "MenuScene";
+  public aboutScrollState = { open: false, scrollY: 0, maxScroll: 0 };
   init(data: any) {
     this.returnScene = data?.fromScene ?? "MenuScene";
     this.closeSettingsOverlay = undefined;
     this.saveFeedback = undefined;
+    this.aboutScrollState = { open: false, scrollY: 0, maxScroll: 0 };
   }
 
   create() {
@@ -118,9 +122,17 @@ export default class SettingsScene extends Phaser.Scene {
       });
     });
 
-    // Keyboard ESC & Backspace shortcuts
-    this.input.keyboard?.on("keydown-ESC", exitSettings);
-    this.input.keyboard?.on("keydown-BACKSPACE", exitSettings);
+    // Keyboard ESC & Backspace shortcuts (ignore repeat so one hold closes only the active layer)
+    const onExitKey = (event?: KeyboardEvent) => {
+      if (event?.repeat) return;
+      exitSettings();
+    };
+    this.input.keyboard?.on("keydown-ESC", onExitKey);
+    this.input.keyboard?.on("keydown-BACKSPACE", onExitKey);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard?.off("keydown-ESC", onExitKey);
+      this.input.keyboard?.off("keydown-BACKSPACE", onExitKey);
+    });
 
     // Title
     const pageTitle = this.add
@@ -370,15 +382,16 @@ export default class SettingsScene extends Phaser.Scene {
       .on("pointerout", () => importBtn.setFillStyle(0xe67e22))
       .on("pointerdown", () => this.triggerImportSave());
 
-    // --- APP INSTALLATION ---
+    // --- APP INSTALLATION & ABOUT ---
+    const aboutY = dataY + 82;
     const hasInstall = !!(window as any).deferredPWAInstallPrompt;
     if (hasInstall) {
       const installBtn = this.add
-        .rectangle(480, dataY + 85, 250, 44, 0xf1c40f)
-        .setStrokeStyle(3, 0xffffff);
+        .rectangle(380, aboutY, 180, 38, 0xf1c40f)
+        .setStrokeStyle(2, 0xffffff);
       const installTxt = this.add
-        .text(480, dataY + 85, "INSTALAR JOGO", {
-          fontSize: "18px",
+        .text(380, aboutY, "INSTALAR JOGO", {
+          fontSize: "15px",
           color: "#000",
           fontStyle: "bold",
           fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
@@ -400,12 +413,35 @@ export default class SettingsScene extends Phaser.Scene {
           });
         });
     }
+
+    const aboutBtnX = hasInstall ? 580 : 480;
+    const aboutBtnW = hasInstall ? 180 : 240;
+    const aboutBtn = this.add
+      .rectangle(aboutBtnX, aboutY, aboutBtnW, 38, 0x1e293b)
+      .setName("settings-about")
+      .setStrokeStyle(2, 0xf59e0b);
+    this.add
+      .text(aboutBtnX, aboutY, "SOBRE O JOGO", {
+        fontSize: "15px",
+        color: "#ffd54a",
+        fontStyle: "bold",
+        fontFamily: "system-ui, -apple-system, 'Roboto', sans-serif",
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+
+    aboutBtn
+      .setInteractive({ useHandCursor: true })
+      .on("pointerover", () => aboutBtn.setFillStyle(0x334155))
+      .on("pointerout", () => aboutBtn.setFillStyle(0x1e293b))
+      .on("pointerdown", () => this.showAboutOverlay());
+
     const body = this.children.list.slice(bodyStart)
       .filter(o => o !== controlsBtn && o !== controlsTxt)
       .map(o => [o, (o as Phaser.GameObjects.Text).y] as const);
     const reflow = () => {
       const safe = ResponsiveUtils.getSafeBounds(this);
-      const fit = settingsLayout(safe, dataY + (hasInstall ? 85 : 36));
+      const fit = settingsLayout(safe, aboutY);
       backContainer.setPosition(Math.max(68, safe.left + 54), fit.header);
       pageTitle.y = fit.header;
       controlsBtn.setPosition(Math.min(850, safe.right - 90), fit.header);
@@ -738,6 +774,443 @@ export default class SettingsScene extends Phaser.Scene {
     ]);
     overlay.add([bg, panel]);
     this.scale.on(Phaser.Scale.Events.RESIZE, layout);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, close);
+    layout();
+  }
+
+  showAboutOverlay() {
+    this.closeSettingsOverlay?.();
+    const overlay = this.add.container(0, 0).setDepth(210).setName("about-overlay");
+
+    // Full-screen opaque blocker prevents accidental clicks and bleed-through from Pause/Battle.
+    const bg = this.add.rectangle(480, 270, 960, 540, 0x0b0f21, 1).setInteractive();
+
+    const panelBg = this.add.graphics();
+    const headerBg = this.add.rectangle(0, 0, 10, 10, 0x131a2e, 1).setOrigin(0, 0).setInteractive();
+    const headerLine = this.add.rectangle(0, 0, 10, 2, 0xf59e0b, 0.65).setOrigin(0, 0);
+    const footerBg = this.add.rectangle(0, 0, 10, 10, 0x131a2e, 1).setOrigin(0, 0).setInteractive();
+    const footerLine = this.add.rectangle(0, 0, 10, 1.5, 0x334155, 0.9).setOrigin(0, 0);
+
+    const fontFamily = "'Plus Jakarta Sans', system-ui, -apple-system, 'Roboto', sans-serif";
+    const versionLabel = getAboutVersionLabel();
+
+    const title = this.add
+      .text(0, 0, "SOBRE O JOGO", {
+        fontSize: "22px",
+        fontStyle: "bold",
+        color: "#ffd54a",
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(0, 0.5);
+
+    const versionBadge = this.add
+      .text(0, 0, versionLabel, {
+        fontSize: "12px",
+        fontStyle: "bold",
+        color: "#cbd5e1",
+        backgroundColor: "#1e293b",
+        padding: { left: 8, right: 8, top: 3, bottom: 3 },
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(0, 0.5);
+
+    const closeXBg = this.add
+      .rectangle(0, 0, 34, 34, 0x1e293b, 0.95)
+      .setStrokeStyle(1.5, 0x64748b);
+    const closeXTxt = this.add
+      .text(0, 0, "✕", {
+        fontSize: "16px",
+        fontStyle: "bold",
+        color: "#f8fafc",
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+    const closeXHit = this.add
+      .zone(0, 0, 44, 44)
+      .setName("about-close-x")
+      .setInteractive({ useHandCursor: true });
+
+    const backBtn = this.add
+      .rectangle(0, 0, 160, 38, 0xe74c3c)
+      .setStrokeStyle(2, 0xffffff);
+    const backTxt = this.add
+      .text(0, 0, "VOLTAR", {
+        fontSize: "15px",
+        fontStyle: "bold",
+        color: "#ffffff",
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+    const backHit = this.add
+      .zone(0, 0, 172, 44)
+      .setName("about-close")
+      .setInteractive({ useHandCursor: true });
+
+    const scrollHint = this.add
+      .text(0, 0, "Role ↓", {
+        fontSize: "11px",
+        fontStyle: "bold",
+        color: "#fcd34d",
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(1, 0.5);
+
+    const scrollbarTrack = this.add
+      .rectangle(0, 0, 6, 100, 0x0f172a, 0.9)
+      .setOrigin(0.5, 0);
+    const scrollbarThumb = this.add
+      .rectangle(0, 0, 6, 40, 0xf59e0b, 0.85)
+      .setOrigin(0.5, 0);
+
+    const scrollZone = this.add
+      .zone(0, 0, 100, 100)
+      .setOrigin(0, 0)
+      .setName("about-scroll-zone")
+      .setInteractive();
+
+    // Masked scrollable content container
+    const contentContainer = this.add.container(0, 0);
+    const maskGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    const contentMask = maskGraphics.createGeometryMask();
+    contentContainer.setMask(contentMask);
+
+    const sections = getAboutSections();
+    const blockItems: Array<{
+      kind: "heading" | "paragraph" | "spacer" | "link";
+      obj?: Phaser.GameObjects.Text;
+      extraBg?: Phaser.GameObjects.Rectangle;
+      height?: number;
+    }> = [];
+
+    sections.forEach((section, idx) => {
+      if (idx > 0) {
+        blockItems.push({ kind: "spacer", height: 14 });
+      }
+      const heading = this.add
+        .text(0, 0, section.heading, {
+          fontSize: "14px",
+          fontStyle: "bold",
+          color: section.headingColor,
+          fontFamily,
+          resolution: 2,
+        })
+        .setOrigin(0, 0);
+      contentContainer.add(heading);
+      blockItems.push({ kind: "heading", obj: heading });
+
+      section.paragraphs.forEach((para) => {
+        const txt = this.add
+          .text(0, 0, para, {
+            fontSize: "13px",
+            color: "#e2e8f0",
+            lineSpacing: 5,
+            fontFamily,
+            resolution: 2,
+            wordWrap: { width: 580, useAdvancedWrap: true },
+          })
+          .setOrigin(0, 0);
+        contentContainer.add(txt);
+        blockItems.push({ kind: "paragraph", obj: txt });
+      });
+    });
+
+    blockItems.push({ kind: "spacer", height: 12 });
+    const linkBg = this.add
+      .rectangle(0, 0, 260, 40, 0x7f1d1d, 0.95)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1.5, 0xf87171);
+    const linkTxt = this.add
+      .text(0, 0, `YOUTUBE: ${ABOUT_YOUTUBE_HANDLE} ↗`, {
+        fontSize: "13px",
+        fontStyle: "bold",
+        color: "#fee2e2",
+        fontFamily,
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+    linkBg.setName("about-youtube-link").setInteractive({ useHandCursor: true });
+    contentContainer.add([linkBg, linkTxt]);
+    blockItems.push({ kind: "link", obj: linkTxt, extraBg: linkBg });
+
+    overlay.add([
+      bg,
+      panelBg,
+      scrollZone,
+      contentContainer,
+      scrollbarTrack,
+      scrollbarThumb,
+      headerBg,
+      headerLine,
+      title,
+      versionBadge,
+      closeXBg,
+      closeXTxt,
+      closeXHit,
+      footerBg,
+      footerLine,
+      scrollHint,
+      backBtn,
+      backTxt,
+      backHit,
+    ]);
+
+    const syncRectHitArea = (
+      obj: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Zone,
+      w: number,
+      h: number,
+    ) => {
+      obj.setSize(w, h);
+      if (obj.input?.hitArea instanceof Phaser.Geom.Rectangle) {
+        obj.input.hitArea.setTo(0, 0, w, h);
+      }
+    };
+
+    let metrics = aboutModalLayout(ResponsiveUtils.getSafeBounds(this));
+    let scrollY = 0;
+    let contentHeight = 0;
+    let maxScroll = 0;
+    let dragPointerId: number | null = null;
+    let dragStartY = 0;
+    let dragStartScrollY = 0;
+    let dragMovedPx = 0;
+    let linkPressStart: { x: number; y: number; scrollY: number } | null = null;
+    let closed = false;
+
+    const syncScrollVisuals = () => {
+      scrollY = clampAboutScroll(scrollY, contentHeight, metrics.viewportHeight);
+      contentContainer.setPosition(metrics.contentX, metrics.viewportTop - scrollY);
+      const thumb = computeScrollbarThumb(
+        scrollY,
+        contentHeight,
+        metrics.viewportHeight,
+        metrics.scrollbarTrackTop,
+        metrics.scrollbarTrackHeight,
+      );
+      scrollbarTrack.setVisible(thumb.visible);
+      scrollbarThumb.setVisible(thumb.visible);
+      if (thumb.visible) {
+        scrollbarThumb.setPosition(metrics.scrollbarX, thumb.y).setSize(6, thumb.height);
+      }
+      scrollHint.setVisible(maxScroll > 4 && scrollY < maxScroll - 4);
+      this.aboutScrollState = { open: !closed, scrollY, maxScroll };
+    };
+
+    const layout = () => {
+      metrics = aboutModalLayout(ResponsiveUtils.getSafeBounds(this));
+
+      panelBg.clear();
+      panelBg.fillStyle(0x131a2e, 1);
+      panelBg.fillRoundedRect(metrics.panelLeft, metrics.panelTop, metrics.panelW, metrics.panelH, 12);
+      panelBg.lineStyle(3, 0xffd54a, 0.95);
+      panelBg.strokeRoundedRect(metrics.panelLeft, metrics.panelTop, metrics.panelW, metrics.panelH, 12);
+
+      headerBg.setPosition(metrics.panelLeft + 3, metrics.panelTop + 3);
+      syncRectHitArea(headerBg, metrics.panelW - 6, metrics.headerH - 2);
+      headerLine
+        .setPosition(metrics.panelLeft + 16, metrics.panelTop + metrics.headerH)
+        .setSize(metrics.panelW - 32, 2);
+
+      title.setPosition(metrics.panelLeft + 24, metrics.headerCenterY);
+      versionBadge.setPosition(title.x + title.width + 12, metrics.headerCenterY);
+
+      closeXBg.setPosition(metrics.closeX, metrics.closeY);
+      closeXTxt.setPosition(metrics.closeX, metrics.closeY);
+      closeXHit.setPosition(metrics.closeX, metrics.closeY);
+      syncRectHitArea(closeXHit, metrics.closeTouchSize, metrics.closeTouchSize);
+
+      footerBg.setPosition(metrics.panelLeft + 3, metrics.panelTop + metrics.panelH - metrics.footerH);
+      syncRectHitArea(footerBg, metrics.panelW - 6, metrics.footerH - 3);
+      footerLine
+        .setPosition(metrics.panelLeft + 16, metrics.panelTop + metrics.panelH - metrics.footerH)
+        .setSize(metrics.panelW - 32, 1.5);
+
+      backBtn
+        .setPosition(metrics.cx, metrics.footerCenterY)
+        .setSize(metrics.backBtnW, metrics.backBtnH);
+      backTxt.setPosition(metrics.cx, metrics.footerCenterY);
+      backHit.setPosition(metrics.cx, metrics.footerCenterY);
+      syncRectHitArea(backHit, metrics.backBtnTouchW, metrics.backBtnTouchH);
+
+      scrollHint.setPosition(metrics.panelLeft + metrics.panelW - 22, metrics.footerCenterY);
+
+      scrollZone.setPosition(metrics.viewportLeft, metrics.viewportTop);
+      syncRectHitArea(scrollZone, metrics.viewportWidth, metrics.viewportHeight);
+
+      scrollbarTrack
+        .setPosition(metrics.scrollbarX, metrics.scrollbarTrackTop)
+        .setSize(6, metrics.scrollbarTrackHeight);
+
+      // Update world-space clipping mask matching the exact scrollable viewport.
+      maskGraphics.clear();
+      maskGraphics.fillStyle(0xffffff, 1);
+      maskGraphics.fillRect(
+        metrics.viewportLeft - 2,
+        metrics.viewportTop + 2,
+        metrics.viewportWidth + 4,
+        metrics.viewportHeight - 4,
+      );
+
+      // Reflow wrapped text blocks cleanly.
+      let cursorY = 8;
+      const wrapWidth = Math.max(200, metrics.contentWidth);
+      for (const item of blockItems) {
+        if (item.kind === "spacer") {
+          cursorY += item.height ?? 10;
+        } else if (item.kind === "heading" && item.obj) {
+          item.obj.setPosition(0, cursorY);
+          cursorY += item.obj.height + 6;
+        } else if (item.kind === "paragraph" && item.obj) {
+          item.obj.setWordWrapWidth(wrapWidth, true);
+          item.obj.setPosition(0, cursorY);
+          cursorY += item.obj.height + 8;
+        } else if (item.kind === "link" && item.obj && item.extraBg) {
+          const btnW = Math.min(280, wrapWidth);
+          const btnH = 40;
+          item.extraBg.setPosition(0, cursorY);
+          syncRectHitArea(item.extraBg, btnW, btnH);
+          item.obj.setPosition(btnW / 2, cursorY + btnH / 2);
+          cursorY += btnH + 14;
+        }
+      }
+      contentHeight = cursorY;
+      maxScroll = Math.max(0, contentHeight - metrics.viewportHeight);
+      syncScrollVisuals();
+    };
+
+    const viewportRect = () => ({
+      left: metrics.viewportLeft,
+      right: metrics.viewportRight,
+      top: metrics.viewportTop,
+      bottom: metrics.viewportBottom,
+    });
+
+    const onWheel = (
+      _pointer: Phaser.Input.Pointer,
+      _gameObjects: Phaser.GameObjects.GameObject[],
+      _dx: number,
+      dy: number,
+    ) => {
+      if (closed || maxScroll <= 0) return;
+      scrollY += dy * 0.6;
+      syncScrollVisuals();
+    };
+
+    const startDrag = (pointer: Phaser.Input.Pointer) => {
+      if (closed || !isPointInViewport(pointer.x, pointer.y, viewportRect())) return;
+      dragPointerId = pointer.id;
+      dragStartY = pointer.y;
+      dragStartScrollY = scrollY;
+      dragMovedPx = 0;
+    };
+
+    const onPointerMove = (pointer: Phaser.Input.Pointer) => {
+      if (closed || dragPointerId !== pointer.id || !pointer.isDown) return;
+      const dy = dragStartY - pointer.y;
+      dragMovedPx = Math.max(dragMovedPx, Math.abs(dy));
+      if (maxScroll > 0) {
+        scrollY = dragStartScrollY + dy;
+        syncScrollVisuals();
+      }
+    };
+
+    const onPointerUp = (pointer: Phaser.Input.Pointer) => {
+      if (dragPointerId === pointer.id) {
+        dragPointerId = null;
+      }
+    };
+
+    const onKeyScroll = (event: KeyboardEvent) => {
+      if (closed || maxScroll <= 0) return;
+      const step = 48;
+      const page = Math.max(96, metrics.viewportHeight - 28);
+      if (event.key === "ArrowDown") {
+        scrollY += step;
+        syncScrollVisuals();
+      } else if (event.key === "ArrowUp") {
+        scrollY -= step;
+        syncScrollVisuals();
+      } else if (event.key === "PageDown") {
+        scrollY += page;
+        syncScrollVisuals();
+      } else if (event.key === "PageUp") {
+        scrollY -= page;
+        syncScrollVisuals();
+      } else if (event.key === "Home") {
+        scrollY = 0;
+        syncScrollVisuals();
+      } else if (event.key === "End") {
+        scrollY = maxScroll;
+        syncScrollVisuals();
+      }
+    };
+
+    scrollZone.on("pointerdown", startDrag);
+    linkBg
+      .on("pointerover", () => {
+        if (isPointInViewport(this.input.activePointer.x, this.input.activePointer.y, viewportRect())) {
+          linkBg.setFillStyle(0x991b1b, 1);
+        }
+      })
+      .on("pointerout", () => {
+        linkBg.setFillStyle(0x7f1d1d, 0.95);
+        linkPressStart = null;
+      })
+      .on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+        if (!isPointInViewport(pointer.x, pointer.y, viewportRect())) return;
+        linkPressStart = { x: pointer.x, y: pointer.y, scrollY };
+        startDrag(pointer);
+      })
+      .on("pointerup", (pointer: Phaser.Input.Pointer) => {
+        const start = linkPressStart;
+        linkPressStart = null;
+        if (!start) return;
+        if (!isPointInViewport(pointer.x, pointer.y, viewportRect())) return;
+        const moved = Math.hypot(pointer.x - start.x, pointer.y - start.y);
+        const scrolled = Math.abs(scrollY - start.scrollY);
+        if (moved < 8 && scrolled < 8 && dragMovedPx < 8) {
+          window.open(ABOUT_YOUTUBE_URL, "_blank", "noopener,noreferrer");
+        }
+      });
+
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      this.aboutScrollState = { open: false, scrollY: 0, maxScroll: 0 };
+      this.closeSettingsOverlay = undefined;
+      this.scale.off(Phaser.Scale.Events.RESIZE, layout);
+      this.input.off("wheel", onWheel);
+      this.input.off("pointermove", onPointerMove);
+      this.input.off("pointerup", onPointerUp);
+      this.input.off("pointerupoutside", onPointerUp);
+      this.input.keyboard?.off("keydown", onKeyScroll);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, close);
+      contentContainer.clearMask(true);
+      if (maskGraphics.active) maskGraphics.destroy();
+      if (overlay.active) overlay.destroy();
+    };
+
+    closeXHit
+      .on("pointerover", () => closeXBg.setFillStyle(0xd93829, 0.95))
+      .on("pointerout", () => closeXBg.setFillStyle(0x1e293b, 0.95))
+      .on("pointerdown", close);
+
+    backHit
+      .on("pointerover", () => backBtn.setFillStyle(0xc0392b))
+      .on("pointerout", () => backBtn.setFillStyle(0xe74c3c))
+      .on("pointerdown", close);
+
+    this.closeSettingsOverlay = close;
+    this.scale.on(Phaser.Scale.Events.RESIZE, layout);
+    this.input.on("wheel", onWheel);
+    this.input.on("pointermove", onPointerMove);
+    this.input.on("pointerup", onPointerUp);
+    this.input.on("pointerupoutside", onPointerUp);
+    this.input.keyboard?.on("keydown", onKeyScroll);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, close);
     layout();
   }
