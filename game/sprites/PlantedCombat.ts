@@ -43,6 +43,7 @@ const profiles: Record<string, Profile> = {
   tanjiro:    fighter(["punch","power","kick"], [12,12,22], [38,42,54], 29,39,32,[51,53,56],[5,5,6]),
   kashimo:    fighter(["punch","kick","power"], [12,13,22], [32,36,48], 25,35,31,[52,54,57],[5,5,6]),
   ghostrider: fighter(["punch","punch","kick"], [13,14,24], [32,35,50], 26,36,33,[50,52,58],[5,5,6]),
+  doom:       fighter(["punch","punch","power"], [14,16,22], [32,34,48], 26,36,34,[52,54,58],[5,5,6]),
   custom_999: fighter(["punch","kick","power"], [10,10,20], [30,37,46], 27,34,34,[35,39,37]),
 };
 
@@ -111,6 +112,7 @@ const authoredReach: Record<string, Trio<number>> = {
   tanjiro: [50,52,54], tanjiro_ssj: [53,55,58],
   kashimo: [52,54,57], kashimo_ssj: [48,51,56],
   ghostrider: [44,46,52], ghostrider_ssj: [46,48,54],
+  doom: [46,48,54], doom_ssj: [46,48,54],
   spiderman: [44,46,50], spiderman_ssj: [48,50,56],
   batman: [46,48,52], batman_ssj: [48,50,56],
 };

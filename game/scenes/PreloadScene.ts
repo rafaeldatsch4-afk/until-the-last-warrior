@@ -47,6 +47,16 @@ import {
   GHOSTRIDER_CINEMATIC_VFX,
   GHOSTRIDER_CINEMATIC_BLUE_VFX,
 } from "../utils/GhostRiderTechniques";
+import doomShieldVfxUrl from "../assets/powers/doom-shield-vfx.png?url";
+import doomGodShieldVfxUrl from "../assets/powers/doom-god-shield-vfx.png?url";
+import doomPowersVfxUrl from "../assets/powers/doom-powers-vfx.png?url";
+import doomGodPowersVfxUrl from "../assets/powers/doom-god-powers-vfx.png?url";
+import {
+  DOOM_SHIELD_VFX,
+  DOOM_GOD_SHIELD_VFX,
+  DOOM_POWERS_VFX,
+  DOOM_GOD_POWERS_VFX,
+} from "../utils/DoomTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -143,6 +153,10 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet(GHOSTRIDER_BLUEFIRE_VFX, ghostriderBluefireVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GHOSTRIDER_CINEMATIC_VFX, ghostriderCinematicVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GHOSTRIDER_CINEMATIC_BLUE_VFX, ghostriderCinematicBlueVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(DOOM_SHIELD_VFX, doomShieldVfxUrl, { frameWidth: 192, frameHeight: 192 });
+    this.load.spritesheet(DOOM_GOD_SHIELD_VFX, doomGodShieldVfxUrl, { frameWidth: 192, frameHeight: 192 });
+    this.load.spritesheet(DOOM_POWERS_VFX, doomPowersVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(DOOM_GOD_POWERS_VFX, doomGodPowersVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku, gokuAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ssj, gokuSsjAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ui, gokuUiAerialUrl, { frameWidth: 192, frameHeight: 128 });

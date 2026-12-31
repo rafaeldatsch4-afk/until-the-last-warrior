@@ -15,6 +15,8 @@ import { isLocalUltraInstinctGuard, ultraInstinctGuardDamage, ultraInstinctParry
 import type { UltraInstinctContact } from "../battle/vfx/UltraInstinctDodgeFrames";
 import { playUltraInstinctDodge } from "../battle/vfx/UltraInstinctDodge";
 import { CLOSE_GUARD_RANGE, guardReaction, guardStyle, splitAbsorption, type GuardReaction } from "../battle/SignatureGuard";
+import { DoomShieldController } from "../battle/DoomShieldController";
+import { DOOM_POWER_FRAMES, DOOM_POWERS_VFX, DOOM_GOD_POWERS_VFX } from "../utils/DoomTechniques";
 import { comboContactIndex, comboSlot, guardReleaseFrame, inPlantedReach, strikeProperties, usesPlantedCombat } from "../sprites/PlantedCombat";
 import { maxTransformLevel, specialKiCost } from "../utils/FighterRules";
 import { luffyWalkMultiplier } from "../utils/LuffyElastic";
@@ -285,6 +287,8 @@ export default class BattleScene extends Phaser.Scene {
   private gokuGuardImpactUntil = [0, 0];
   public p1Shield!: Phaser.GameObjects.Arc;
   public p2Shield!: Phaser.GameObjects.Arc;
+  public doomShield?: DoomShieldController;
+  private doomShieldPostUpdate?: (_time: number, delta: number) => void;
 
   public p1SpecialHoldTime: number = 0;
   public p2SpecialHoldTime: number = 0;
@@ -499,6 +503,24 @@ export default class BattleScene extends Phaser.Scene {
     this.p2DefendStartTime = 0;
     this.p1WasDefending = false;
     this.p2WasDefending = false;
+    if (this.doomShieldPostUpdate) {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.doomShieldPostUpdate);
+      this.doomShieldPostUpdate = undefined;
+    }
+    this.doomShield?.destroy();
+    this.doomShield = new DoomShieldController(this);
+    this.doomShieldPostUpdate = (_time: number, delta: number) => {
+      if (!this.doomShield || !this.scene.isActive()) return;
+      if (this.playerData?.key === "doom") {
+        const allow = !this.isIntroActive && !this.isBattleOver && this.playerDefending && this.time.now >= this.p1StunnedUntil;
+        this.doomShield.sync(true, this.player, allow, this.playerTransformLevel, delta);
+      }
+      if (this.enemyData?.key === "doom") {
+        const allow = !this.isIntroActive && !this.isBattleOver && this.enemyDefending && this.time.now >= this.p2StunnedUntil;
+        this.doomShield.sync(false, this.enemy, allow, this.enemyTransformLevel, delta);
+      }
+    };
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.doomShieldPostUpdate);
 
     enforceAvailableModes(this.gameState);
     const chars = this.gameState.characters;
@@ -1520,7 +1542,7 @@ export default class BattleScene extends Phaser.Scene {
         const offsetY = this.player.displayHeight * 0.2;
         this.p1Shield.setX(this.player.x);
         this.p1Shield.setY(this.player.y + offsetY);
-        if (this.playerDefending) {
+        if (this.playerDefending && this.playerData?.key !== "doom") {
           this.p1Shield.setVisible(true);
           const colors = this.getCharacterAuraColor(true);
           (this.p1Shield as Phaser.GameObjects.Arc).setStrokeStyle(4, colors.ringColor, 0.8);
@@ -1571,7 +1593,7 @@ export default class BattleScene extends Phaser.Scene {
         const offsetY = this.enemy.displayHeight * 0.2;
         this.p2Shield.setX(this.enemy.x);
         this.p2Shield.setY(this.enemy.y + offsetY);
-        if (this.enemyDefending) {
+        if (this.enemyDefending && this.enemyData?.key !== "doom") {
           this.p2Shield.setVisible(true);
           const colors = this.getCharacterAuraColor(false);
           (this.p2Shield as Phaser.GameObjects.Arc).setStrokeStyle(4, colors.ringColor, 0.8);
@@ -3187,7 +3209,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "chapolim" && attackerBaseKey !== "ghostrider" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "chapolim" && attackerBaseKey !== "ghostrider" && attackerBaseKey !== "doom" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -3581,6 +3603,22 @@ export default class BattleScene extends Phaser.Scene {
       }
       case "ghostrider": {
         const fighter = getFighter("ghostrider");
+        fighter.performAttack({
+          scene: this,
+          attacker: isPlayer ? this.player : this.enemy,
+          defender: isPlayer ? this.enemy : this.player,
+          isPlayer,
+          attackType,
+          comboCount,
+          isComboFinisher,
+          transformLevel: isPlayer
+            ? this.playerTransformLevel
+            : this.enemyTransformLevel,
+        });
+        return true;
+      }
+      case "doom": {
+        const fighter = getFighter("doom");
         fighter.performAttack({
           scene: this,
           attacker: isPlayer ? this.player : this.enemy,
@@ -4019,6 +4057,10 @@ export default class BattleScene extends Phaser.Scene {
       this.playGroundedGhostRiderTransform(sprite, isPlayer);
       return;
     }
+    if (data.key === "doom" && currentLevel === 0 && this.anims.exists("doom_transform_full")) {
+      this.playGroundedDoomTransform(sprite, isPlayer);
+      return;
+    }
 
     const animKeyTransform = this.getAnimKey(
       data.key,
@@ -4346,6 +4388,103 @@ export default class BattleScene extends Phaser.Scene {
     sprite.on(events.ANIMATION_STOP, onStop);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
     sprite.play("ghostrider_transform_full");
+  }
+
+  private playGroundedDoomTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let greenRing: Phaser.GameObjects.Image | undefined;
+    let godBurst: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (greenRing?.active) greenRing.destroy();
+      if (godBurst?.active) godBurst.destroy();
+    };
+
+    const spawnGreenRing = () => {
+      if (!this.textures.exists(DOOM_POWERS_VFX) || greenRing) return;
+      const groundY = this.arenaGroundY();
+      greenRing = this.add
+        .image(sprite.x, groundY + 4, DOOM_POWERS_VFX, DOOM_POWER_FRAMES.groundSeal)
+        .setName("doom-transform-green")
+        .setOrigin(0.5, 0.72)
+        .setDepth(sprite.depth + 2)
+        .setDisplaySize(190, 56)
+        .setAlpha(0.92);
+      this.tweens.add({
+        targets: greenRing,
+        scaleX: 1.25,
+        alpha: 0.25,
+        duration: 520,
+        ease: "Sine.easeIn",
+        onComplete: () => greenRing?.destroy(),
+      });
+    };
+
+    const spawnGodBurst = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      if (!this.textures.exists(DOOM_GOD_POWERS_VFX)) return;
+      const torso = getAttackSocket(sprite, [96, 86]);
+      godBurst = this.add
+        .image(torso.x, torso.y, DOOM_GOD_POWERS_VFX, DOOM_POWER_FRAMES.arcaneImpact)
+        .setName("doom-transform-god")
+        .setDepth(sprite.depth + 3)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.75)
+        .setAlpha(0.96);
+      this.tweens.add({
+        targets: godBurst,
+        scale: 1.75,
+        alpha: 0,
+        duration: 580,
+        ease: "Cubic.Out",
+        onComplete: () => godBurst?.destroy(),
+      });
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "doom_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnGreenRing();
+      if (name === "transform-3") spawnGodBurst();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "doom_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const godIdle = this.getAnimKey("doom", 1, "idle");
+      if (this.anims.exists(godIdle)) sprite.play(godIdle);
+      this.time.delayedCall(180, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "doom_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("doom_transform_full");
   }
 
   private playGroundedSpidermanTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
@@ -4706,7 +4845,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     // These authored weapon moves own their windup and their hand/blade contact.
-    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman" || fighter === "batman" || fighter === "ghostrider") {
+    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman" || fighter === "batman" || fighter === "ghostrider" || fighter === "doom") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -5393,7 +5532,8 @@ export default class BattleScene extends Phaser.Scene {
           case "jotaro":
           case "tanjiro":
           case "kashimo":
-          case "ghostrider": {
+          case "ghostrider":
+          case "doom": {
             const fighter = getFighter(specialBaseKey);
             if (isSuper)
               fighter.performSuper({
@@ -6371,6 +6511,9 @@ export default class BattleScene extends Phaser.Scene {
         if (!senseGuard) this.createImpactEffect(target.x, target.y + 40, 0xffd700, "super");
 
         if (this.soundManager) this.soundManager.playParry();
+        if ((isP ? this.playerData : this.enemyData)?.key === "doom") {
+          this.doomShield?.onBlockImpact(isP, true, target);
+        }
         triggerVibration("heavy");
 
         // Quick color flash on the parrying character's sprite (skip for Spider-Sense so the dodge cel & tingle stay readable)
@@ -6559,8 +6702,12 @@ export default class BattleScene extends Phaser.Scene {
       }
       
       // Shield Hit Flash
+      const isDoomDefender = (isP ? this.playerData : this.enemyData)?.key === "doom";
+      if (isDoomDefender) {
+        this.doomShield?.onBlockImpact(isP, false, target);
+      }
       const shield = isP ? this.p1Shield : this.p2Shield;
-      if (shield && !senseGuard) {
+      if (shield && !senseGuard && !isDoomDefender) {
         if (isGuardStrained) {
           (shield as Phaser.GameObjects.Arc).setStrokeStyle(5, 0xff3300, 1);
         }
@@ -6708,7 +6855,7 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (!wasAirborneHit && isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim" || victimKey === "ghostrider") && victimHp > 0) {
+          if (!wasAirborneHit && isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim" || victimKey === "ghostrider" || victimKey === "doom") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
@@ -6824,6 +6971,9 @@ export default class BattleScene extends Phaser.Scene {
 
     // 1. Reset guard, shields and posture values
     this.cancelActiveSpecial(isP);
+    if (targetData?.key === "doom") {
+      this.doomShield?.onGuardBreak(isP, target);
+    }
     const guardAerial = isP ? this.p1Aerial : this.p2Aerial;
     if (isP) {
       this.playerDefending = false;
@@ -6876,6 +7026,7 @@ export default class BattleScene extends Phaser.Scene {
 
     if (this.p1Shield) this.p1Shield.setVisible(false);
     if (this.p2Shield) this.p2Shield.setVisible(false);
+    this.doomShield?.clear();
     this.signatureInk.forEach(ink => ink?.clear());
     this.aerialHoverInk.forEach(ink => ink?.clear());
     this.kiChargeEffects?.clear();
@@ -7075,6 +7226,12 @@ export default class BattleScene extends Phaser.Scene {
     this.p2Aura = null!;
     this.p1Shield = null!;
     this.p2Shield = null!;
+    if (this.doomShieldPostUpdate) {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.doomShieldPostUpdate);
+      this.doomShieldPostUpdate = undefined;
+    }
+    this.doomShield?.destroy();
+    this.doomShield = undefined;
     this.shockGauntletInk[0]?.destroy();
     this.shockGauntletInk[1]?.destroy();
     this.shockGauntletInk = [undefined, undefined];

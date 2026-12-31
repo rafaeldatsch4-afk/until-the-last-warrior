@@ -1,5 +1,5 @@
 {
-  "version": "7.42-wip",
+  "version": "7.42",
   "vfx": {
     "doom-shield-vfx": "game/assets/powers/doom-shield-vfx.png",
     "doom-god-shield-vfx": "game/assets/powers/doom-god-shield-vfx.png",
@@ -26,13 +26,55 @@
     "portalFull": 6,
     "cosmicColumn": 7
   },
-  "pendingBodySheets": [
-    "doom_base_locomotion.jpg",
-    "doom_base_combat.jpg",
-    "doom_base_aux.jpg",
-    "doom_god_locomotion.jpg",
-    "doom_god_combat.jpg",
-    "doom_god_aux.jpg",
-    "doom_transform_charge.jpg"
-  ]
+  "pendingBodySheets": [],
+  "forms": {
+    "doom": {
+      "atlas": "game/assets/fighter-motion/doom.png",
+      "size": [
+        1280,
+        636
+      ],
+      "frameCount": 182,
+      "punchSocket": [
+        144,
+        78
+      ],
+      "kiSocket": [
+        161,
+        76
+      ],
+      "beamSocket": [
+        136,
+        74
+      ],
+      "defendSocket": [
+        138,
+        74
+      ]
+    },
+    "doom_ssj": {
+      "atlas": "game/assets/fighter-motion/doom_ssj.png",
+      "size": [
+        1280,
+        632
+      ],
+      "frameCount": 176,
+      "punchSocket": [
+        144,
+        76
+      ],
+      "kiSocket": [
+        162,
+        76
+      ],
+      "beamSocket": [
+        136,
+        74
+      ],
+      "defendSocket": [
+        138,
+        74
+      ]
+    }
+  }
 }

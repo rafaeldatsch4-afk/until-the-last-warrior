@@ -145,8 +145,8 @@ export function computeDoomAreaStrikeBox(
   defenderX: number,
   facing: 1 | -1,
   groundY: number,
-  maxRange = DOOM_LIMITS.superMaxRange,
-  radius = DOOM_LIMITS.baseSealRadius,
+  maxRange: number = DOOM_LIMITS.superMaxRange,
+  radius: number = DOOM_LIMITS.baseSealRadius,
   arenaMinX = 70,
   arenaMaxX = 890,
 ): DoomAreaStrikeBox {

@@ -36,6 +36,7 @@ export const POWER_LAUNCH_PROFILES = {
   tanjiro: {gesture:"plant both feet, draw the black katana back, and sweep through the breathing arc",spacing:[22,36,64,38,28]},
   kashimo: {gesture:"coil negative electric charge around the Nyoi staff and snap a crackling bolt straight ahead",spacing:[20,32,62,38,26]},
   ghostrider: {gesture:"whip the burning hellfire chain straight from the leather glove toward the target",spacing:[20,32,64,38,26]},
+  doom: {gesture:"extend the armored gauntlet palm forward and release an emerald arcane orb through a runic sigil",spacing:[20,32,66,38,26]},
   custom_999: {gesture:"brace the chosen body, extend the hand or fitted weapon",spacing:[22,35,65,38,31]},
   custom_preview: {gesture:"brace the chosen body, extend the hand or fitted weapon",spacing:[22,35,65,38,31]},
 } as const satisfies Record<string,CastProfile>;
@@ -95,6 +96,8 @@ export const POWER_HAND_TRACKS: Readonly<Record<string, PairTrack>> = {
   kashimo_ssj: [[108,86],[122,86],[130,86]],
   ghostrider: [[108,82],[122,78],[134,78]],
   ghostrider_ssj: [[108,82],[122,78],[134,78]],
+  doom: [[114,76],[126,76],[138,76]],
+  doom_ssj: [[114,76],[126,76],[138,76]],
   spiderman: [[124,86],[135,76],[137,74]],
   spiderman_ssj: [[121,78],[137,72],[139,72]],
   batman: [[124,98],[130,82],[142,74]],

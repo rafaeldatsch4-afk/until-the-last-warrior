@@ -295,6 +295,9 @@ export class AuraManager {
       } else if (characterKey === "ghostrider") {
         auraColor = 0x38bdf8;
         ringColor = 0x7dd3fc;
+      } else if (characterKey === "doom") {
+        auraColor = 0xfef3c7;
+        ringColor = 0x34d399;
       }
     }
 

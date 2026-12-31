@@ -154,8 +154,8 @@ export class DoomShieldController {
     }
     slot.transformLevel = transformLevel;
 
-    // Transitions driven purely by authoritative `defending` flag
-    if (defending && (slot.phase === "hidden" || slot.phase === "releasing" || slot.phase === "shattering")) {
+    // Transitions driven purely by authoritative `defending` flag (never cancel shatter early!)
+    if (defending && (slot.phase === "hidden" || slot.phase === "releasing")) {
       slot.phase = "opening";
       slot.elapsedMs = 0;
       slot.flashMs = 0;
@@ -254,6 +254,7 @@ export class DoomShieldController {
   public onBlockImpact(isPlayer: boolean, isParry: boolean, sprite?: Phaser.GameObjects.Sprite): void {
     if (this.destroyed) return;
     const slot = this.slots[isPlayer ? 0 : 1];
+    if (slot.phase === "shattering") return;
     slot.phase = isParry ? "parry" : "impact";
     slot.flashMs = isParry ? DOOM_LIMITS.shieldParryFlashMs : DOOM_LIMITS.shieldImpactFlashMs;
     const facing: 1 | -1 = sprite?.flipX ? -1 : 1;

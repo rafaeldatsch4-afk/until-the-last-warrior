@@ -8,6 +8,12 @@ import {
   GHOSTRIDER_VFX_FRAMES,
   computeIntroBikeTrajectory,
 } from "../utils/GhostRiderTechniques";
+import {
+  DOOM_LIMITS,
+  DOOM_POWER_FRAMES,
+  DOOM_POWERS_VFX,
+  resolveDoomPortalSteps,
+} from "../utils/DoomTechniques";
 import { getAttackSocket } from "../sprites/CombatPoses";
 
 export type IntroPhase = "idle" | "playing" | "skipped" | "finished";
@@ -22,6 +28,7 @@ export interface CharacterIntroSpec {
   snapEndMs: number;
   skipUnlockMs: number;
   entryOffsetX: number;
+  kind?: "bike" | "portal";
 }
 
 export const CHARACTER_INTROS: Readonly<Record<string, CharacterIntroSpec>> = {
@@ -35,6 +42,19 @@ export const CHARACTER_INTROS: Readonly<Record<string, CharacterIntroSpec>> = {
     snapEndMs: 2520,
     skipUnlockMs: 250,
     entryOffsetX: 430,
+    kind: "bike",
+  },
+  doom: {
+    durationMs: DOOM_LIMITS.portalDurationMs,
+    rideEndMs: 580,
+    brakeEndMs: 900,
+    steerEndMs: 1200,
+    dismountMidMs: 1550,
+    dismountEndMs: 1920,
+    snapEndMs: 2300,
+    skipUnlockMs: DOOM_LIMITS.portalSkipUnlockMs,
+    entryOffsetX: 74,
+    kind: "portal",
   },
 };
 
@@ -77,9 +97,10 @@ export function canSkipIntro(phase: IntroPhase, elapsedMs: number, skipUnlockMs 
   return phase === "playing" && elapsedMs >= skipUnlockMs;
 }
 
-type IntroStage = "ride" | "brake" | "steer" | "dismount1" | "dismount2" | "snap" | "bike_launch" | "done";
+type IntroStage = "ride" | "brake" | "steer" | "dismount1" | "dismount2" | "snap" | "bike_launch" | "portal" | "done";
 
 interface RiderActor {
+  kind: "bike" | "portal";
   isPlayer: boolean;
   sprite: Phaser.GameObjects.Sprite;
   opponent: Phaser.GameObjects.Sprite;
@@ -186,7 +207,7 @@ export class BattleIntroRunner {
     const s2 = getIntroSpec(p2Key);
     if (s1) specs.push({ isPlayer: true, key: p1Key.toLowerCase(), spec: s1 });
     if (s2) specs.push({ isPlayer: false, key: p2Key.toLowerCase(), spec: s2 });
-    const isMirror = specs.length > 1;
+    const isMirror = specs.length > 1 && specs.every((s) => s.spec.kind !== "portal");
     this.maxDurationMs = Math.max(...specs.map((s) => s.spec.durationMs)) + (isMirror ? 160 : 0);
 
     const groundY = this.scene.arenaGroundY();
@@ -196,6 +217,41 @@ export class BattleIntroRunner {
       const startX = entry.isPlayer ? this.scene.p1StartPos.x : this.scene.p2StartPos.x;
       const startY = entry.isPlayer ? this.scene.p1StartPos.y : this.scene.p2StartPos.y;
       const dir: 1 | -1 = entry.isPlayer ? 1 : -1;
+
+      if (entry.spec.kind === "portal") {
+        const portalX = startX - dir * entry.spec.entryOffsetX;
+        const hasVfx = this.scene.textures.exists(DOOM_POWERS_VFX);
+        const portalImg = this.scene.add
+          .image(portalX, groundY + 4, hasVfx ? DOOM_POWERS_VFX : "__WHITE", DOOM_POWER_FRAMES.portalOpen)
+          .setOrigin(0.5, 0.96)
+          .setFlipX(dir < 0)
+          .setScale(hasVfx ? 1.55 : 0.01, hasVfx ? 1.85 : 0.01)
+          .setAlpha(0)
+          .setDepth(sprite.depth - 0.5)
+          .setName(entry.isPlayer ? "doom-intro-portal-p1" : "doom-intro-portal-p2");
+        this.fxObjects.push(portalImg);
+        sprite.setPosition(portalX, startY).setFlipX(dir < 0).setRotation(0).setAlpha(0).setVisible(true);
+        const actor: RiderActor = {
+          kind: "portal",
+          isPlayer: entry.isPlayer,
+          sprite,
+          opponent,
+          startX,
+          startY,
+          dir,
+          bike: portalImg,
+          trailTimer: 0,
+          stage: "portal",
+          spec: entry.spec,
+          snapped: false,
+          launchDelayMs: 0,
+          extraArcHeight: 0,
+        };
+        this.syncShadow(actor, "hidden");
+        this.actors.push(actor);
+        continue;
+      }
+
       const spawnX = startX - dir * entry.spec.entryOffsetX;
 
       sprite.setPosition(startX, startY).setFlipX(dir < 0).setRotation(0).setVisible(false);
@@ -211,6 +267,7 @@ export class BattleIntroRunner {
       this.fxObjects.push(bike);
 
       const actor: RiderActor = {
+        kind: "bike",
         isPlayer: entry.isPlayer,
         sprite,
         opponent,
@@ -275,6 +332,45 @@ export class BattleIntroRunner {
     for (const actor of this.actors) {
       const s = actor.spec;
       const t = this.elapsedMs;
+
+      if (actor.kind === "portal") {
+        const progress = Math.min(1, t / Math.max(1, s.durationMs));
+        const sample = resolveDoomPortalSteps(actor.startX, actor.dir, progress);
+        const hasDoomVfx = actor.bike.texture.key === DOOM_POWERS_VFX;
+        actor.bike.setAlpha(hasDoomVfx ? sample.portalAlpha : 0).setVisible(sample.portalAlpha > 0.02);
+        if (hasDoomVfx) actor.bike.setFrame(sample.portalFrame);
+
+        const bodyAlpha = progress < 0.14 ? 0 : Math.min(1, (progress - 0.14) / 0.16);
+        actor.sprite
+          .setPosition(sample.x, actor.startY)
+          .setFlipX(actor.dir < 0)
+          .setRotation(0)
+          .setAlpha(bodyAlpha)
+          .setVisible(bodyAlpha > 0.02);
+
+        if (bodyAlpha > 0.3) this.syncShadow(actor, "fighter", sample.x);
+        else this.syncShadow(actor, "hidden");
+
+        const data = actor.isPlayer ? this.scene.playerData : this.scene.enemyData;
+        if (sample.walkActive) {
+          const walkAnim = this.scene.getAnimKey(data.key, 0, "walk");
+          if (this.scene.anims.exists(walkAnim) && actor.sprite.anims?.currentAnim?.key !== walkAnim) {
+            actor.sprite.play(walkAnim, true);
+          }
+        } else {
+          const idleAnim = this.scene.getAnimKey(data.key, 0, "idle");
+          if (this.scene.anims.exists(idleAnim) && actor.sprite.anims?.currentAnim?.key !== idleAnim) {
+            actor.sprite.play(idleAnim, true);
+          }
+        }
+
+        if (sample.finished) {
+          actor.stage = "done";
+          actor.bike.setVisible(false);
+        }
+        continue;
+      }
+
       const isHellcycle = actor.bike.texture.key === GHOSTRIDER_HELLCYCLE;
 
       if (t < s.rideEndMs) {
