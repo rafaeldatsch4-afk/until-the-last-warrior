@@ -412,16 +412,42 @@ def shelf_pack(
     }
 
 
-def pack_hellcycle(raw_path: Path, out_path: Path) -> list[Image.Image]:
-    cells = load_cells(raw_path, 3, 2, keep_small_fx=True)
-    sheet = Image.new("RGBA", (BIKE_W * 3, BIKE_H * 2), (0, 0, 0, 0))
+def pack_hellcycle(raw_path: Path, dismount_path: Path, out_path: Path) -> list[Image.Image]:
+    """Pack 5x2 (10 frames, 256x144 each):
+    0,1: Orange riding A/B   2: Orange brake skid   3: Foot-down dismount   4,5: Blue riding A/B
+    6: Leg-off dismount      7: Standing beside     8: EMPTY flaming bike  9: EMPTY dissolving bike
+    """
+    base_cells = load_cells(raw_path, 3, 2, keep_small_fx=True)
+    dm_cells = load_cells(dismount_path, 2, 2, keep_small_fx=True)
+    ordered = [
+        base_cells[0],  # 0: orange ride A
+        base_cells[1],  # 1: orange ride B
+        base_cells[2],  # 2: orange brake skid
+        base_cells[3],  # 3: orange foot-down dismount
+        base_cells[4],  # 4: blue ride A
+        base_cells[5],  # 5: blue ride B
+        dm_cells[0],    # 6: leg-off dismount (hands lifting off bars)
+        dm_cells[1],    # 7: standing clear beside bike
+        dm_cells[2],    # 8: EMPTY flaming orange Hellcycle (NO rider!)
+        dm_cells[3],    # 9: EMPTY dissolving Hellcycle in flames (NO rider!)
+    ]
+    cols, rows = 5, 2
+    sheet = Image.new("RGBA", (BIKE_W * cols, BIKE_H * rows), (0, 0, 0, 0))
     packed = []
-    # Use unified height scale so bike & rider match fighter height (~70-74px tall rider)
-    ref_h = cells[0].height
-    target_h = 112
+    ref_h = base_cells[0].height
+    target_h = 94
     scale = target_h / max(1, ref_h)
-    for i, im in enumerate(cells):
-        sc = min(scale, (BIKE_W - 16) / max(1, im.width), (BIKE_H - 12) / max(1, im.height))
+    ref_w = round(base_cells[0].width * scale)
+    for i, im in enumerate(ordered):
+        if i in (6, 7, 8):
+            # Match motorcycle wheelbase width identically across dismount & empty bike
+            frame_scale = ref_w / max(1, im.width)
+        elif i == 9:
+            # Dissolving flame plume expands ~12% wider/taller around the same bike core
+            frame_scale = (ref_w * 1.10) / max(1, im.width)
+        else:
+            frame_scale = scale
+        sc = min(frame_scale, (BIKE_W - 14) / max(1, im.width), (BIKE_H - 8) / max(1, im.height))
         nw = max(1, round(im.width * sc))
         nh = max(1, round(im.height * sc))
         resized = im.resize((nw, nh), NEAREST)
@@ -429,7 +455,7 @@ def pack_hellcycle(raw_path: Path, out_path: Path) -> list[Image.Image]:
         x = (BIKE_W - nw) // 2
         y = BIKE_GROUND_Y - nh
         canvas.paste(resized, (x, max(2, y)), resized)
-        sheet.paste(canvas, ((i % 3) * BIKE_W, (i // 3) * BIKE_H), canvas)
+        sheet.paste(canvas, ((i % cols) * BIKE_W, (i // cols) * BIKE_H), canvas)
         packed.append(canvas)
     sheet.save(out_path, optimize=True)
     return packed
@@ -499,7 +525,7 @@ def build_form(
     c2 = [p(cmb[3]), p(cmb[3], dx=2), p(cmb[4], dx=5), p(cmb[5], dx=2), idle4[0]]
     c3 = [p(cmb[6]), p(cmb[6], dx=2), p(cmb[7], dx=6), p(cmb[8], dx=3), idle4[0]]
 
-    chain = [p(cmb[9]), p(cmb[9], dx=2), p(cmb[10], dx=4), p(cmb[11], dx=-1)]
+    chain = [p(cmb[8]), p(cmb[0], dx=2), p(cmb[4], dx=4), p(cmb[2], dx=1)]
     penance = [p(aux[8]), p(aux[8], dx=2), p(aux[9], dx=3), p(aux[9], dx=2)]
 
     grouped: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
@@ -551,15 +577,15 @@ def make_review_sheet(
         ("Blue Idle/Walk", [blue_g["idle-0"][0], blue_g["idle-2"][0], blue_g["walk-0"][0], blue_g["walk-5"][0], blue_g["walk-9"][0], blue_g["rush-0"][0]]),
         ("Blue Combat", [blue_g["combo-1-3"][0], blue_g["combo-2-3"][0], blue_g["combo-3-3"][0], blue_g["chain-0"][0], blue_g["chain-2"][0], blue_g["chain-3"][0]]),
         ("Blue Aux/Penance", [blue_g["jump-1"][0], blue_g["defend-1"][0], blue_g["hit-0"][0], blue_g["ko-0"][0], blue_g["penance-0"][0], blue_g["penance-2"][0]]),
-        ("Hellcycle (O+B)", bike_frames),
-        ("Orange VFX", [orange_vfx[0], orange_vfx[3], orange_vfx[4], orange_vfx[5], orange_vfx[6], orange_vfx[7]]),
+        ("Hellcycle (Ride+DM)", [bike_frames[0], bike_frames[2], bike_frames[3], bike_frames[6], bike_frames[7], bike_frames[8]]),
+        ("Hellcycle (B+Vanish)", [bike_frames[4], bike_frames[5], bike_frames[8], bike_frames[9], orange_vfx[6], orange_vfx[7]]),
         ("Blue VFX", [blue_vfx[0], blue_vfx[3], blue_vfx[4], blue_vfx[5], blue_vfx[6], blue_vfx[7]]),
     ]
     cw, ch = 196, 128
     label_w = 132
     sheet = Image.new("RGBA", (label_w + 6 * cw + 12, len(rows) * ch + 28), (22, 26, 38, 255))
     draw = ImageDraw.Draw(sheet)
-    draw.text((10, 8), "Ghost Rider (Motoqueiro Fantasma) V7.39 — Packed Sprite Review (Orange + Blue + Hellcycle + VFX)", fill=(248, 250, 252, 255))
+    draw.text((10, 8), "Ghost Rider (Motoqueiro Fantasma) V7.40 — Recalibrated Scale + Clean Chain + Dismount/Empty Bike", fill=(248, 250, 252, 255))
     for r, (label, imgs) in enumerate(rows):
         y = 24 + r * ch
         draw.text((10, y + ch // 2 - 6), label, fill=(203, 213, 225, 255))
@@ -579,7 +605,7 @@ def main() -> None:
     MOTION_OUT.mkdir(parents=True, exist_ok=True)
     POWERS_OUT.mkdir(parents=True, exist_ok=True)
 
-    print("1/4 Loading & chroma-keying 8 Ghost Rider sheets...")
+    print("1/4 Loading & chroma-keying 9 Ghost Rider sheets...")
     b_loc = load_cells(RAW / "base_locomotion.jpg", 4, 3)
     b_cmb = load_cells(RAW / "base_combat.jpg", 4, 3)
     b_aux = load_cells(RAW / "base_aux.jpg", 4, 3)
@@ -587,10 +613,10 @@ def main() -> None:
     u_cmb = load_cells(RAW / "blue_combat.jpg", 4, 3)
     u_aux = load_cells(RAW / "blue_aux.jpg", 4, 3)
 
-    # Consistent scale derived from base idle-0 body height (excluding top fire tip)
+    # Consistent scale derived from base idle-0 total height (~69-71px incl. crown flame; skull ~60-62px matching Cell/Batman!)
     _hx, hy, fy = measure_body(b_loc[0])
-    scale = (TARGET_BODY_HEIGHT + 12) / max(1, fy - hy)
-    print(f"   Measured idle-0 height={fy - hy}px -> uniform scale={scale:.4f}")
+    scale = TARGET_BODY_HEIGHT / max(1, fy - hy)
+    print(f"   Measured idle-0 height={fy - hy}px -> uniform scale={scale:.4f} (target {TARGET_BODY_HEIGHT}px)")
 
     # Transformation sequence on base sheet smoothly bridges Orange -> Blue core -> Full Blue!
     p = lambda im, dx=0, dy=0: place(im, scale, dx=dx, dy=dy)
@@ -614,8 +640,12 @@ def main() -> None:
     print(f"   ghostrider: {b_meta}")
     print(f"   ghostrider_ssj: {u_meta}")
 
-    print("3/4 Packing Hellcycle & Orange/Blue Hellfire VFX sheets...")
-    bike_frames = pack_hellcycle(RAW / "hellcycle.jpg", POWERS_OUT / "ghostrider-hellcycle.png")
+    print("3/4 Packing Hellcycle (5x2 w/ dismount & empty bike) & Orange/Blue Hellfire VFX sheets...")
+    bike_frames = pack_hellcycle(
+        RAW / "hellcycle.jpg",
+        RAW / "hellcycle_dismount.jpg",
+        POWERS_OUT / "ghostrider-hellcycle.png",
+    )
     orange_vfx, blue_vfx = pack_vfx(
         RAW / "vfx.jpg",
         POWERS_OUT / "ghostrider-hellfire-vfx.png",

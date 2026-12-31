@@ -292,7 +292,7 @@ export function registerFighterAnimations(
       createTimedAnimation("ghostrider_parry", baseMotion, [["parry-0", 55], ["parry-1", 110]]);
       createTimedAnimation("ghostrider_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("ghostrider_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
-      createTimedAnimation("ghostrider_chain", baseMotion, [["chain-0", 75], ["chain-1", 90], ["chain-2", 120], ["chain-3", 85]]);
+      createTimedAnimation("ghostrider_chain", baseMotion, [["chain-0", 25], ["chain-1", 25], ["chain-2", 280], ["chain-3", 130]]);
       createTimedAnimation("ghostrider_penance", baseMotion, [["penance-0", 120], ["penance-1", 160], ["penance-2", 220], ["penance-3", 150]]);
       createTimedAnimation("ghostrider_transform_full", baseMotion, [
         ["transform-0", 170], ["transform-1", 190], ["transform-2", 210],
@@ -310,7 +310,7 @@ export function registerFighterAnimations(
       createTimedAnimation("ghostrider_ssj_parry", blueMotion, [["parry-0", 55], ["parry-1", 110]]);
       createTimedAnimation("ghostrider_ssj_knockdown", blueMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("ghostrider_ssj_getup", blueMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
-      createTimedAnimation("ghostrider_ssj_chain", blueMotion, [["chain-0", 70], ["chain-1", 85], ["chain-2", 115], ["chain-3", 80]]);
+      createTimedAnimation("ghostrider_ssj_chain", blueMotion, [["chain-0", 25], ["chain-1", 25], ["chain-2", 280], ["chain-3", 130]]);
       createTimedAnimation("ghostrider_ssj_penance", blueMotion, [["penance-0", 115], ["penance-1", 155], ["penance-2", 210], ["penance-3", 145]]);
     }
   }

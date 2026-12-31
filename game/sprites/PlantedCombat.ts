@@ -110,7 +110,7 @@ const authoredReach: Record<string, Trio<number>> = {
   chapolim: [44,52,56], madara_ssj: [47,51,73], itachi_ssj: [49,52,75],
   tanjiro: [50,52,54], tanjiro_ssj: [53,55,58],
   kashimo: [52,54,57], kashimo_ssj: [48,51,56],
-  ghostrider: [50,52,58], ghostrider_ssj: [52,54,60],
+  ghostrider: [44,46,52], ghostrider_ssj: [46,48,54],
   spiderman: [44,46,50], spiderman_ssj: [48,50,56],
   batman: [46,48,52], batman_ssj: [48,50,56],
 };

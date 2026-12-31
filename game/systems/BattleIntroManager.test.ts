@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  GHOSTRIDER_BIKE_SCALE,
+  HELLCYCLE_FRAMES,
   canSkipIntro,
   getIntroSpec,
   hasCustomIntro,
@@ -23,7 +25,15 @@ test("intro spec duration stays in the 2.5-3.5s cinematic window and skip unlock
   const spec = getIntroSpec("ghostrider");
   assert.ok(spec);
   assert.ok(spec.durationMs >= 2500 && spec.durationMs <= 3500);
-  assert.ok(spec.rideEndMs < spec.brakeEndMs && spec.brakeEndMs < spec.dismountEndMs && spec.dismountEndMs < spec.durationMs);
+  assert.ok(
+    spec.rideEndMs < spec.brakeEndMs &&
+      spec.brakeEndMs < spec.dismountMidMs &&
+      spec.dismountMidMs < spec.dismountEndMs &&
+      spec.dismountEndMs < spec.durationMs,
+  );
+  assert.notEqual(HELLCYCLE_FRAMES.legOff, HELLCYCLE_FRAMES.stepClear);
+  assert.notEqual(HELLCYCLE_FRAMES.emptyVanish, HELLCYCLE_FRAMES.footDown);
+  assert.equal(GHOSTRIDER_BIKE_SCALE, 2.25);
 
   assert.equal(canSkipIntro("idle", 500), false);
   assert.equal(canSkipIntro("playing", 100), false);

@@ -1,4 +1,3 @@
-import type Phaser from "phaser";
 import type BattleScene from "../scenes/BattleScene";
 import { GHOSTRIDER_HELLCYCLE, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES } from "../utils/GhostRiderTechniques";
 
@@ -8,6 +7,7 @@ export interface CharacterIntroSpec {
   durationMs: number;
   rideEndMs: number;
   brakeEndMs: number;
+  dismountMidMs: number;
   dismountEndMs: number;
   skipUnlockMs: number;
   entryOffsetX: number;
@@ -16,13 +16,29 @@ export interface CharacterIntroSpec {
 export const CHARACTER_INTROS: Readonly<Record<string, CharacterIntroSpec>> = {
   ghostrider: {
     durationMs: 3000,
-    rideEndMs: 1350,
-    brakeEndMs: 1950,
-    dismountEndMs: 2550,
+    rideEndMs: 1200,
+    brakeEndMs: 1650,
+    dismountMidMs: 2000,
+    dismountEndMs: 2380,
     skipUnlockMs: 250,
     entryOffsetX: 430,
   },
 };
+
+export const GHOSTRIDER_BIKE_SCALE = 2.25;
+
+export const HELLCYCLE_FRAMES = {
+  orangeRideA: 0,
+  orangeRideB: 1,
+  orangeBrake: 2,
+  footDown: 3,
+  blueRideA: 4,
+  blueRideB: 5,
+  legOff: 6,
+  stepClear: 7,
+  emptyParked: 8,
+  emptyVanish: 9,
+} as const;
 
 export function hasCustomIntro(fighterKey: string | undefined | null): boolean {
   if (!fighterKey) return false;
@@ -51,8 +67,9 @@ interface RiderActor {
   dir: 1 | -1;
   bike: Phaser.GameObjects.Image;
   trailTimer: number;
-  stage: "ride" | "brake" | "dismount" | "vanish" | "done";
+  stage: "ride" | "brake" | "dismount1" | "dismount2" | "vanish" | "done";
   spec: CharacterIntroSpec;
+  landCompleteHandler?: (anim: Phaser.Animations.Animation) => void;
 }
 
 /**
@@ -73,6 +90,51 @@ export class BattleIntroRunner {
   private destroyed = false;
 
   constructor(private readonly scene: BattleScene) {}
+
+  private getShadow(isPlayer: boolean): Phaser.GameObjects.Ellipse | undefined {
+    return isPlayer ? this.scene.p1Shadow : this.scene.p2Shadow;
+  }
+
+  private syncShadow(actor: RiderActor, mode: "hidden" | "bike" | "fighter", x?: number): void {
+    const shadow = this.getShadow(actor.isPlayer);
+    if (!shadow || !shadow.active) return;
+    if (mode === "hidden") {
+      shadow.setVisible(false);
+      return;
+    }
+    const groundY = this.scene.arenaGroundY();
+    if (mode === "bike") {
+      shadow
+        .setVisible(true)
+        .setPosition(x ?? actor.bike.x, groundY)
+        .setScale(1.55, 1.0)
+        .setAlpha(0.42);
+    } else {
+      shadow
+        .setVisible(true)
+        .setPosition(x ?? actor.startX, groundY)
+        .setScale(1, 1)
+        .setAlpha(0.5);
+    }
+  }
+
+  private isBikeOnStage(bikeX: number): boolean {
+    const cam = this.scene.cameras?.main;
+    if (!cam) return true;
+    const halfW = cam.width / (2 * (cam.zoom || 1));
+    const left = cam.scrollX + cam.width / 2 - halfW;
+    const right = cam.scrollX + cam.width / 2 + halfW;
+    return bikeX >= left - 40 && bikeX <= right + 40;
+  }
+
+  private clearLandHandler(actor: RiderActor): void {
+    if (actor.landCompleteHandler) {
+      try {
+        actor.sprite.off("animationcomplete", actor.landCompleteHandler);
+      } catch {}
+      actor.landCompleteHandler = undefined;
+    }
+  }
 
   public start(
     p1Key: string,
@@ -104,15 +166,15 @@ export class BattleIntroRunner {
 
       const bikeKey = this.scene.textures.exists(GHOSTRIDER_HELLCYCLE) ? GHOSTRIDER_HELLCYCLE : sprite.texture.key;
       const bike = this.scene.add
-        .image(spawnX, groundY + 4, bikeKey, 0)
+        .image(spawnX, groundY + 4, bikeKey, HELLCYCLE_FRAMES.orangeRideA)
         .setOrigin(0.5, 0.96)
         .setFlipX(dir < 0)
-        .setScale(bikeKey === GHOSTRIDER_HELLCYCLE ? 2.5 : 2.6)
+        .setScale(bikeKey === GHOSTRIDER_HELLCYCLE ? GHOSTRIDER_BIKE_SCALE : 2.25)
         .setDepth(sprite.depth + 2)
         .setName(entry.isPlayer ? "ghostrider-intro-bike-p1" : "ghostrider-intro-bike-p2");
       this.fxObjects.push(bike);
 
-      this.actors.push({
+      const actor: RiderActor = {
         isPlayer: entry.isPlayer,
         sprite,
         startX,
@@ -122,7 +184,10 @@ export class BattleIntroRunner {
         trailTimer: 0,
         stage: "ride",
         spec: entry.spec,
-      });
+      };
+      // Hide fighter shadow on Frame 1 so zero empty oval appears before the bike enters.
+      this.syncShadow(actor, "hidden");
+      this.actors.push(actor);
     }
 
     const camW = this.scene.cameras.main.width;
@@ -173,73 +238,103 @@ export class BattleIntroRunner {
       if (t < s.rideEndMs) {
         const u = t / s.rideEndMs;
         const ease = 1 - Math.pow(1 - u, 1.35);
-        const targetX = actor.startX - actor.dir * 95;
+        const targetX = actor.startX - actor.dir * 86;
         const x = actor.startX - actor.dir * s.entryOffsetX + (targetX - (actor.startX - actor.dir * s.entryOffsetX)) * ease;
-        const bob = Math.sin(t * 0.045) * 2.2;
+        const bob = Math.sin(t * 0.045) * 2.0;
         actor.bike.setPosition(x, groundY + 4 + bob);
         if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) {
-          actor.bike.setFrame(Math.floor(t / 85) % 2);
+          actor.bike.setFrame(Math.floor(t / 85) % 2 === 0 ? HELLCYCLE_FRAMES.orangeRideA : HELLCYCLE_FRAMES.orangeRideB);
         }
+        this.syncShadow(actor, this.isBikeOnStage(x) ? "bike" : "hidden", x);
         actor.trailTimer += dt;
         if (hasVfx && actor.trailTimer >= 65) {
           actor.trailTimer = 0;
-          this.spawnFireTrail(x - actor.dir * 68, groundY - 8, actor.dir);
+          this.spawnFireTrail(x - actor.dir * 62, groundY - 8, actor.dir);
         }
       } else if (t < s.brakeEndMs) {
         if (actor.stage === "ride") {
           actor.stage = "brake";
-          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) actor.bike.setFrame(2);
-          this.scene.cameras.main.shake(180, 0.004);
+          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) actor.bike.setFrame(HELLCYCLE_FRAMES.orangeBrake);
+          this.scene.battleCamera?.shake(150, 0.0038);
           this.scene.soundManager?.playStep?.();
         }
         const u = (t - s.rideEndMs) / (s.brakeEndMs - s.rideEndMs);
         const ease = 1 - Math.pow(1 - u, 3);
-        const brakeStart = actor.startX - actor.dir * 95;
+        const brakeStart = actor.startX - actor.dir * 86;
         const x = brakeStart + (actor.startX - brakeStart) * ease;
         actor.bike.setPosition(x, groundY + 5);
+        this.syncShadow(actor, "bike", x);
         actor.trailTimer += dt;
         if (hasVfx && actor.trailTimer >= 55) {
           actor.trailTimer = 0;
-          this.spawnFireTrail(x - actor.dir * 52, groundY - 6, actor.dir, 1.15);
+          this.spawnFireTrail(x - actor.dir * 48, groundY - 6, actor.dir, 1.1);
+        }
+      } else if (t < s.dismountMidMs) {
+        if (actor.stage !== "dismount1") {
+          actor.stage = "dismount1";
+          actor.bike.setPosition(actor.startX, groundY + 4);
+          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) {
+            // Foot planted, leg swinging off seat
+            actor.bike.setFrame(HELLCYCLE_FRAMES.legOff);
+          }
+          actor.sprite.setPosition(actor.startX, actor.startY).setFlipX(actor.dir < 0).setVisible(false);
+          this.syncShadow(actor, "bike", actor.startX);
         }
       } else if (t < s.dismountEndMs) {
-        if (actor.stage !== "dismount") {
-          actor.stage = "dismount";
+        if (actor.stage !== "dismount2") {
+          actor.stage = "dismount2";
           actor.bike.setPosition(actor.startX, groundY + 4);
-          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) actor.bike.setFrame(3);
+          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) {
+            // Both boots on ground, hands clear of handlebars entering stance
+            actor.bike.setFrame(HELLCYCLE_FRAMES.stepClear);
+          }
           actor.sprite.setPosition(actor.startX, actor.startY).setFlipX(actor.dir < 0).setVisible(false);
+          this.syncShadow(actor, "bike", actor.startX);
         }
       } else if (t < s.durationMs) {
         if (actor.stage !== "vanish") {
           actor.stage = "vanish";
+          // Switch bike to EMPTY dissolving Hellcycle (ZERO rider painted on it!) so zero double-rider overlap occurs.
+          const emptyX = actor.startX - actor.dir * 18;
+          actor.bike.setPosition(emptyX, groundY + 4).setDepth(actor.sprite.depth - 0.2);
+          if (actor.bike.texture.key === GHOSTRIDER_HELLCYCLE) {
+            actor.bike.setFrame(HELLCYCLE_FRAMES.emptyVanish);
+          }
+          // Reveal separate fighter sprite cleanly at combat position with normal shadow
           actor.sprite.setPosition(actor.startX, actor.startY).setFlipX(actor.dir < 0).setVisible(true);
+          this.syncShadow(actor, "fighter", actor.startX);
+
           const data = actor.isPlayer ? this.scene.playerData : this.scene.enemyData;
           const landAnim = this.scene.getAnimKey(data.key, 0, "land");
           const idleAnim = this.scene.getAnimKey(data.key, 0, "idle");
+          this.clearLandHandler(actor);
           if (this.scene.anims.exists(landAnim)) {
-            actor.sprite.play(landAnim, true);
-            actor.sprite.once("animationcomplete", () => {
-              if (!this.destroyed && actor.sprite.active && this.scene.anims.exists(idleAnim)) {
+            actor.landCompleteHandler = (anim: Phaser.Animations.Animation) => {
+              if (this.destroyed || this.phase !== "playing" || anim?.key !== landAnim || !actor.sprite.active) return;
+              this.clearLandHandler(actor);
+              if (this.scene.anims.exists(idleAnim)) {
                 actor.sprite.play(idleAnim, true);
               }
-            });
+            };
+            actor.sprite.on("animationcomplete", actor.landCompleteHandler);
+            actor.sprite.play(landAnim, true);
           } else if (this.scene.anims.exists(idleAnim)) {
             actor.sprite.play(idleAnim, true);
           }
           if (hasVfx) {
             const pillar = this.scene.add
-              .image(actor.bike.x, groundY + 6, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES.summonPillar)
+              .image(emptyX, groundY + 6, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES.summonPillar)
               .setOrigin(0.5, 0.96)
-              .setScale(2.1, 2.3)
-              .setDepth(actor.bike.depth + 2)
-              .setAlpha(0.95)
+              .setScale(1.85, 2.05)
+              .setDepth(actor.bike.depth + 1)
+              .setAlpha(0.92)
               .setName("ghostrider-intro-vanish-pillar");
             this.fxObjects.push(pillar);
             this.scene.tweens.add({
               targets: pillar,
               alpha: 0,
-              scaleX: 2.6,
-              scaleY: 2.9,
+              scaleX: 2.35,
+              scaleY: 2.6,
               duration: 420,
               ease: "Cubic.Out",
               onComplete: () => pillar.destroy(),
@@ -248,8 +343,8 @@ export class BattleIntroRunner {
           this.scene.tweens.add({
             targets: actor.bike,
             alpha: 0,
-            x: actor.bike.x - actor.dir * 26,
-            duration: 360,
+            x: emptyX - actor.dir * 18,
+            duration: 380,
             ease: "Quad.In",
           });
         }
@@ -269,9 +364,9 @@ export class BattleIntroRunner {
       .image(x, y, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES.groundFireTrail)
       .setOrigin(0.5, 0.85)
       .setFlipX(dir < 0)
-      .setScale(1.15 * scale, 0.95 * scale)
+      .setScale(1.0 * scale, 0.85 * scale)
       .setDepth(1.5)
-      .setAlpha(0.88)
+      .setAlpha(0.86)
       .setName("ghostrider-intro-trail");
     this.fxObjects.push(trail);
     this.scene.tweens.add({
@@ -290,6 +385,7 @@ export class BattleIntroRunner {
     this.detachListeners();
 
     for (const actor of this.actors) {
+      this.clearLandHandler(actor);
       actor.sprite
         .setPosition(actor.startX, actor.startY)
         .setFlipX(actor.dir < 0)
@@ -297,6 +393,7 @@ export class BattleIntroRunner {
         .setAngle(0)
         .setAlpha(1)
         .setVisible(true);
+      this.syncShadow(actor, "fighter", actor.startX);
       const data = actor.isPlayer ? this.scene.playerData : this.scene.enemyData;
       const idleAnim = this.scene.getAnimKey(data.key, 0, "idle");
       if (this.scene.anims.exists(idleAnim)) actor.sprite.play(idleAnim, true);
@@ -309,6 +406,9 @@ export class BattleIntroRunner {
   }
 
   private detachListeners(): void {
+    for (const actor of this.actors) {
+      this.clearLandHandler(actor);
+    }
     if (this.keyListener) {
       this.scene.input.keyboard?.off("keydown", this.keyListener);
       this.keyListener = undefined;
@@ -333,6 +433,10 @@ export class BattleIntroRunner {
 
   public destroy(): void {
     this.destroyed = true;
+    for (const actor of this.actors) {
+      this.clearLandHandler(actor);
+      this.syncShadow(actor, "fighter", actor.startX);
+    }
     this.detachListeners();
     this.clearFx();
     this.onComplete = undefined;
