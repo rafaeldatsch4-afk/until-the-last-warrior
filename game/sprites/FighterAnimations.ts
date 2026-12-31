@@ -293,7 +293,8 @@ export function registerFighterAnimations(
       createTimedAnimation("ghostrider_knockdown", baseMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("ghostrider_getup", baseMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
       createTimedAnimation("ghostrider_chain", baseMotion, [["chain-0", 25], ["chain-1", 25], ["chain-2", 280], ["chain-3", 130]]);
-      createTimedAnimation("ghostrider_penance", baseMotion, [["penance-0", 120], ["penance-1", 160], ["penance-2", 220], ["penance-3", 150]]);
+      createTimedAnimation("ghostrider_snap", baseMotion, [["snap-0", 85], ["snap-1", 105], ["snap-2", 150], ["snap-3", 100]]);
+      createTimedAnimation("ghostrider_penance", baseMotion, [["penance-0", 130], ["penance-1", 150], ["penance-2", 420], ["penance-3", 170]]);
       createTimedAnimation("ghostrider_transform_full", baseMotion, [
         ["transform-0", 170], ["transform-1", 190], ["transform-2", 210],
         ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
@@ -311,7 +312,8 @@ export function registerFighterAnimations(
       createTimedAnimation("ghostrider_ssj_knockdown", blueMotion, [["knockdown-0", 90], ["knockdown-1", 140], ["knockdown-2", 220]]);
       createTimedAnimation("ghostrider_ssj_getup", blueMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 70]]);
       createTimedAnimation("ghostrider_ssj_chain", blueMotion, [["chain-0", 25], ["chain-1", 25], ["chain-2", 280], ["chain-3", 130]]);
-      createTimedAnimation("ghostrider_ssj_penance", blueMotion, [["penance-0", 115], ["penance-1", 155], ["penance-2", 210], ["penance-3", 145]]);
+      createTimedAnimation("ghostrider_ssj_snap", blueMotion, [["snap-0", 85], ["snap-1", 105], ["snap-2", 150], ["snap-3", 100]]);
+      createTimedAnimation("ghostrider_ssj_penance", blueMotion, [["penance-0", 130], ["penance-1", 150], ["penance-2", 420], ["penance-3", 170]]);
     }
   }
   if (key === "spiderman") {

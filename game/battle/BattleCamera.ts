@@ -15,12 +15,25 @@ export class BattleCamera {
   camera: Phaser.Cameras.Scene2D.Camera;
   private lastShakeTime: number = 0;
   private framing?: ArenaView;
+  private cinematicFocus?: { x: number; y: number; zoom: number };
   private readonly spiritBombs = new Map<Phaser.GameObjects.Image, () => number>();
   private vignette?: Phaser.GameObjects.Image;
 
   constructor(scene: BattleScene) {
     this.scene = scene;
     this.camera = scene.cameras.main;
+  }
+
+  setCinematicFocus(focus: { x: number; y: number; zoom: number } | null) {
+    if (!focus) {
+      this.cinematicFocus = undefined;
+      return;
+    }
+    this.cinematicFocus = {
+      x: focus.x,
+      y: focus.y,
+      zoom: Math.max(1, Math.min(1.15, focus.zoom)),
+    };
   }
 
   setupCamera(mapWidth: number) {
@@ -48,6 +61,7 @@ export class BattleCamera {
     this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.fitVignette, this);
       this.vignette = undefined;
+      this.cinematicFocus = undefined;
     });
     this.fitVignette();
   }
@@ -108,8 +122,16 @@ export class BattleCamera {
       isAerialSuspended(scene.p2Aerial) ||
       (isAirborneState(scene.p1Aerial) && player.y < scene.p1StartPos.y - 110) ||
       (isAirborneState(scene.p2Aerial) && enemy.y < scene.p2StartPos.y - 110);
-    const view=fitArenaView(arenaFighterEnvelope(player),arenaFighterEnvelope(enemy),floor,width,height,initial,delta,
+    let view=fitArenaView(arenaFighterEnvelope(player),arenaFighterEnvelope(enemy),floor,width,height,initial,delta,
       !!scene.battleInput?.mobileControls.length,this.spiritBombBounds(),aerialFocus);
+    if (this.cinematicFocus) {
+      const k = 1 - Math.exp(-Math.max(0, delta) / 95);
+      const zoom = view.zoom + (this.cinematicFocus.zoom - view.zoom) * k;
+      // Keep both fighters safely framed while gently closing in on the eye-to-eye stare
+      const x = view.x + (this.cinematicFocus.x - view.x) * k;
+      const y = view.y + (this.cinematicFocus.y - view.y) * k;
+      view = { x, y, zoom };
+    }
     this.framing=view;
     camera.setZoom(view.zoom).centerOn(view.x,view.y);
     scene.battleEnvironment?.fitToCamera(camera,floor);
@@ -184,6 +206,7 @@ export class BattleCamera {
 
   reset() {
     this.framing=undefined;
+    this.cinematicFocus=undefined;
     this.camera.setZoom(1);
     this.camera.centerOn(480, 270);
   }
