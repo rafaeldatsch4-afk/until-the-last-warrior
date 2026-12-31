@@ -1,0 +1,34 @@
+{
+  "ghostrider": {
+    "atlas": "game/assets/fighter-motion/ghostrider.png",
+    "size": [
+      1280,
+      521
+    ],
+    "frameCount": 180,
+    "punchSocket": [
+      140,
+      78
+    ],
+    "chainSocket": [
+      134,
+      78
+    ]
+  },
+  "ghostrider_ssj": {
+    "atlas": "game/assets/fighter-motion/ghostrider_ssj.png",
+    "size": [
+      1280,
+      515
+    ],
+    "frameCount": 178,
+    "punchSocket": [
+      141,
+      78
+    ],
+    "chainSocket": [
+      134,
+      78
+    ]
+  }
+}

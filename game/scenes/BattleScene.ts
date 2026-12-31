@@ -53,6 +53,8 @@ import { AuraManager } from "../systems/AuraManager";
 import { KASHIMO_AMBER_VFX, KASHIMO_LIGHTNING_VFX, KASHIMO_VFX_FRAMES } from "../utils/KashimoTechniques";
 import { SPIDERMAN_IRON_VFX, SPIDERMAN_VFX_FRAMES, SPIDERMAN_WEB_VFX } from "../utils/SpidermanTechniques";
 import { BATMAN_GADGET_VFX, BATMAN_KNIGHT_VFX, BATMAN_VFX_FRAMES } from "../utils/BatmanTechniques";
+import { GHOSTRIDER_BLUEFIRE_VFX, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES } from "../utils/GhostRiderTechniques";
+import { BattleIntroRunner, shouldPlayBattleIntro } from "../systems/BattleIntroManager";
 import { isLocalSpiderSenseGuard } from "../battle/SpiderSenseGuard";
 import { drawSpiderSenseTingle, playSpiderSenseDodge } from "../battle/vfx/SpiderSenseDodge";
 import {
@@ -414,6 +416,8 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   public isBattleOver: boolean = false;
+  public isIntroActive: boolean = false;
+  private battleIntro?: BattleIntroRunner;
   private p1WasLeft: boolean = true;
   public turnTimer?: Phaser.Time.TimerEvent;
   public regenTimer?: Phaser.Time.TimerEvent;
@@ -439,6 +443,9 @@ export default class BattleScene extends Phaser.Scene {
     this.battleAI = new BattleAI(this);
     this.gameState = this.registry.get("gameState") as GameState;
     this.isBattleOver = false;
+    this.isIntroActive = false;
+    this.battleIntro?.destroy();
+    this.battleIntro = undefined;
     this.input.addPointer(3); // Support up to 4 touches (1 default + 3 added)
     this.p1ActionActive = false;
     this.p2ActionActive = false;
@@ -809,6 +816,12 @@ export default class BattleScene extends Phaser.Scene {
               this.takeDamage(action.isPlayer, action.damage, true, false,
                 action.reaction === "dio-roller" ? "dio-roller" : undefined);
               break;
+            case "intro-skip":
+            case "intro-end":
+              if (this.isIntroActive && this.battleIntro) {
+                this.battleIntro.finish(action.type === "intro-skip");
+              }
+              break;
           }
         } catch (e) {
           console.error("Error executing remote action", e);
@@ -839,7 +852,7 @@ export default class BattleScene extends Phaser.Scene {
       };
     }
 
-    this.time.delayedCall(1000, () => {
+    const startMatch = () => {
       if (!this.scene.isActive()) return;
       if (this.battleUI) this.battleUI.showLog("FIGHT START!");
       if (
@@ -849,14 +862,44 @@ export default class BattleScene extends Phaser.Scene {
       ) {
         if (this.battleAI) this.battleAI.startAILoop();
       }
-    });
+    };
+    const p1IntroKey = this.playerData.key === "custom_999" ? this.playerData.baseKey : this.playerData.key;
+    const p2IntroKey = this.enemyData.key === "custom_999" ? this.enemyData.baseKey : this.enemyData.key;
+    if (shouldPlayBattleIntro(p1IntroKey, p2IntroKey)) {
+      this.isIntroActive = true;
+      this.battleIntro = new BattleIntroRunner(this);
+      const beginIntro = () => {
+        if (!this.isIntroActive || !this.battleIntro) return;
+        this.battleIntro.start(
+          p1IntroKey || "",
+          p2IntroKey || "",
+          () => {
+            const wasNatural = this.battleIntro?.phase === "finished";
+            this.isIntroActive = false;
+            this.battleIntro = undefined;
+            if (wasNatural && isOnlineMode(this.gameState.gameMode) && this.localPlayerIndex === 1) {
+              this.emitNetworkAction({ type: "intro-end" });
+            }
+            startMatch();
+          },
+          () => {
+            if (isOnlineMode(this.gameState.gameMode)) {
+              this.emitNetworkAction({ type: "intro-skip" });
+            }
+          },
+        );
+      };
+      beginIntro();
+    } else {
+      this.time.delayedCall(1000, startMatch);
+    }
 
     // Passive Ki regeneration
     this.regenTimer = this.time.addEvent({
       delay: 500,
       loop: true,
       callback: () => {
-        if (this.isBattleOver || !this.scene.isActive()) return;
+        if (this.isBattleOver || this.isIntroActive || !this.scene.isActive()) return;
         this.modifyKi(true, 1);
         this.modifyKi(false, 1);
       },
@@ -891,6 +934,11 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
 
+    if (this.isIntroActive) {
+      this.battleIntro?.update(delta);
+      this.battleCamera?.followFighters(this.player, this.enemy, this.arenaGroundY(), delta);
+      return;
+    }
     if (this.isBattleOver || !this.keys || !this.scene.isActive()) return;
 
     const playerIsLeft = this.player.x <= this.enemy.x;
@@ -3139,7 +3187,7 @@ export default class BattleScene extends Phaser.Scene {
         ? attackerData.baseKey
         : attackerData.key;
     const isComboFinisher = comboCount % 3 === 0;
-    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "chapolim" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
+    if (attackType === "melee" && attackerBaseKey !== "spiderman" && attackerBaseKey !== "kashimo" && attackerBaseKey !== "batman" && attackerBaseKey !== "chapolim" && attackerBaseKey !== "ghostrider" && attackerBaseKey !== "tanjiro" && usesPlantedCombat(plantedFighter)) {
       this.playPlantedMelee(isPlayer, transLevel, comboCount);
       return true;
     }
@@ -3531,6 +3579,22 @@ export default class BattleScene extends Phaser.Scene {
         });
         return true;
       }
+      case "ghostrider": {
+        const fighter = getFighter("ghostrider");
+        fighter.performAttack({
+          scene: this,
+          attacker: isPlayer ? this.player : this.enemy,
+          defender: isPlayer ? this.enemy : this.player,
+          isPlayer,
+          attackType,
+          comboCount,
+          isComboFinisher,
+          transformLevel: isPlayer
+            ? this.playerTransformLevel
+            : this.enemyTransformLevel,
+        });
+        return true;
+      }
       default:
         return false; // Fallback to generic
     }
@@ -3894,7 +3958,7 @@ export default class BattleScene extends Phaser.Scene {
       ? this.playerTransformLevel
       : this.enemyTransformLevel;
 
-    if (!data.transformAvailable || currentLevel >= maxTransformLevel(data) || ki < 100)
+    if (!data.transformAvailable || currentLevel >= maxTransformLevel(data) || (!this.isIncomingNetworkAction && ki < 100))
       return;
 
     const sprite = isPlayer ? this.player : this.enemy;
@@ -3949,6 +4013,10 @@ export default class BattleScene extends Phaser.Scene {
     }
     if (data.key === "batman" && currentLevel === 0 && this.anims.exists("batman_transform_full")) {
       this.playGroundedBatmanTransform(sprite, isPlayer);
+      return;
+    }
+    if (data.key === "ghostrider" && currentLevel === 0 && this.anims.exists("ghostrider_transform_full")) {
+      this.playGroundedGhostRiderTransform(sprite, isPlayer);
       return;
     }
 
@@ -4183,6 +4251,101 @@ export default class BattleScene extends Phaser.Scene {
     sprite.on(events.ANIMATION_STOP, onStop);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
     sprite.play("kashimo_transform_full");
+  }
+
+  private playGroundedGhostRiderTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
+    const events = Phaser.Animations.Events;
+    const ticket = isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout;
+    const stillActing = () => (isPlayer ? this.p1ActionTimeout : this.p2ActionTimeout) === ticket;
+    let compressRing: Phaser.GameObjects.Image | undefined;
+    let blueBurst: Phaser.GameObjects.Image | undefined;
+    let transitioned = false;
+
+    const cleanup = () => {
+      sprite.off(events.ANIMATION_UPDATE, onFrame);
+      sprite.off(events.ANIMATION_COMPLETE, finish);
+      sprite.off(events.ANIMATION_STOP, onStop);
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      if (compressRing?.active) compressRing.destroy();
+      if (blueBurst?.active) blueBurst.destroy();
+    };
+
+    const spawnCompress = () => {
+      if (!this.textures.exists(GHOSTRIDER_HELLFIRE_VFX) || compressRing) return;
+      const torso = getAttackSocket(sprite, [96, 86]);
+      compressRing = this.add
+        .image(torso.x, torso.y, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_VFX_FRAMES.compressRing)
+        .setName("ghostrider-transform-orange")
+        .setDepth(sprite.depth + 2)
+        .setScale(1.15)
+        .setAlpha(0.95);
+      this.tweens.add({
+        targets: compressRing,
+        scale: 0.72,
+        alpha: 0.3,
+        duration: 460,
+        ease: "Sine.easeIn",
+        onComplete: () => compressRing?.destroy(),
+      });
+    };
+
+    const spawnBlueBurst = () => {
+      if (transitioned) return;
+      transitioned = true;
+      this.soundManager?.playTransform(1);
+      if (!this.textures.exists(GHOSTRIDER_BLUEFIRE_VFX)) return;
+      const torso = getAttackSocket(sprite, [96, 86]);
+      blueBurst = this.add
+        .image(torso.x, torso.y, GHOSTRIDER_BLUEFIRE_VFX, GHOSTRIDER_VFX_FRAMES.flameBurst)
+        .setName("ghostrider-transform-blue")
+        .setDepth(sprite.depth + 3)
+        .setScale(0.9)
+        .setAlpha(0.98);
+      this.tweens.add({
+        targets: blueBurst,
+        scale: 1.95,
+        alpha: 0,
+        duration: 620,
+        ease: "Cubic.Out",
+        onComplete: () => blueBurst?.destroy(),
+      });
+    };
+
+    const onFrame = (anim: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+      if (anim.key !== "ghostrider_transform_full" || !stillActing()) return;
+      const name = String(frame.frame.name);
+      if (name === "transform-0") spawnCompress();
+      if (name === "transform-3") spawnBlueBurst();
+    };
+
+    const finish = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "ghostrider_transform_full") return;
+      cleanup();
+      if (!sprite.active || !stillActing() || this.isBattleOver) return;
+      const blueIdle = this.getAnimKey("ghostrider", 1, "idle");
+      if (this.anims.exists(blueIdle)) sprite.play(blueIdle);
+      this.time.delayedCall(180, () => {
+        if (this.scene.isActive() && stillActing() && !this.isBattleOver) {
+          this.setActionState(isPlayer, false);
+        }
+      });
+    };
+
+    const onStop = (anim: Phaser.Animations.Animation) => {
+      if (anim.key !== "ghostrider_transform_full") return;
+      cleanup();
+      if (stillActing() && this.scene.isActive() && !this.isBattleOver) {
+        this.time.delayedCall(0, () => {
+          if (stillActing() && !this.isBattleOver) this.setActionState(isPlayer, false);
+        });
+      }
+    };
+
+    sprite.on(events.ANIMATION_UPDATE, onFrame);
+    sprite.on(events.ANIMATION_COMPLETE, finish);
+    sprite.on(events.ANIMATION_STOP, onStop);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    sprite.play("ghostrider_transform_full");
   }
 
   private playGroundedSpidermanTransform(sprite: Phaser.GameObjects.Sprite, isPlayer: boolean) {
@@ -4543,7 +4706,7 @@ export default class BattleScene extends Phaser.Scene {
   ) {
     const stillInBattle = () => this.scene.isActive() && attacker.active && !this.isBattleOver;
     // These authored weapon moves own their windup and their hand/blade contact.
-    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman" || fighter === "batman") {
+    if (fighter === "chapolim" || fighter === "tanjiro" || fighter === "kashimo" || fighter === "spiderman" || fighter === "batman" || fighter === "ghostrider") {
       if (stillInBattle()) onFire();
       return;
     }
@@ -5229,7 +5392,8 @@ export default class BattleScene extends Phaser.Scene {
           case "dio":
           case "jotaro":
           case "tanjiro":
-          case "kashimo": {
+          case "kashimo":
+          case "ghostrider": {
             const fighter = getFighter(specialBaseKey);
             if (isSuper)
               fighter.performSuper({
@@ -6018,7 +6182,7 @@ export default class BattleScene extends Phaser.Scene {
 
   takeDamage(isP: boolean, baseDmg: number, fromNetwork = false, ranged = false, reaction?: "dio-roller",
     contact: UltraInstinctContact = ranged ? "power" : "punch", onHit?: () => void) {
-    if (this.isBattleOver || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
+    if (this.isBattleOver || this.isIntroActive || !this.scene.isActive() || this.dioKnockdowns.has(isP)) return;
     // This reaction belongs to transformed DIO's super, never to standard hits.
     if (reaction && ((isP ? this.enemyData : this.playerData).key !== "dio" ||
         (isP ? this.enemyTransformLevel : this.playerTransformLevel) < 1)) reaction = undefined;
@@ -6544,7 +6708,7 @@ export default class BattleScene extends Phaser.Scene {
           const hitLevel = isP ? this.playerTransformLevel : this.enemyTransformLevel;
           const victimKey = (isP ? this.playerData : this.enemyData).key;
           const victimHp = isP ? this.playerHp : this.enemyHp;
-          if (!wasAirborneHit && isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim") && victimHp > 0) {
+          if (!wasAirborneHit && isCritical && (victimKey === "tanjiro" || victimKey === "kashimo" || victimKey === "spiderman" || victimKey === "batman" || victimKey === "chapolim" || victimKey === "ghostrider") && victimHp > 0) {
             const critKdKey = hitLevel > 0 ? `${victimKey}_ssj_knockdown` : `${victimKey}_knockdown`;
             const critGuKey = hitLevel > 0 ? `${victimKey}_ssj_getup` : `${victimKey}_getup`;
             if (this.anims.exists(critKdKey) && this.anims.exists(critGuKey)) {
@@ -6802,6 +6966,9 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   public handleShutdown() {
+    this.isIntroActive = false;
+    this.battleIntro?.destroy();
+    this.battleIntro = undefined;
     this.kiChargeEffects?.clear();
     this.cancelActiveSpecial(true);
     this.cancelActiveSpecial(false);

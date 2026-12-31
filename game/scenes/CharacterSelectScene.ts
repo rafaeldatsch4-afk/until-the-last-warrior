@@ -6,6 +6,7 @@ import { GameState, isOnlineMode } from "../types";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import { generateItachiSprite } from "../sprites/ItachiSprite";
 import { loadActiveFighterMotionAtlases } from "../sprites/FighterMotionAtlases";
+import { fitTextScale, formatCardName } from "../utils/CardNameLayout";
 
 export default class CharacterSelectScene extends Phaser.Scene {
   declare registry: Phaser.Data.DataManager;
@@ -803,20 +804,37 @@ export default class CharacterSelectScene extends Phaser.Scene {
         sprite.play(`${char.key}_idle`, true);
       }
 
-      // Name banner on card footer
+      // Name banner on card footer (wrap/fit long names without touching short ones)
+      const maxLabelW = cardW - 8;
       const nameBg = this.add.graphics();
-      nameBg.fillStyle(0x020617, 0.9);
-      nameBg.fillRoundedRect(-cardW / 2 + 2, cardH / 2 - 20, cardW - 4, 18, 4);
-
       const nameTxt = this.add
         .text(0, cardH / 2 - 11, char.name, {
           fontSize: isSmall ? "9px" : "10.5px",
           fontStyle: "bold",
           color: isSelected ? "#ffffff" : "#cbd5e1",
           fontFamily: "'Plus Jakarta Sans', -apple-system, sans-serif",
+          align: "center",
+          lineSpacing: -2,
           resolution: 3,
         })
         .setOrigin(0.5);
+
+      let bannerY = cardH / 2 - 20;
+      let bannerH = 18;
+      if (nameTxt.width > maxLabelW) {
+        const layout = formatCardName(char.name, isSmall ? 10 : 12);
+        if (layout.twoLines) {
+          nameTxt.setText(layout.text);
+          nameTxt.setFontSize(isSmall ? "7.5px" : "8.5px");
+          nameTxt.setY(cardH / 2 - 12);
+          bannerY = cardH / 2 - 23;
+          bannerH = 22;
+        }
+        const scale = fitTextScale(nameTxt.width, maxLabelW);
+        if (scale < 1) nameTxt.setScale(scale);
+      }
+      nameBg.fillStyle(0x020617, 0.9);
+      nameBg.fillRoundedRect(-cardW / 2 + 2, bannerY, cardW - 4, bannerH, 4);
 
       card.add([cardGraphics, sprite, nameBg, nameTxt]);
 

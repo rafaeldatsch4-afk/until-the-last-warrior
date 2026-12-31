@@ -123,7 +123,7 @@ export const UNIVERSES: UniverseInfo[] = [
     textColor: "#22d3ee",
     ambientHex: "#06b6d4",
     particleColor: 0x67e8f9,
-    characterKeys: ["batman", "spiderman", "static", "cyberninja", "optimus", "leonardo", "chapolim", "frieren", "minipekka"],
+    characterKeys: ["batman", "spiderman", "ghostrider", "static", "cyberninja", "optimus", "leonardo", "chapolim", "frieren", "minipekka"],
     bannerQuote: "A justiça nunca dorme nas sombras.",
   },
 ];

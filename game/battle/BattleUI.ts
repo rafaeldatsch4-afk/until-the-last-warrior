@@ -2,6 +2,7 @@ import { guardPostureStyle } from "./GuardPostureStyle";
 import { isOnlineMode } from "../types";
 import { Responsive } from "../utils/Responsive";
 import { StoryStatsMath } from "../systems/StoryStatsMath";
+import { fitTextScale } from "../utils/CardNameLayout";
 export class BattleUI {
   scene: any;
   uiContainer!: Phaser.GameObjects.Container;
@@ -320,6 +321,8 @@ export class BattleUI {
       shadow: { color: "#3498db", blur: 4, fill: true },
       resolution: 3,
     });
+    const p1NameScale = fitTextScale(this.p1NameText.width, 260);
+    if (p1NameScale < 1) this.p1NameText.setScale(p1NameScale);
     this.p1HudContainer.add(this.p1NameText);
 
     // Player 2 Name
@@ -335,6 +338,8 @@ export class BattleUI {
         resolution: 3,
       })
       .setOrigin(1, 0);
+    const p2NameScale = fitTextScale(this.p2NameText.width, 260);
+    if (p2NameScale < 1) this.p2NameText.setScale(p2NameScale);
     this.p2HudContainer.add(this.p2NameText);
 
     // A stationary chip below each player's status replaces large animated combo banners.

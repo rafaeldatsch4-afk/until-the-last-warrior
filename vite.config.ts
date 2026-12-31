@@ -33,6 +33,13 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, "/");
+          if (norm.includes("/node_modules/phaser/")) return "vendor-phaser";
+          if (norm.includes("/game/assets/fighter-motion-generated/") || norm.includes("/game/assets/fighter-motion/")) {
+            return "fighter-motion-data";
+          }
+        },
         // Keep optional character art and on-demand motion sheets out of the install precache.
         assetFileNames: asset => {
           const names = asset.originalFileNames.map(name => name.replace(/\\/g, "/"));

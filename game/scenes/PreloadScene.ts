@@ -35,6 +35,10 @@ import gokuSsjAerialUrl from "../assets/powers/goku-ssj-aerial-kamehameha.png?ur
 import gokuUiAerialUrl from "../assets/powers/goku-ui-aerial-kamehameha.png?url";
 import { GOKU_AERIAL_TEXTURES } from "../utils/GokuAerialArt";
 import { CHAPOLIM_VFX } from "../utils/ChapolimTechniques";
+import ghostriderHellcycleUrl from "../assets/powers/ghostrider-hellcycle.png?url";
+import ghostriderHellfireVfxUrl from "../assets/powers/ghostrider-hellfire-vfx.png?url";
+import ghostriderBluefireVfxUrl from "../assets/powers/ghostrider-bluefire-vfx.png?url";
+import { GHOSTRIDER_HELLCYCLE, GHOSTRIDER_HELLFIRE_VFX, GHOSTRIDER_BLUEFIRE_VFX } from "../utils/GhostRiderTechniques";
 import { registerFighterAnimations } from "../sprites/FighterAnimations";
 import { preloadGokuUltraInstinctHD, registerGokuUltraInstinctHD } from "../sprites/GokuUltraInstinctHD";
 import { preloadPowerPoses, registerPowerPoses } from '../sprites/PowerPoses';
@@ -126,6 +130,9 @@ export default class PreloadScene extends Phaser.Scene {
     this.load.spritesheet(BATMAN_GADGET_VFX, batmanGadgetVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(BATMAN_KNIGHT_VFX, batmanKnightVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(CHAPOLIM_VFX, chapolimVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(GHOSTRIDER_HELLCYCLE, ghostriderHellcycleUrl, { frameWidth: 256, frameHeight: 144 });
+    this.load.spritesheet(GHOSTRIDER_HELLFIRE_VFX, ghostriderHellfireVfxUrl, { frameWidth: 192, frameHeight: 128 });
+    this.load.spritesheet(GHOSTRIDER_BLUEFIRE_VFX, ghostriderBluefireVfxUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku, gokuAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ssj, gokuSsjAerialUrl, { frameWidth: 192, frameHeight: 128 });
     this.load.spritesheet(GOKU_AERIAL_TEXTURES.goku_ui, gokuUiAerialUrl, { frameWidth: 192, frameHeight: 128 });

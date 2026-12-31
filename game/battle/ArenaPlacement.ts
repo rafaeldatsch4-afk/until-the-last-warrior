@@ -55,10 +55,10 @@ export function arenaBackdrop(view:ArenaView,screenW:number,screenH:number,floor
   const centerX=screenW/2+scrollX*panX;
   const centerY=screenH/2+scrollY*panY;
   const visibleGround=floor-scrollY*(1-panY);
-  const height=Math.max(1238,(2*halfW+64)/ratio,(visibleGround-(centerY-halfH)+32)/walkBand,
-    ((centerY+halfH)-visibleGround+32)/(1-walkBand));
+  const height=Math.max(1238,(2*halfW+112)/ratio,(visibleGround-(centerY-halfH)+56)/walkBand,
+    ((centerY+halfH)-visibleGround+56)/(1-walkBand));
   const width=height*ratio;
-  const x=clamp(480,centerX+halfW+8-width/2,centerX-halfW-8+width/2);
+  const x=clamp(480,centerX+halfW+28-width/2,centerX-halfW-28+width/2);
   const y=visibleGround-(walkBand-.5)*height;
   return {x,y,width,height};
 }

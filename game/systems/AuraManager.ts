@@ -292,6 +292,9 @@ export class AuraManager {
       } else if (characterKey === "kashimo") {
         auraColor = 0xa855f7;
         ringColor = 0x67e8f9;
+      } else if (characterKey === "ghostrider") {
+        auraColor = 0x38bdf8;
+        ringColor = 0x7dd3fc;
       }
     }
 

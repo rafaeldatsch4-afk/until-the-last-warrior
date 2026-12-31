@@ -3,6 +3,7 @@ import { syncCloudSaveImmediate } from "../systems/CloudSave";
 import { ResponsiveUtils } from "../utils/ResponsiveUtils";
 import Phaser from "phaser";
 import { GameState } from "../types";
+import { fitTextScale } from "../utils/CardNameLayout";
 
 export default class StoreScene extends Phaser.Scene {
   declare registry: Phaser.Data.DataManager;
@@ -543,6 +544,8 @@ export default class StoreScene extends Phaser.Scene {
           resolution: 2,
         })
         .setOrigin(0.5);
+      const nameScale = fitTextScale(name.width, 148);
+      if (nameScale < 1) name.setScale(nameScale);
 
       const special = this.add
         .text(50, -12, `50%: ${char.specialName}`, {
