@@ -16,6 +16,14 @@ test("wraps long multi-word names into two balanced lines preserving full text",
   const kashimo = formatCardName("Hajime Kashimo", 12);
   assert.equal(kashimo.twoLines, true);
   assert.equal(kashimo.text, "Hajime\nKashimo");
+
+  const doom = formatCardName("Doutor Destino", 12);
+  assert.equal(doom.twoLines, true);
+  assert.equal(doom.text, "Doutor\nDestino");
+
+  const godDoom = formatCardName("Deus Imperador Destino", 12);
+  assert.equal(godDoom.twoLines, true);
+  assert.equal(godDoom.text.replace(/\n/g, " "), "Deus Imperador Destino");
 });
 
 test("fitTextScale shrinks only overflowing text and never enlarges short names", () => {

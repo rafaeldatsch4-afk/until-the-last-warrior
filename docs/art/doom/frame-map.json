@@ -1,0 +1,38 @@
+{
+  "version": "7.42-wip",
+  "vfx": {
+    "doom-shield-vfx": "game/assets/powers/doom-shield-vfx.png",
+    "doom-god-shield-vfx": "game/assets/powers/doom-god-shield-vfx.png",
+    "doom-powers-vfx": "game/assets/powers/doom-powers-vfx.png",
+    "doom-god-powers-vfx": "game/assets/powers/doom-god-powers-vfx.png"
+  },
+  "shieldCells": {
+    "open0": 0,
+    "open1": 1,
+    "open2": 2,
+    "loopA": 3,
+    "loopB": 4,
+    "impact": 5,
+    "parry": 6,
+    "shatter": 7
+  },
+  "powerCells": {
+    "arcaneOrb": 0,
+    "arcaneImpact": 1,
+    "runicRing": 2,
+    "beamCore": 3,
+    "groundSeal": 4,
+    "portalOpen": 5,
+    "portalFull": 6,
+    "cosmicColumn": 7
+  },
+  "pendingBodySheets": [
+    "doom_base_locomotion.jpg",
+    "doom_base_combat.jpg",
+    "doom_base_aux.jpg",
+    "doom_god_locomotion.jpg",
+    "doom_god_combat.jpg",
+    "doom_god_aux.jpg",
+    "doom_transform_charge.jpg"
+  ]
+}
