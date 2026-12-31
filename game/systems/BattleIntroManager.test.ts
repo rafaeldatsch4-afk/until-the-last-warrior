@@ -9,9 +9,13 @@ import {
   shouldPlayBattleIntro,
 } from "./BattleIntroManager";
 
-test("only ghostrider has a custom intro registered; existing fighters remain unchanged", () => {
+test("only ghostrider and doom have custom intros registered; existing fighters remain unchanged", () => {
   assert.equal(hasCustomIntro("ghostrider"), true);
   assert.equal(hasCustomIntro("GHOSTRIDER"), true);
+  assert.equal(hasCustomIntro("doom"), true);
+  assert.equal(hasCustomIntro("DOOM"), true);
+  assert.equal(getIntroSpec("doom")?.kind, "portal");
+  assert.equal(getIntroSpec("ghostrider")?.kind, "bike");
   for (const existing of ["goku", "vegeta", "naruto", "luffy", "kashimo", "chapolim", "spiderman", "batman", "minipekka"]) {
     assert.equal(hasCustomIntro(existing), false, existing);
   }
@@ -19,6 +23,8 @@ test("only ghostrider has a custom intro registered; existing fighters remain un
   assert.equal(shouldPlayBattleIntro("ghostrider", "saitama"), true);
   assert.equal(shouldPlayBattleIntro("saitama", "ghostrider"), true);
   assert.equal(shouldPlayBattleIntro("ghostrider", "ghostrider"), true);
+  assert.equal(shouldPlayBattleIntro("doom", "goku"), true);
+  assert.equal(shouldPlayBattleIntro("doom", "ghostrider"), true);
 });
 
 test("V7.41 intro spec orders ride -> brake -> steer -> dismount1 -> dismount2 -> snap -> bike_launch and skip unlocks safely", () => {

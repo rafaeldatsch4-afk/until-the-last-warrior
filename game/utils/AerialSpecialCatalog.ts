@@ -202,6 +202,10 @@ export const AERIAL_SPECIAL_CATALOG: Readonly<Record<string, FighterAerialEntry>
     special: { mode: "ground_only" },
     superMove: { mode: "ground_only" },
   },
+  doom: {
+    special: { mode: "suspend", maxSuspendMs: 1850, recoveryMs: 185 },
+    superMove: { mode: "ground_only" },
+  },
 };
 
 export function normalizeAerialFighterKey(rawKey: string | undefined | null): string {

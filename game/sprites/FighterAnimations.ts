@@ -316,6 +316,51 @@ export function registerFighterAnimations(
       createTimedAnimation("ghostrider_ssj_penance", blueMotion, [["penance-0", 130], ["penance-1", 150], ["penance-2", 420], ["penance-3", 170]]);
     }
   }
+  if (key === "doom") {
+    const baseMotion = scene.textures.exists("fighter-motion:doom") ? scene.textures.get("fighter-motion:doom") : undefined;
+    const godMotion = scene.textures.exists("fighter-motion:doom_ssj") ? scene.textures.get("fighter-motion:doom_ssj") : undefined;
+    const regalIdle: readonly (readonly [string, number])[] = [
+      ["idle-0", 240], ["idle-1", 230], ["idle-2", 250], ["idle-3", 230],
+      ["idle-2", 220], ["idle-1", 230], ["idle-0", 260], ["idle-4", 240],
+      ["idle-5", 260], ["idle-6", 250], ["idle-7", 240],
+    ];
+    if (baseMotion) {
+      if (regalIdle.every(([frame]) => baseMotion.has(frame))) {
+        createTimedAnimation("doom_idle", baseMotion, regalIdle, -1);
+      }
+      createTimedAnimation("doom_stepin", baseMotion, [["stepin-0", 52], ["stepin-1", 48]]);
+      createTimedAnimation("doom_rush", baseMotion, [["rush-0", 86], ["rush-1", 82], ["rush-2", 86], ["rush-3", 86], ["rush-4", 82], ["rush-5", 86]], -1);
+      createTimedAnimation("doom_brake", baseMotion, [["brake-0", 60], ["brake-1", 40]]);
+      createTimedAnimation("doom_turn", baseMotion, [["turn-0", 65], ["turn-1", 45]]);
+      createTimedAnimation("doom_defend", baseMotion, [["defend-0", 55], ["defend-1", 60], ["defend-2", 180]]);
+      createTimedAnimation("doom_parry", baseMotion, [["parry-0", 60], ["parry-1", 120]]);
+      createTimedAnimation("doom_knockdown", baseMotion, [["knockdown-0", 95], ["knockdown-1", 150], ["knockdown-2", 220]]);
+      createTimedAnimation("doom_getup", baseMotion, [["getup-0", 115], ["getup-1", 95], ["getup-2", 75]]);
+      createTimedAnimation("doom_victory", baseMotion, [["victory-0", 420], ["victory-1", 420]], -1);
+      createTimedAnimation("doom_beam", baseMotion, [["beam-0", 100], ["beam-1", 100], ["beam-2", 380], ["beam-3", 170]]);
+      createTimedAnimation("doom_domain", baseMotion, [["domain-0", 160], ["domain-1", 180], ["domain-2", 420], ["domain-3", 200]]);
+      createTimedAnimation("doom_transform_full", baseMotion, [
+        ["transform-0", 180], ["transform-1", 200], ["transform-2", 220],
+        ["transform-3", 230], ["transform-4", 210], ["transform-5", 200],
+      ]);
+    }
+    if (godMotion) {
+      if (regalIdle.every(([frame]) => godMotion.has(frame))) {
+        createTimedAnimation("doom_ssj_idle", godMotion, regalIdle, -1);
+      }
+      createTimedAnimation("doom_ssj_stepin", godMotion, [["stepin-0", 48], ["stepin-1", 44]]);
+      createTimedAnimation("doom_ssj_rush", godMotion, [["rush-0", 80], ["rush-1", 76], ["rush-2", 80], ["rush-3", 80], ["rush-4", 76], ["rush-5", 80]], -1);
+      createTimedAnimation("doom_ssj_brake", godMotion, [["brake-0", 56], ["brake-1", 38]]);
+      createTimedAnimation("doom_ssj_turn", godMotion, [["turn-0", 60], ["turn-1", 42]]);
+      createTimedAnimation("doom_ssj_defend", godMotion, [["defend-0", 52], ["defend-1", 58], ["defend-2", 180]]);
+      createTimedAnimation("doom_ssj_parry", godMotion, [["parry-0", 58], ["parry-1", 115]]);
+      createTimedAnimation("doom_ssj_knockdown", godMotion, [["knockdown-0", 92], ["knockdown-1", 145], ["knockdown-2", 220]]);
+      createTimedAnimation("doom_ssj_getup", godMotion, [["getup-0", 110], ["getup-1", 90], ["getup-2", 72]]);
+      createTimedAnimation("doom_ssj_victory", godMotion, [["victory-0", 420], ["victory-1", 420]], -1);
+      createTimedAnimation("doom_ssj_beam", godMotion, [["beam-0", 95], ["beam-1", 95], ["beam-2", 380], ["beam-3", 170]]);
+      createTimedAnimation("doom_ssj_domain", godMotion, [["domain-0", 160], ["domain-1", 180], ["domain-2", 420], ["domain-3", 200]]);
+    }
+  }
   if (key === "spiderman") {
     const baseMotion = scene.textures.exists("fighter-motion:spiderman") ? scene.textures.get("fighter-motion:spiderman") : undefined;
     const ironMotion = scene.textures.exists("fighter-motion:spiderman_ssj") ? scene.textures.get("fighter-motion:spiderman_ssj") : undefined;

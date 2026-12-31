@@ -41,6 +41,7 @@ export const POWER_RECIPES: Readonly<Record<string, readonly [Recipe, Recipe]>> 
   tanjiro:    [["blade", "gust", 0x1ca3ec, 0xe8fbff, 26], ["ember", "blade", 0xff7b00, 0xffe48a, 32]],
   kashimo:    [["spark", "rift", 0x38bdf8, 0xe0f2fe, 27], ["spark", "void", 0xa855f7, 0x67e8f9, 34]],
   ghostrider: [["ember", "gust", 0xff6a00, 0xffe29a, 27], ["ember", "void", 0x38bdf8, 0xe0f2fe, 34]],
+  doom:       [["orbit", "rift", 0x10b981, 0xfbbf24, 27], ["orbit", "cross", 0xfef3c7, 0x34d399, 34]],
   custom_999: [["diamond", "comet", 0x75deff, 0xe5ffff, 23], ["orbit", "cross", 0x77cfff, 0xffffff, 30]],
 };
 const clamp = (v: number) => Math.max(0, Math.min(1, v));

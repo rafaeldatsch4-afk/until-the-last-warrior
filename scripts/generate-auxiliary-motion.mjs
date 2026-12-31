@@ -199,7 +199,7 @@ for (const file of files) {
   for (const [action, poses] of Object.entries(plans)) {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i], key = action + '-' + i;
-      if (/^(minipekka|dio|tanjiro|kashimo|spiderman|batman|chapolim|ghostrider)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
+      if (/^(minipekka|dio|tanjiro|kashimo|spiderman|batman|chapolim|ghostrider|doom)(?:_|$)/.test(fighter) && atlas.frames[key]) continue; // Keep the reviewed guard, jump and landing cels.
       packCell(key, transform(cell(p.key), p.stretch, p.lean));
     }
   }
@@ -222,7 +222,7 @@ for (const file of files) {
   addCell(comboContext);
   addLeonardo(comboContext);
   addGear(comboContext);
-  if (!/^(?:dio|tanjiro|kashimo|spiderman|batman|chapolim|ghostrider)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
+  if (!/^(?:dio|tanjiro|kashimo|spiderman|batman|chapolim|ghostrider|doom)(?:_|$)/.test(fighter)) addPowerLaunch(comboContext);
   addJotaro(comboContext);
   const stockReplacements = new Map();
   const hasAuthoredStride = !!(atlas.contactGait && atlas.frames['stride-0'] && atlas.frames['stride-47']);

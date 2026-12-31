@@ -1,0 +1,80 @@
+{
+  "version": "7.42",
+  "vfx": {
+    "doom-shield-vfx": "game/assets/powers/doom-shield-vfx.png",
+    "doom-god-shield-vfx": "game/assets/powers/doom-god-shield-vfx.png",
+    "doom-powers-vfx": "game/assets/powers/doom-powers-vfx.png",
+    "doom-god-powers-vfx": "game/assets/powers/doom-god-powers-vfx.png"
+  },
+  "shieldCells": {
+    "open0": 0,
+    "open1": 1,
+    "open2": 2,
+    "loopA": 3,
+    "loopB": 4,
+    "impact": 5,
+    "parry": 6,
+    "shatter": 7
+  },
+  "powerCells": {
+    "arcaneOrb": 0,
+    "arcaneImpact": 1,
+    "runicRing": 2,
+    "beamCore": 3,
+    "groundSeal": 4,
+    "portalOpen": 5,
+    "portalFull": 6,
+    "cosmicColumn": 7
+  },
+  "pendingBodySheets": [],
+  "forms": {
+    "doom": {
+      "atlas": "game/assets/fighter-motion/doom.png",
+      "size": [
+        1280,
+        636
+      ],
+      "frameCount": 182,
+      "punchSocket": [
+        144,
+        78
+      ],
+      "kiSocket": [
+        161,
+        76
+      ],
+      "beamSocket": [
+        136,
+        74
+      ],
+      "defendSocket": [
+        138,
+        74
+      ]
+    },
+    "doom_ssj": {
+      "atlas": "game/assets/fighter-motion/doom_ssj.png",
+      "size": [
+        1280,
+        563
+      ],
+      "frameCount": 176,
+      "punchSocket": [
+        144,
+        76
+      ],
+      "kiSocket": [
+        162,
+        76
+      ],
+      "beamSocket": [
+        136,
+        74
+      ],
+      "defendSocket": [
+        138,
+        74
+      ]
+    }
+  }
+}

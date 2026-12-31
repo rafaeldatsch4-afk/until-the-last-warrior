@@ -46,6 +46,7 @@ export const CHARGE_STYLES = {
   tanjiro:    profile("edge",    "blade",  [0x38bdf8,0xe8faff], 0.90, 0.92,[c(1),c(2),c(3),c(4),c(5)], [1,.99,.97,.99], [0,0,0,0], [98,118,98,118]),
   kashimo:    profile("storm",   "hands",  [0x38bdf8,0xe0f2fe], 1.55, 1.02,[c(1),c(2),c(3),c(4),c(5)], [.99,.96,1,.99], [1,0,-1,0], [64,82,68,88]),
   ghostrider: profile("embers",  "hands",  [0xff6a00,0xffe29a], 1.25, 1.02,[c(1),c(2),c(3),c(4),c(5)], [.99,.97,1,.99], [0,0,0,0], [82,98,84,104]),
+  doom:       profile("pulse",   "hands",  [0x10b981,0xfbbf24], 1.18, 1.00,[c(1),c(2),c(3),c(4),c(5)], [.99,.97,1,.99], [0,0,0,0], [84,96,86,102]),
   custom_999: profile("pulse",   "hands",  [0x74dcff,0xe7fbff], 1.00, .87,[c(1),c(2),c(3),c(4),c(2)], [.99,.965,1,.99], [0,1,0,-1], [88,96,90,104]),
 } as const satisfies Record<string, ChargeSpec>;
 
@@ -60,7 +61,7 @@ const alternate: Record<string, readonly [number, number]> = {
   obito_ssj:[0xd0e4ec,0xf1f8f0], gojo_ssj:[0x9578ff,0xf8b6ff],
   minipekka_ssj:[0xffb52e,0xffefb8], optimus_ssj:[0x55f3ff,0xffffff], spiderman_ssj:[0xffd78d,0xfff2cb],
   batman_ssj:[0x6fc4ff,0xc6f1ff], static_ssj:[0x377fff,0xffffff], tanjiro_ssj:[0xff7b00,0xffe27a],
-  kashimo_ssj:[0xa855f7,0x67e8f9], ghostrider_ssj:[0x38bdf8,0xe0f2fe],
+  kashimo_ssj:[0xa855f7,0x67e8f9], ghostrider_ssj:[0x38bdf8,0xe0f2fe], doom_ssj:[0xfef3c7,0x34d399],
 };
 
 export function kiChargeProfile(form: string): ChargeSpec {
